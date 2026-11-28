@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.env*
+.agents
+.claude
+.codex
+.opencode
+.impeccable
+test-results
+playwright-report
+*.tsbuildinfo
+backups

@@ -1,0 +1,54 @@
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: game_shelf
+      POSTGRES_USER: game_shelf_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U game_shelf_owner -d game_shelf"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    restart: "no"
+    command: ["sh", "-c", "npm run db:migrate && npm run db:role"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}@database:5432/game_shelf
+      DATABASE_URL: postgresql://game_shelf_runtime:${DATABASE_APP_PASSWORD:?Set DATABASE_APP_PASSWORD in Dokploy}@database:5432/game_shelf
+    depends_on:
+      database:
+        condition: service_healthy
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://game_shelf_runtime:${DATABASE_APP_PASSWORD:?Set DATABASE_APP_PASSWORD in Dokploy}@database:5432/game_shelf
+      AUTH_URL: ${AUTH_URL:-https://gameshelf.connorcampbell.dev}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+    expose:
+      - "3000"
+    depends_on:
+      database:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  postgres_data:

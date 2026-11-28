@@ -1,0 +1,116 @@
+# The Shelf
+
+A working local prototype for a shared games, films and music collection, with a private monthly game club. The cozy bedroom shelf uses Three.js, React Three Fiber, and real cover art. An accessible HTML shelf provides the same workflows without 3D.
+
+## Run locally
+
+Requires Node.js 20.9 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. The shelf lives at `/`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
+
+## Try the prototype
+
+1. Browse the 64 preloaded games, eight films and six albums. Use Games, Films, Music or the previous/next buttons to move between units. All three units share a single 3D scene; the camera zooms out, pans across and zooms in. Browse the active unit and select a cover or game title. In Simple view, scroll either shelf row to see more covers. In 3D, the case moves forward and spins to show its details on the back. Use Show cover to flip it, or Return to shelf / Escape to put it back.
+2. Toggle between 3D and Simple view. Reduced motion and phone screens start in Simple view.
+3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two demo nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
+4. Join October's draw.
+5. Open This month and run the draw, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
+6. Save progress and playthrough notes. Reload to check persistence.
+7. Reset the demo draw to try another assignment.
+
+## Implemented
+
+- Responsive, demand-rendered 3D room with three persistent shelving units: walnut game shelves, a charcoal cinema cabinet with a film projector and slate, and oak CD shelves with a stereo and headphones. All cases face spine-out with leaning row ends. A continuous oak floor, woven rug, armchair, floor lamp, plant and side table furnish the gaps between units. Framed artwork decorates the walls, and navigation inside the room follows a gentler 2.2-second pull-back, travel and arrival sequence.
+- DVD-style game/film cases and square album sleeves, printed spines, real cover art, and preloaded semantic details on the physical backs.
+- Complete HTML shelf and semantic game selection, including arrow-key navigation.
+- Local submissions, artwork upload, and nomination removal before the draw.
+- Monthly game opt-in, constraint-based draw, reveal, and progress tracking. Films and albums are collection recommendations; the current monthly draw selects games.
+- Unique recipients, contributors, and normalized game titles; no self assignments; platform compatibility.
+- Browser persistence and local playthrough notes.
+- Older saved shelves receive the expanded game collection and the new film/album samples once, preserving custom recommendations, removed original nominations, and draw progress.
+- Demo members, nominations, loading states, missing-cover fallbacks, and draw failure messages.
+
+## Prototype boundaries
+
+The shelf UI currently stores club data in this browser on this device. The sample friends are fictional. Google sign-in is implemented through Better Auth and becomes available after the setup below. Authentication protects the app's pages and game-search API when configured; production builds require authentication even if configuration is missing. Without Google OAuth credentials, the development server remains a local preview. Invitation delivery, account-to-club membership mapping and scheduled monthly automation are still pending.
+
+The shared PostgreSQL foundation is implemented with Drizzle ORM, SQL migrations, membership-scoped row security, atomic draws, a server repository and Dokploy deployment files. The shelf UI still uses browser-local preview data until verified accounts are mapped to database memberships and the member APIs are connected. Signing in identifies an account; it does not yet restrict access to invited friends. Guest and signed-in preview data remain separate and are not imported automatically. See [Database setup and Dokploy deployment](docs/DATABASE.md).
+
+## Google sign-in
+
+1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the consent screen and create an OAuth client of type **Web application**. Add `https://gameshelf.connorcampbell.dev` to Authorized JavaScript origins. Add **`https://gameshelf.connorcampbell.dev/api/auth/callback/google`** to Authorized redirect URIs. For local development, also add `http://localhost:3000` and `http://localhost:3000/api/auth/callback/google` respectively. If Google keeps the app in Testing mode, add the accounts that should be able to sign in as test users.
+2. In Dokploy, open the The Shelf application's **Environment** settings and add the variables in `.env.dokploy.example`:
+
+   ```dotenv
+   AUTH_URL=https://gameshelf.connorcampbell.dev
+   AUTH_GOOGLE_ID=<Google OAuth client ID>
+   AUTH_GOOGLE_SECRET=<Google OAuth client secret>
+   AUTH_SECRET=<a persistent random secret of at least 32 characters>
+   ```
+
+   Generate the session secret once with `openssl rand -base64 32`. Keep it consistent across redeployments and replicas. Changing it signs everyone out. All auth values are server-only runtime variables; they do not need to be available during the image build. Keep existing IGDB and database environment variables.
+3. Configure Dokploy's domain as `gameshelf.connorcampbell.dev`, enable HTTPS, and route traffic to the application's port (3000 by default). The app listens on `0.0.0.0`. Dokploy's proxy must pass the public host and HTTPS scheme through its forwarded headers. Keep the container's app port private to the proxy. For rate limiting, the proxy must overwrite `X-Real-IP` with the actual client IP; `X-Forwarded-For` is a fallback for a single IP. Avoid trusting client-supplied forwarded headers (see [Traefik forwarded-header configuration](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)). Better Auth uses the explicit `AUTH_URL` and accepts only that origin; it does not infer the public URL from arbitrary forwarded hosts.
+4. Apply the database migrations (`npm run db:migrate` using the owner connection, then `npm run db:role`). The bundled Dokploy Compose migration job does this before starting the app. The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. Build with `npm ci && npm run build`, start with `npm start`, and redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
+5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `npm run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
+
+Better Auth handles Google OpenID Connect, PKCE and OAuth state validation. Only verified Google accounts can sign in. Users, Google accounts, sessions, OAuth state and rate limits are stored in PostgreSQL's `game_shelf_auth` schema. Session cookies are signed, HTTP-only and Secure on HTTPS. Protected pages and APIs verify sessions against the database, with cookie caching disabled so revocation takes effect immediately. Sessions expire after 30 days and renew at most once per day through browser session requests. Return destinations are restricted to the three club pages. Sign-out deletes this browser's session from PostgreSQL and clears its cookie while leaving other devices signed in.
+
+The existing `AUTH_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` names remain supported directly by our configuration. `AUTH_TRUST_HOST` is no longer used. Auth configuration is read at runtime, so secrets are not required during image builds. Google sign-in requires a migrated PostgreSQL database; the unconfigured development preview remains available, and production fails closed.
+
+After migrating from NextAuth, existing cookie sessions are invalid and users must sign in again. The verified Google subject remains the browser-local storage key, preserving existing account preview data. Authentication still does not grant a club membership or map an account to a database member UUID.
+
+The login UI and database-session boundary can be tested locally with synthetic credentials in an isolated test database. A real end-to-end Google login still requires your Google OAuth client. Its callback URL is unchanged. See the official [Better Auth Google provider](https://better-auth.com/docs/authentication/google), [Next.js integration](https://better-auth.com/docs/integrations/next) and [PostgreSQL integration](https://better-auth.com/docs/adapters/postgresql).
+
+## Verify
+
+```sh
+npm test
+npm run typecheck
+npm run build
+npm run test:auth
+```
+
+With a local server running, browser tests can be run with:
+
+```sh
+npx playwright install chromium
+npx playwright test
+```
+
+`npm run test:auth` builds and starts a temporary production server with synthetic Google credentials and an isolated, randomly named PostgreSQL database. Configure local database access first with `npm run db:setup`. It checks protected pages/API, OAuth redirects, PKCE/state, denied consent, account isolation, session renewal, sign-out, revocation, expired/forged sessions, runtime permissions and desktop/mobile layout. It never signs in a real Google account or modifies the working club database. Auth screenshots are saved in `.impeccable/review/auth/`.
+
+The screenshot helper `node scripts/capture.mjs` captures desktop and mobile evidence into `.impeccable/review/`.
+
+## Project references
+
+- `PROJECT_PLAN.md`: product requirements, milestones, and open decisions.
+- `PRODUCT.md`: durable product direction.
+- `DESIGN.md`: the implemented visual system.
+- `src/lib/club.ts`: demo data and assignment engine.
+- `src/components/shelf-scene.tsx`: Three.js scene.
+- `src/components/club-provider.tsx`: shared club state and browser persistence.
+- `src/components/club-shell.tsx`: shared navigation and page shell.
+- `src/components/shelf-page.tsx`, `month-page.tsx`, and `people-page.tsx`: individual page workflows.
+
+## IGDB game search
+
+The Add a game form searches IGDB and fills in the selected title, cover and platform families. Playtime and the personal recommendation remain user-entered. Titles can also be entered manually, and an optional uploaded image replaces the imported cover.
+
+1. Register a **Confidential** application in the [Twitch Developer Console](https://dev.twitch.tv/console/apps). Twitch requires two-factor authentication; IGDB's [setup guide](https://api-docs.igdb.com/#account-creation) explains registration.
+2. Copy `.env.example` to `.env.local` and fill in `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` with that application's credentials.
+3. Restart the development server. For deployment, add the same two server environment variables to your host.
+
+Credentials and access tokens stay on the server. Searches are debounced, results are cached for five minutes, and the server renews tokens automatically. Without credentials, the form explains that search is not connected and still allows manual nominations. IGDB platform names are grouped into this prototype's PC, Switch, PlayStation and Xbox families; review the checked platforms before submitting. IGDB IDs are saved with imported nominations.
+
+IGDB is free for non-commercial use under the Twitch Developer Service Agreement; commercial use requires an IGDB partnership. See the [official documentation](https://api-docs.igdb.com/) for terms and rate limits.
+
+## Naming and artwork
+
+The product and package are now **The Shelf**. Existing local-storage keys, PostgreSQL schema/role names, OAuth domain and deployment identifiers remain compatible with saved data and configured deployments. The repository directory does not affect the displayed product name.
+
+Sample media recommendations are illustrative. Film posters are sourced from Wikipedia and album covers from Apple’s catalogue; source URLs are recorded in `public/covers/media/sources.json` and embedded in the images. Film/album entry is manual with optional artwork upload; IGDB search remains available for games.

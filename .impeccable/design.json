@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-15T18:09:21.145552+00:00",
+  "title": "Design System: The Shelf",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Warm paper",
+        "tonalRamp": [
+          "oklch(15% 0.012 80)",
+          "oklch(27% 0.012 80)",
+          "oklch(39% 0.012 80)",
+          "oklch(51% 0.012 80)",
+          "oklch(63% 0.012 80)",
+          "oklch(75% 0.012 80)",
+          "oklch(87% 0.012 80)",
+          "oklch(95% 0.012 80)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Cream surface",
+        "tonalRamp": [
+          "oklch(15% 0.006 80)",
+          "oklch(27% 0.006 80)",
+          "oklch(39% 0.006 80)",
+          "oklch(51% 0.006 80)",
+          "oklch(63% 0.006 80)",
+          "oklch(75% 0.006 80)",
+          "oklch(87% 0.006 80)",
+          "oklch(95% 0.006 80)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Forest ink",
+        "tonalRamp": [
+          "oklch(15% 0.025 145)",
+          "oklch(27% 0.025 145)",
+          "oklch(39% 0.025 145)",
+          "oklch(51% 0.025 145)",
+          "oklch(63% 0.025 145)",
+          "oklch(75% 0.025 145)",
+          "oklch(87% 0.025 145)",
+          "oklch(95% 0.025 145)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Warm muted ink",
+        "tonalRamp": [
+          "oklch(15% 0.017 80)",
+          "oklch(27% 0.017 80)",
+          "oklch(39% 0.017 80)",
+          "oklch(51% 0.017 80)",
+          "oklch(63% 0.017 80)",
+          "oklch(75% 0.017 80)",
+          "oklch(87% 0.017 80)",
+          "oklch(95% 0.017 80)"
+        ]
+      },
+      "green": {
+        "role": "primary",
+        "displayName": "Forest green",
+        "tonalRamp": [
+          "oklch(15% 0.055 155)",
+          "oklch(27% 0.055 155)",
+          "oklch(39% 0.055 155)",
+          "oklch(51% 0.055 155)",
+          "oklch(63% 0.055 155)",
+          "oklch(75% 0.055 155)",
+          "oklch(87% 0.055 155)",
+          "oklch(95% 0.055 155)"
+        ]
+      },
+      "green-hover": {
+        "role": "primary",
+        "displayName": "Deep forest green",
+        "tonalRamp": [
+          "oklch(15% 0.05 155)",
+          "oklch(27% 0.05 155)",
+          "oklch(39% 0.05 155)",
+          "oklch(51% 0.05 155)",
+          "oklch(63% 0.05 155)",
+          "oklch(75% 0.05 155)",
+          "oklch(87% 0.05 155)",
+          "oklch(95% 0.05 155)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Paper divider",
+        "tonalRamp": [
+          "oklch(15% 0.017 80)",
+          "oklch(27% 0.017 80)",
+          "oklch(39% 0.017 80)",
+          "oklch(51% 0.017 80)",
+          "oklch(63% 0.017 80)",
+          "oklch(75% 0.017 80)",
+          "oklch(87% 0.017 80)",
+          "oklch(95% 0.017 80)"
+        ]
+      },
+      "sage": {
+        "role": "primary",
+        "displayName": "Soft sage",
+        "tonalRamp": [
+          "oklch(15% 0.022 145)",
+          "oklch(27% 0.022 145)",
+          "oklch(39% 0.022 145)",
+          "oklch(51% 0.022 145)",
+          "oklch(63% 0.022 145)",
+          "oklch(75% 0.022 145)",
+          "oklch(87% 0.022 145)",
+          "oklch(95% 0.022 145)"
+        ]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus green",
+        "tonalRamp": [
+          "oklch(15% 0.1 155)",
+          "oklch(27% 0.1 155)",
+          "oklch(39% 0.1 155)",
+          "oklch(51% 0.1 155)",
+          "oklch(63% 0.1 155)",
+          "oklch(75% 0.1 155)",
+          "oklch(87% 0.1 155)",
+          "oklch(95% 0.1 155)"
+        ]
+      },
+      "room-wall": {
+        "role": "neutral",
+        "displayName": "Chalk wall",
+        "tonalRamp": [
+          "oklch(15% 0.032 78)",
+          "oklch(27% 0.032 78)",
+          "oklch(39% 0.032 78)",
+          "oklch(51% 0.032 78)",
+          "oklch(63% 0.032 78)",
+          "oklch(75% 0.032 78)",
+          "oklch(87% 0.032 78)",
+          "oklch(95% 0.032 78)"
+        ]
+      },
+      "walnut": {
+        "role": "neutral",
+        "displayName": "Walnut",
+        "tonalRamp": [
+          "oklch(15% 0.06 55)",
+          "oklch(27% 0.06 55)",
+          "oklch(39% 0.06 55)",
+          "oklch(51% 0.06 55)",
+          "oklch(63% 0.06 55)",
+          "oklch(75% 0.06 55)",
+          "oklch(87% 0.06 55)",
+          "oklch(95% 0.06 55)"
+        ]
+      },
+      "wood-edge": {
+        "role": "neutral",
+        "displayName": "Lit wood edge",
+        "tonalRamp": [
+          "oklch(15% 0.07 60)",
+          "oklch(27% 0.07 60)",
+          "oklch(39% 0.07 60)",
+          "oklch(51% 0.07 60)",
+          "oklch(63% 0.07 60)",
+          "oklch(75% 0.07 60)",
+          "oklch(87% 0.07 60)",
+          "oklch(95% 0.07 60)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Page heading",
+        "purpose": "Main page title, balanced wrapping; 31px and 13ch maximum on phones."
+      },
+      "title": {
+        "displayName": "Selected game title",
+        "purpose": "Fraunces title within the details panel; 29px on phones."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base DM Sans reading text. Paragraph line height is 1.65."
+      },
+      "label": {
+        "displayName": "Action label",
+        "purpose": "Compact task controls."
+      },
+      "label-small": {
+        "displayName": "Supporting label",
+        "purpose": "Supporting form and interface metadata."
+      }
+    },
+    "shadows": [
+      {
+        "name": "selected-view",
+        "value": "0 2px 6px oklch(25% .02 60 / .07)",
+        "purpose": "Selected display segment."
+      },
+      {
+        "name": "paper-note",
+        "value": "0 4px 10px oklch(35% .03 60 / .09)",
+        "purpose": "Taped room note."
+      },
+      {
+        "name": "details-cover",
+        "value": "3px 5px 12px oklch(25% .025 70 / .16)",
+        "purpose": "Selected game artwork."
+      },
+      {
+        "name": "case",
+        "value": "4px 4px 10px oklch(23% .035 55 / .3)",
+        "purpose": "2D shelf cases."
+      },
+      {
+        "name": "plank",
+        "value": "0 9px 15px oklch(26% .04 60 / .16)",
+        "purpose": "2D wood shelf."
+      },
+      {
+        "name": "mystery-box",
+        "value": "5px 9px 20px oklch(30% .03 60 / .12)",
+        "purpose": "Monthly unrevealed assignment."
+      },
+      {
+        "name": "revealed-cover",
+        "value": "4px 7px 20px oklch(25% .03 70 / .15)",
+        "purpose": "Revealed assignment artwork."
+      },
+      {
+        "name": "status",
+        "value": "0 6px 25px oklch(25% .03 155 / .18)",
+        "purpose": "Temporary live status feedback."
+      },
+      {
+        "name": "room-overlay",
+        "value": "0 12px 32px oklch(25% .025 70 / .15)",
+        "purpose": "Paper search, submission, and route panels above the persistent room."
+      },
+      {
+        "name": "room-feedback",
+        "value": "0 8px 24px oklch(25% .025 70 / .15)",
+        "purpose": "Paper status and removal recovery above room controls."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.22, 1, .36, 1)",
+        "purpose": "Shared UI transition easing."
+      },
+      {
+        "name": "button",
+        "value": "180ms",
+        "purpose": "Background and pressed-state transform."
+      },
+      {
+        "name": "case",
+        "value": "240ms",
+        "purpose": "2D selection and hover transform."
+      },
+      {
+        "name": "reveal",
+        "value": "400ms",
+        "purpose": "Assignment entrance from opacity .8 and translateY(10px)."
+      },
+      {
+        "name": "scene-damping",
+        "value": "1 - Math.exp(-Math.min(delta, 0.05) * (inspected ? 7.5 : 11))",
+        "purpose": "3D box advances, centres, scales and turns to its details-bearing back; cover/back flip and faster return are interruptible and render on demand."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation: none; transition: none; transform: none (cases)",
+        "purpose": "Switches to complete 2D workflow and ordinary scrolling; reacts to preference changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1450px",
+        "purpose": "Minimum-width expansion of room and cover."
+      },
+      {
+        "name": "compact-desktop",
+        "value": "1120px",
+        "purpose": "Maximum-width reduced columns and padding."
+      },
+      {
+        "name": "single-column",
+        "value": "800px",
+        "purpose": "Maximum-width stacked shelf and monthly layouts."
+      },
+      {
+        "name": "phone",
+        "value": "540px",
+        "purpose": "Maximum-width header wrapping and compact shelf rows."
+      },
+      {
+        "name": "room-single-column",
+        "value": "1000px",
+        "purpose": "Month panel becomes one column; room panel width reaches 620px."
+      },
+      {
+        "name": "room-phone",
+        "value": "700px",
+        "purpose": "Wrapped room header, 12px edge insets, bottom navigation, compact case presentation."
+      },
+      {
+        "name": "room-narrow",
+        "value": "360px",
+        "purpose": "Tighter navigation and unit-choice spacing."
+      }
+    ],
+    "focus": {
+      "value": "3px solid oklch(53% .1 155)",
+      "offset": "4px",
+      "purpose": "Shared visible keyboard focus on buttons, links, and fields."
+    },
+    "fonts": {
+      "source": "@fontsource/dm-sans and @fontsource/fraunces",
+      "hosting": "self-hosted",
+      "weights": {
+        "DM Sans": [
+          400,
+          500,
+          600
+        ],
+        "Fraunces": [
+          500
+        ]
+      }
+    },
+    "rampNote": "Tonal ramps are synthesized display extensions in OKLCH, not additional implementation tokens.",
+    "sceneMaterials": {
+      "source": "src/components/shelf-scene.tsx",
+      "woodBase": "#78563f",
+      "woodTint": "#b99a77",
+      "ambientLight": "#fff7ed",
+      "keyLight": "#fff1dd",
+      "caseShell": "#191d20",
+      "caseDimensions": "1.04 \u00d7 1.47 \u00d7 0.20",
+      "spinePrint": "Self-hosted DM Sans 600 SDF mesh, 0.15 scene units, 128px glyph fields, #f5efe4 over artwork with rgba(18,27,31,0.78) full-spine scrim; measured ellipsis, depth-tested",
+      "printedBackScale": "38px title, 24px facts, 26px recommendation; 28/30px narrow-screen copy, single scroll region",
+      "caseBack": "#171e20 with existing game cover artwork and a charcoal scrim",
+      "casePrint": "#f5efe4",
+      "purpose": "sRGB Three.js material and lighting values; separate from canonical CSS UI colors.",
+      "roomGeometry": {
+        "source": "src/components/room-furnishings.tsx",
+        "wall": "64 \u00d7 64 scene units",
+        "floor": "256 \u00d7 400.6 scene units; procedural wood; roughness 0.93",
+        "skirting": "64 scene units wide",
+        "assets": "No new shipping raster assets for this extension."
+      }
+    },
+    "roomLayout": {
+      "source": [
+        "src/components/club-shell.tsx",
+        "src/components/room-world.tsx",
+        "src/app/globals.css"
+      ],
+      "viewport": "100dvh; min-height: 520px; overflow: hidden",
+      "canvasOwnership": "Shared shell; month choreography supplies RoomPresentation state, not another Canvas.",
+      "initialView": "3D at all supported widths unless saved Simple view or reduced motion; scene errors fall back to Simple view.",
+      "inspectionInsets": {
+        "order": [
+          "top",
+          "right",
+          "bottom",
+          "left"
+        ],
+        "desktop": [
+          162,
+          28,
+          148,
+          28
+        ],
+        "desktopPresentation": [
+          162,
+          28,
+          148,
+          416
+        ],
+        "phone": [
+          128,
+          12,
+          148,
+          12
+        ],
+        "phonePresentation": [
+          128,
+          12,
+          330,
+          12
+        ]
+      },
+      "inspectionFit": "94% of available reading width/height; camera-aligned center offset by insets.",
+      "phonePresentationPanel": "Bottom panel; maximum height 220px; secondary status and sidebar hidden.",
+      "semanticHeading": "Visually hidden home h1 directly inside main; not nested in hidden welcome content.",
+      "phonePresentationDisplaySwitch": "External Simple view control hides during inspection; panel heading contains visible 44px-minimum-height Simple view button beside title and close."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Monthly swap action with a quiet physical press and visible focus.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Join October\u2019s draw</button>",
+      "css": ".ds-button-primary{font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;min-height:44px;padding:12px 17px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;transition:background 180ms cubic-bezier(.22,1,.36,1),transform 180ms cubic-bezier(.22,1,.36,1);border:0;background:var(--green,oklch(39% .055 155));color:var(--paper,oklch(97% .012 80));}.ds-button-primary:hover:not(:disabled){background:var(--green-hover,oklch(32% .05 155))}.ds-button-primary:active:not(:disabled){transform:translateY(1px)}.ds-button-primary:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}.ds-button-primary:disabled{opacity:.5;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button-primary{transition:none}}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Monthly swap action with a quiet physical press and visible focus.",
+      "html": "<button class=\"ds-button-secondary\" type=\"button\">Add a game</button>",
+      "css": ".ds-button-secondary{font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;min-height:44px;padding:12px 17px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;transition:background 180ms cubic-bezier(.22,1,.36,1),transform 180ms cubic-bezier(.22,1,.36,1);border:1px solid var(--line,oklch(86% .017 80));background:var(--surface,oklch(99% .006 80));color:var(--ink,oklch(29% .025 145));}.ds-button-secondary:hover:not(:disabled){background:var(--sage,oklch(91% .022 145))}.ds-button-secondary:active:not(:disabled){transform:translateY(1px)}.ds-button-secondary:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}.ds-button-secondary:disabled{opacity:.5;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button-secondary{transition:none}}"
+    },
+    {
+      "name": "Joined button",
+      "kind": "button",
+      "refersTo": "button-joined",
+      "description": "Monthly swap action with a quiet physical press and visible focus.",
+      "html": "<button class=\"ds-button-joined\" type=\"button\">You\u2019re in for October</button>",
+      "css": ".ds-button-joined{font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;min-height:44px;padding:12px 17px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;transition:background 180ms cubic-bezier(.22,1,.36,1),transform 180ms cubic-bezier(.22,1,.36,1);border:0;background:var(--sage,oklch(91% .022 145));color:var(--green,oklch(39% .055 155));}.ds-button-joined:hover:not(:disabled){background:var(--green-hover,oklch(32% .05 155))}.ds-button-joined:active:not(:disabled){transform:translateY(1px)}.ds-button-joined:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}.ds-button-joined:disabled{opacity:.5;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button-joined{transition:none}}"
+    },
+    {
+      "name": "Recommendation field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Persistent label over a paper-filled native input.",
+      "html": "<label class=\"ds-label\">Game title<input class=\"ds-input\" placeholder=\"What should we play?\" /></label>",
+      "css": ".ds-label{display:flex;flex-direction:column;gap:6px;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:500;color:var(--ink,oklch(29% .025 145))}.ds-input{border:1px solid var(--line,oklch(86% .017 80));border-radius:6px;padding:11px 10px;background:var(--paper,oklch(97% .012 80));color:var(--ink,oklch(29% .025 145));font-family:'DM Sans',sans-serif;font-size:12px;caret-color:var(--green,oklch(39% .055 155))}.ds-input::placeholder{color:var(--muted,oklch(48% .017 80));opacity:1}.ds-input:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}"
+    },
+    {
+      "name": "Main navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Quiet text destinations with a green active underline.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Main navigation\"><button class=\"ds-nav-button ds-active\">The shelf</button><button class=\"ds-nav-button\">This month</button><button class=\"ds-nav-button\">Our people</button></nav>",
+      "css": ".ds-nav{display:flex;gap:30px;height:70px;border-bottom:1px solid var(--line,oklch(86% .017 80))}.ds-nav-button{position:relative;background:none;border:0;padding:0 3px;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--muted,oklch(48% .017 80))}.ds-nav-button.ds-active{color:var(--green,oklch(39% .055 155));font-weight:600}.ds-active::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--green,oklch(39% .055 155))}.ds-nav-button:hover{color:var(--ink,oklch(29% .025 145))}.ds-nav-button:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}"
+    },
+    {
+      "name": "Participation badge",
+      "kind": "chip",
+      "refersTo": "participation-in",
+      "description": "Explicit participation text with sage fill.",
+      "html": "<span class=\"ds-participation\">In</span>",
+      "css": ".ds-participation{display:inline-block;font-family:'DM Sans',sans-serif;font-size:10px;padding:4px 8px;border-radius:4px;background:var(--sage,oklch(91% .022 145));color:var(--green,oklch(39% .055 155))}"
+    },
+    {
+      "name": "Details panel",
+      "kind": "card",
+      "refersTo": "detail-panel",
+      "description": "Flat cream reading surface for a friend's personal recommendation.",
+      "html": "<aside class=\"ds-detail\"><span class=\"ds-detail-label\">A closer look</span><h2 class=\"ds-detail-title\">A good recommendation</h2><blockquote class=\"ds-quote\">\u201cA personal note goes a long way.\u201d</blockquote></aside>",
+      "css": ".ds-detail{background:var(--surface,oklch(99% .006 80));color:var(--ink,oklch(29% .025 145));border-radius:12px;padding:20px 23px;font-family:'DM Sans',sans-serif}.ds-detail-label{font-size:11px;color:var(--muted,oklch(48% .017 80))}.ds-detail-title{font-family:'Fraunces',Georgia,serif;font-size:27px;font-weight:500;line-height:1.17;margin:23px 0 10px}.ds-quote{margin:13px 0 0;font-size:12px;line-height:1.8;color:var(--muted,oklch(48% .017 80))}"
+    },
+    {
+      "name": "Shelf view switch",
+      "kind": "custom",
+      "refersTo": "view-selected",
+      "description": "Pressed display controls, with selected cream segment and quiet depth.",
+      "html": "<div class=\"ds-switch\" role=\"group\" aria-label=\"Shelf display\"><button class=\"ds-view\" aria-pressed=\"false\">3D shelf</button><button class=\"ds-view\" aria-pressed=\"true\">Simple view</button></div>",
+      "css": ".ds-switch{display:inline-flex;border:1px solid var(--line,oklch(86% .017 80));border-radius:7px;padding:3px;gap:2px}.ds-view{font-family:'DM Sans',sans-serif;font-size:11px;border:0;background:none;border-radius:4px;padding:7px 10px;color:var(--muted,oklch(48% .017 80));cursor:pointer}.ds-view[aria-pressed=true]{background:var(--surface,oklch(99% .006 80));color:var(--ink,oklch(29% .025 145));box-shadow:0 2px 6px oklch(25% .02 60 / .07)}.ds-view:focus-visible{outline:3px solid oklch(53% .1 155);outline-offset:4px}.ds-view:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Room route panel",
+      "kind": "card",
+      "refersTo": "room-panel",
+      "description": "Opaque paper reading panel above the shared room; internally scrollable and responsive.",
+      "html": "<section class=\"ds-room-panel\"><div class=\"ds-room-heading\"><h1>This month</h1><a class=\"ds-room-close\" href=\"#shelf\" aria-label=\"Close panel and return to the shelf\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"m6 6 12 12M6 18 18 6\"/></svg></a></div><p>Your saved monthly draw and playthrough notes stay together.</p></section>",
+      "css": ".ds-room-panel{width:min(920px,calc(100% - 56px));max-height:420px;overflow-y:auto;overscroll-behavior:contain;padding:24px 28px;background:var(--paper,oklch(97% .012 80));color:var(--ink,oklch(29% .025 145));border-radius:12px;box-shadow:0 12px 32px oklch(25% .025 70 / .15);font:14px/1.65 \"DM Sans\",sans-serif}.ds-room-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.ds-room-heading h1{margin:0;font:500 30px/1.18 \"Fraunces\",Georgia,serif;letter-spacing:-.035em}.ds-room-close{display:grid;place-items:center;min-width:44px;min-height:44px;color:inherit;border-radius:4px}.ds-room-close:hover{background:var(--sage,oklch(91% .022 145))}.ds-room-close:focus-visible{outline:3px solid var(--focus,oklch(53% .1 155));outline-offset:4px}@media(max-width:700px){.ds-room-panel{width:auto;padding:20px}.ds-room-heading h1{font-size:28px}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Shared Bedroom Shelf",
+    "overview": "Warm paper, quiet forest green, and walnut shelving create a familiar place for a small group of friends. Real game covers supply the strongest color; the surrounding interface feels calm, personal, and lived in. Small serif headings give the collection a literary warmth while readable sans controls keep joining, recommending, and revealing straightforward.\n\nPhysical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The ordinary Simple view uses cream surfaces and fine dividers. The complete semantic 2D shelf is an equal way to use the product; reduced motion selects it and removes transitions. This documents the implemented local prototype, whose sample friends and device-local state are labeled in the interface.",
+    "keyCharacteristics": [
+      "Warm paper and forest-green controls.",
+      "Real cover art surrounded by quiet, readable UI.",
+      "Tactile walnut shelves and modest box selection motion.",
+      "Small serif headings paired with practical sans labels.",
+      "Complete 2D, keyboard, touch, and reduced-motion paths."
+    ],
+    "rules": [
+      {
+        "name": "The Cover Color Rule",
+        "body": "Let cover artwork provide visual variety; keep action and selection colors consistent with the warm green and paper UI.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Use Fraunces for named places, games, and ritual headings; use DM Sans for tasks, facts, and controls.",
+        "section": "typography"
+      },
+      {
+        "name": "The Material Depth Rule",
+        "body": "Use shadows to ground physical objects, temporary feedback, and paper overlays above the room; keep ordinary Simple view reading panels flat.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** reuse the canonical warm-paper, forest-green, and sage roles.",
+      "**Do** let recognizable cover art be the collection's primary visual color.",
+      "**Do** pair serif ritual headings with readable sans controls and metadata.",
+      "**Do** keep the complete semantic 2D shelf and visible keyboard focus available.",
+      "**Do** show state with words or shapes as well as color.",
+      "**Do** preserve honest sample-data and device-local preview labels."
+    ],
+    "donts": [
+      "**Don't** introduce neon RGB, cyberpunk, arcade, or pixel-art overload.",
+      "**Don't** turn the shelf into an exaggerated cartoon or glossy storefront.",
+      "**Don't** replace the personal shelf with a generic SaaS dashboard.",
+      "**Don't** sacrifice clarity or access for 3D spectacle or camera motion.",
+      "**Don't** add room-overlay separation shadows to ordinary Simple view cream panels."
+    ]
+  }
+}

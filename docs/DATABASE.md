@@ -1,0 +1,164 @@
+# Shared database and Dokploy deployment
+
+## Confirmed hosting choice
+
+On 6 October 2026, Connor confirmed that Media Shelf will be **self-hosted using Dokploy**.
+The database is direct PostgreSQL, accessed from the Next.js server using Drizzle ORM with the `pg` driver.
+Supabase and Vercel are no longer the deployment plan. Google sign-in remains independent of the database.
+
+## What is implemented
+
+- PostgreSQL tables for users, clubs, memberships, monthly rounds, participation, nominations, assignments and private playthrough notes.
+- Row-level security scoped to a member ID supplied by trusted server code.
+- Restricted runtime access, separate from the database owner used for migrations.
+- Database constraints for unique recipients, contributors, nominations and normalized titles, no self-assignment, platform compatibility, nomination limits and complete draws.
+- Round locks prevent a submission or participation change racing with a draw. A saved draw cannot be reopened.
+- Assignment results stay inaccessible to recipients until the round's reveal time. Organizers can inspect results through their privileged database access; the ordinary round-state reader withholds results until reveal for everyone.
+- Typed Drizzle table mappings in `src/db/schema.ts` and transactional server functions in `src/server/club-repository.ts` for rounds, nominations, participation, draw, progress and notes.
+- `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
+- Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
+
+**Current integration boundary:** the interactive shelf still uses browser-local prototype state.
+The repository is ready to connect to authenticated member APIs. Better Auth stores verified Google identities and sessions in `game_shelf_auth`; these account identities still need to be mapped to database users and authorized club memberships before that switch.
+Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor.
+No member-data API has been exposed yet. This prevents the database setup from creating an impersonation path.
+
+## Local development
+
+Requires Docker with Compose, and the project's Node.js dependencies.
+
+```sh
+npm install
+npm run db:setup
+npm run db:seed
+npm run dev
+```
+
+`db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
+It preserves existing environment settings and refuses to overwrite an existing database configuration.
+`db:seed` is optional: it inserts four sample members, a current-month round and eight nominations, and preserves existing data on subsequent runs. It never runs during production deployment.
+Browser-local prototype data is not automatically imported into this database.
+
+After the first setup:
+
+```sh
+npm run db:start
+npm run db:migrate
+npm run db:role
+npm run test:database
+```
+
+`npm run db:stop` stops the local container while preserving its volume.
+If initial Docker startup fails, the generated settings remain saved; use the commands above to finish setup.
+
+If port 55432 is already occupied, set `DATABASE_LOCAL_PORT` to a free port before the first `db:setup`.
+The local Compose file is `compose.database.yml`; it intentionally binds PostgreSQL to localhost.
+
+## Dokploy: deploy the bundled app and database
+
+1. Create a **Docker Compose** service in your Dokploy project, connect the repository, and choose `compose.dokploy.yml` as its Compose path.
+2. Add the environment settings from `.env.dokploy.example`. Generate `POSTGRES_PASSWORD` and `DATABASE_APP_PASSWORD` independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs.
+3. Keep your Google OAuth and IGDB values in the same Dokploy environment. See the Google sign-in instructions in `README.md`.
+4. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
+5. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations and provisions the runtime role before the app starts. The app receives only the restricted `DATABASE_URL`.
+6. Check `/api/health` for HTTP 200. This checks database readiness, separately from Google login configuration.
+
+The database has no published production port. Only the application receives a public domain.
+The named `postgres_data` volume preserves database contents across container replacements.
+Keep both database password settings stable across deploys. Changing an environment value does not update a password stored in an existing PostgreSQL volume or role; rotate it through PostgreSQL first and update settings together.
+
+For later releases, ensure the `migrate` job is recreated and completes successfully before restarting the app; do not reuse an old completed migration container. In a Compose terminal:
+
+```sh
+docker compose -f compose.dokploy.yml up -d --wait database
+docker compose -f compose.dokploy.yml run --rm migrate
+docker compose -f compose.dokploy.yml up -d --force-recreate app
+```
+
+## Dokploy: use an existing PostgreSQL service
+
+You can instead create or use a PostgreSQL database managed separately by Dokploy.
+Connect the application and migration job to the database's private network and use its **internal connection URL**. [Dokploy database connection documentation](https://docs.dokploy.com/docs/core/databases/connection).
+
+Set these server-only variables on the migration job:
+
+```dotenv
+MIGRATION_DATABASE_URL=postgresql://DATABASE_OWNER:ENCODED_OWNER_PASSWORD@INTERNAL_HOST:5432/game_shelf
+DATABASE_URL=postgresql://game_shelf_runtime:ENCODED_APP_PASSWORD@INTERNAL_HOST:5432/game_shelf
+```
+
+The owner must be able to create schemas, tables and roles and grant the runtime membership.
+Run `npm run db:migrate` followed by `npm run db:role` in the application image on that network.
+Then set **only `DATABASE_URL`** on the long-running application. Never use the owner connection as the runtime connection.
+The role script preserves an existing runtime password, and application readiness will fail if the configured runtime password is incorrect.
+
+No database values need `NEXT_PUBLIC_` prefixes or build arguments.
+Passwords in manually constructed connection strings must be URL-encoded.
+Use PostgreSQL TLS settings in the connection URL for connections that require TLS; verification is not disabled by the application.
+
+## Migrations and member access
+
+Add new SQL files to `db/migrations/` in numbered order. Never edit an already-applied migration: its checksum is checked before subsequent runs.
+Each migration commits atomically. A database advisory lock prevents concurrent migration jobs from applying the same file.
+Migrations are explicit deployment jobs and are never run during image builds or page requests.
+
+Drizzle handles application queries and the optional demo seed, using its `node-postgres` adapter over the existing connection pool.
+`src/db/schema.ts` maps the tables and column types for queries; SQL migrations remain the authoritative database definition, including constraints, indexes, policies, grants and triggers.
+When adding or changing a column, add a SQL migration and update the Drizzle mapping together.
+There is no Drizzle Kit migration or `push` workflow: the existing migration history and checksums are preserved.
+The migration and role-provisioning scripts continue to use `pg` directly for database administration.
+
+The database owner creates the club, initial users and memberships. Application members cannot create identities, grant themselves membership or promote themselves to organizer.
+That provisioning flow and the verified Google-account mapping belong to the next integration milestone.
+`withActor()` passes a typed Drizzle transaction to its callback and uses the same pooled connection for the runtime-role check, transaction-local actor setting, all queries and `COMMIT`/`ROLLBACK`; actor state is not reused for the next request.
+Use that callback's transaction for every member query. Round-state reads use repeatable-read isolation, and draws hold the round's row lock until the complete draw commits.
+Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
+The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
+
+Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization, notifications and pairing-history scoring remain future work.
+Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
+
+## Backup and recovery
+
+Configure scheduled database backups in Dokploy and retain an off-server copy. A persistent Docker volume is not a backup.
+For the bundled Compose deployment, from its terminal:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T database pg_dump -U game_shelf_owner -d game_shelf -Fc > game-shelf.dump
+```
+
+For recovery, restore into a **fresh** database rather than overwriting the live club:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T database createdb -U game_shelf_owner game_shelf_restore
+docker compose -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_owner -d game_shelf_restore < game-shelf.dump
+```
+
+The destination cluster needs the `game_shelf_app` group and a restricted runtime login before restore, because the dump contains grants to that group. Recreate login passwords separately; database dumps do not include cluster roles.
+Check restored migrations, row-security grants and readiness before switching the app's connection URL. Store dumps privately: they contain club data.
+
+## Verification
+
+```sh
+npm test
+npm run typecheck
+npm run test:database
+npm run build
+```
+
+Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
+They cover outsiders, role restrictions, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+
+## Media collection migration
+
+`002_media_collection.sql` adds a media type and creator to nominations. Existing rows become games. Film and album durations are stored as decimal hours and displayed as minutes; platforms are required only for games. The nomination limit and duplicate-title checks apply independently to each media type. Existing RLS policies and transaction-local verified actors cover all three types.
+
+The repository returns the complete `collection` plus a game-only `games` list. The current monthly game draw selects only games. Run the normal migration job before deploying this version. Existing database schemas and roles retain their names so this is an additive deployment rather than a database rename.
+
+## Better Auth migration
+
+`003_better_auth.sql` adds Better Auth 1.7.7's user, account, session, verification and database rate-limit tables in the private `game_shelf_auth` schema. The existing restricted `game_shelf_app` group receives DML access, with no schema ownership or DDL permissions. Auth tables are server-only and separate from the member-scoped RLS tables; creating an auth user never grants club membership or member-data access. Readiness now checks both schemas and rejects runtime roles that own either schema, are superusers or bypass RLS.
+
+Run the normal owner migration job before deploying the Better Auth app. Existing `AUTH_*` environment names and Google's `/api/auth/callback/google` URL are unchanged; `AUTH_TRUST_HOST` can be removed. Database sessions require PostgreSQL at runtime. Existing NextAuth sessions require a fresh Google sign-in. Existing browser-local account data remains keyed by the verified Google subject. Account-to-member mapping and invitations remain a separate integration milestone.
+
+The Better Auth CLI is not run on application startup. Future auth schema changes belong in new checksummed SQL migrations applied by the owner deployment job. Never grant the runtime role schema ownership just to run the CLI. Include `game_shelf_auth` in backups and treat auth sessions and OAuth credentials as private.

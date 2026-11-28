@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+
+test('scene progress waits for assets, fits phones, and completes with a missing cover', async ({ page }) => {
+  test.setTimeout(90_000);
+  let releaseCover!: () => void;
+  let coverGate = new Promise<void>(resolve => { releaseCover = resolve; });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/covers/firewatch.jpg', async route => { await coverGate; await route.continue(); });
+  await page.route('**/covers/a-short-hike.jpg', route => route.abort());
+  try {
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.goto('/collection', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '3D shelf', exact: true }).click();
+    const bar = page.getByRole('progressbar', { name: 'Loading the shelf' });
+    await expect(bar).toBeVisible();
+    await expect.poll(async () => Number(await bar.getAttribute('aria-valuenow')), { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(Number(await bar.getAttribute('aria-valuenow'))).toBeLessThan(100);
+    await expect(page.locator('.scene-wrap canvas')).toBeHidden();
+    await page.locator('.shelf-room').screenshot({ path: '.impeccable/review/scene-loading-desktop.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bar).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    await page.locator('.shelf-room').screenshot({ path: '.impeccable/review/scene-loading-mobile.png' });
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    releaseCover();
+    await expect(bar).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.locator('.scene-wrap canvas')).toBeVisible();
+    await expect(page.locator('[data-shelf-layout]')).toHaveAttribute('aria-busy', 'false');
+    await page.locator('.collection-browse summary').click();
+    await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
+    await expect(page.getByRole('article', { name: 'Firewatch box details' })).toBeVisible();
+    coverGate = new Promise<void>(resolve => { releaseCover = resolve; });
+    await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
+    await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
+    await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+    const unwrap = page.getByRole('button', { name: 'Unwrap your game', exact: true });
+    await expect(bar).toBeVisible();
+    await expect(unwrap).toBeDisabled();
+    releaseCover();
+    await expect(bar).toHaveCount(0, { timeout: 60_000 });
+    await expect(unwrap).toBeEnabled();
+    expect(errors).toEqual([]);
+  } finally { releaseCover(); }
+});

@@ -1,0 +1,10 @@
+node_modules/
+.next/
+*.tsbuildinfo
+.env*
+!.env.example
+!.env.dokploy.example
+test-results/
+playwright-report/
+.impeccable/review/
+.impeccable/config.local.json

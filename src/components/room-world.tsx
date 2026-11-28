@@ -1,0 +1,48 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useClub } from './club-provider';
+import { SceneBoundary, ShelfScene } from './club-scene';
+
+/** The room belongs to the shared shell, so navigation never replaces its Canvas. */
+export default function RoomWorld() {
+  const pathname = usePathname();
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const screen = window.matchMedia('(max-width: 700px)');
+    const update = () => setMobile(screen.matches);
+    update(); screen.addEventListener('change', update);
+    return () => screen.removeEventListener('change', update);
+  }, []);
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, isLocked, removeNomination, scenePresentation, changeView } = useClub();
+  const dismiss = useCallback(() => {
+    setInspectedId(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.collection-toggle')?.focus({ preventScroll: true }));
+  }, [setInspectedId]);
+  const select = useCallback((id: string) => {
+    setSelectedId(id); setInspectedId(id); setBoxFace('back');
+  }, [setSelectedId, setInspectedId, setBoxFace]);
+  const remove = useCallback((id: string) => {
+    removeNomination(id); setInspectedId(null);
+    requestAnimationFrame(() => document.getElementById('undo-removal-button')?.focus({ preventScroll: true }));
+  }, [removeNomination, setInspectedId]);
+
+  useEffect(() => { setInspectedId(null); }, [pathname, showForm, setInspectedId]);
+
+  const inspectionInsets = useMemo<readonly [number, number, number, number]>(() => mobile
+    ? [128, 12, scenePresentation ? 330 : 148, 12]
+    : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation]);
+
+  return <div className="room-world" aria-label="The shared collection room">
+    <div className="scene-wrap">
+      <SceneBoundary onError={() => changeView('2d')} fallback={<p className="scene-fallback-message">The room couldn’t load. Simple view keeps every recommendation available.</p>}>
+        <ShelfScene {...(scenePresentation ?? {
+          games: collection, activeMediaType: mediaType, selectedId, inspectedId, face: boxFace,
+          onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: !isLocked,
+          overview: pathname === '/', interactive: pathname === '/collection' && !showForm, onTravelChange: setTravelling,
+        })} inspectionInsets={inspectionInsets} />
+      </SceneBoundary>
+    </div>
+  </div>;
+}

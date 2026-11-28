@@ -1,0 +1,555 @@
+"use client";
+
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Html, Text } from "@react-three/drei";
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import MediaDressing from "./media-dressing";
+import RoomFurnishings from "./room-furnishings";
+import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
+import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
+import ShelfDressing from "./shelf-dressing";
+import type { Game } from "@/lib/club";
+import { demoMembers } from "@/lib/club";
+import SceneLoading from './scene-loading';
+import { chooseWallArtwork, type WallArtwork } from '@/lib/shelf-details';
+
+type SceneAssetKind = 'cover' | 'spine';
+type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
+
+// This client-only module survives scene remounts and client navigation, but
+// resets on a document reload. Strict Mode cannot pick the artwork twice.
+let pageArtwork: WallArtwork | undefined;
+function getPageArtwork(games: Game[]) {
+  return pageArtwork ??= chooseWallArtwork(games);
+}
+const WALL_ART_ID = "__wall_art__";
+const SPINE_FONT = "/fonts/dm-sans-latin-600-normal.woff";
+const SPINE_FONT_SIZE = 0.15;
+const SHELF_CAMERA_POSITION: [number, number, number] = [1.6, 4.4, 12];
+const SHELF_CAMERA_TARGET: [number, number, number] = [0, 1.83, 0];
+
+const ROOM_GALLERY: { type: MediaType; index: number; position: [number, number, number]; size: [number, number] }[] = [
+  { type: 'game', index: 7, position: [5.00, 5.40, -0.472], size: [0.84, 1.26] },
+  { type: 'film', index: 2, position: [6.25, 5.60, -0.472], size: [0.84, 1.26] },
+  { type: 'music', index: 2, position: [17.90, 4.53, -0.472], size: [0.95, 0.95] },
+  { type: 'film', index: 3, position: [19.30, 4.43, -0.472], size: [0.72, 1.08] },
+];
+
+function roomArtwork(games: Game[]) {
+  return ROOM_GALLERY.flatMap((frame, index) => {
+    const candidates = games.filter(game => mediaTypeOf(game) === frame.type && game.cover);
+    const artwork = candidates[frame.index] ?? candidates[0];
+    return artwork ? [{ ...frame, artwork, id: `__room_art_${index}` }] : [];
+  });
+}
+
+export type ShelfProps = {
+  overview?: boolean;
+  inspectionInsets?: readonly [number, number, number, number];
+  games: Game[];
+  activeMediaType?: MediaType;
+  onTravelChange?: (travelling: boolean) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  inspectedId: string | null;
+  face: "front" | "back";
+  onDismiss: () => void;
+  onRemove: (id: string) => void;
+  canRemove: boolean;
+  teasedId?: string | null;
+  interactive?: boolean;
+  onReady?: () => void;
+};
+
+function useCover(url: string, onReady: () => void) {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    let active = true;
+    let loaded: THREE.Texture | undefined;
+    setTexture(null);
+    if (!url) { onReady(); return; }
+    const loader = new THREE.TextureLoader();
+    loader.load(url, (result) => {
+      loaded = result;
+      if (!active) { result.dispose(); return; }
+      result.colorSpace = THREE.SRGBColorSpace;
+      result.anisotropy = 4;
+      setTexture(result);
+      onReady();
+      invalidate();
+    }, undefined, () => {
+      // A missing image leaves an intact case, without taking down the shelf.
+      if (active) { onReady(); invalidate(); }
+    });
+    return () => { active = false; loaded?.dispose(); };
+  }, [url, onReady, invalidate]);
+  return texture;
+}
+
+function WallPrint({ artwork, onAssetReady, id = WALL_ART_ID, position = [-4.20, 1.97, -0.472], size = [0.71, 1.065], framed = false, tilt = -0.055 }: { artwork: WallArtwork; onAssetReady: OnAssetReady; id?: string; position?: [number, number, number]; size?: [number, number]; framed?: boolean; tilt?: number }) {
+  const ready = useCallback(() => onAssetReady(id, 'cover', artwork.cover), [id, artwork.cover, onAssetReady]);
+  const texture = useCover(artwork.cover, ready);
+  return <group position={position} rotation={[0, 0, tilt]}>
+    {framed && <>
+      <mesh position={[0, 0, -0.047]} castShadow raycast={() => {}}><boxGeometry args={[size[0] + 0.19, size[1] + 0.19, 0.065]} /><meshStandardMaterial color="#65584a" roughness={0.78} /></mesh>
+      <mesh position={[0, 0, -0.012]} raycast={() => {}}><planeGeometry args={[size[0] + 0.13, size[1] + 0.13]} /><meshStandardMaterial color="#eee7d8" roughness={0.96} /></mesh>
+    </>}
+    <mesh raycast={() => {}}><planeGeometry args={size} /><meshBasicMaterial key={texture?.uuid ?? 'wall-placeholder'} map={texture} color={texture ? '#f2ebdc' : '#899578'} toneMapped={false} /></mesh>
+  </group>;
+}
+
+// Every case shares its molded plastic geometry and materials. RoundedBox's
+// extrusion is unnecessarily dense when repeated across an entire collection.
+function makeCaseResources(type: MediaType = 'game') {
+  const ratio = type === 'music' ? 1.04 / 1.47 : 1;
+  const depth = caseDepth(type);
+  return {
+    shell: new RoundedBoxGeometry(1.04, 1.47 * ratio, depth, 2, type === 'music' ? 0.006 : 0.016),
+    hinge: new RoundedBoxGeometry(type === 'music' ? 0.07 : 0.048, 1.435 * ratio, depth + 0.009, 1, 0.006),
+    insert: new THREE.PlaneGeometry(0.974, 1.408 * ratio),
+    spine: new THREE.PlaneGeometry(depth - 0.012, 1.402 * ratio),
+    seam: new THREE.BoxGeometry(0.009, 1.39 * ratio, depth * 0.42),
+    tab: new THREE.BoxGeometry(0.011, 0.105, 0.025),
+    plastic: new THREE.MeshStandardMaterial({ color: type === 'music' ? '#a1adb1' : '#191d20', roughness: type === 'music' ? 0.22 : 0.34, metalness: type === 'music' ? 0.12 : 0 }),
+    hingePlastic: new THREE.MeshStandardMaterial({ color: '#282e32', roughness: 0.35 }),
+    seamPlastic: new THREE.MeshStandardMaterial({ color: '#3d4347', roughness: 0.32 }),
+    tabPlastic: new THREE.MeshStandardMaterial({ color: '#15191c', roughness: 0.45 }),
+    sleeve: new THREE.MeshPhysicalMaterial({ color: '#e4e9ec', transparent: true, opacity: 0.045, roughness: 0.22, clearcoat: 1, depthWrite: false }),
+  };
+}
+type CaseResources = ReturnType<typeof makeCaseResources>;
+
+function GameCase({ game, position, lean, gapLean, selected, onSelect, index, scale, inspected, face, onDismiss, onRemove, canRemove, portal, teased, interactive, onAssetReady, resources, inspectionInsets }: {
+  inspectionInsets?: readonly [number, number, number, number];
+  game: Game; position: [number, number, number]; lean: number; gapLean: number; selected: boolean;
+  onSelect: (id: string) => void; index: number; scale: number;
+  inspected: boolean; face: "front" | "back"; onDismiss: () => void;
+  onRemove: (id: string) => void; canRemove: boolean;
+  portal: RefObject<HTMLDivElement>;
+  teased: boolean;
+  interactive: boolean;
+  onAssetReady: OnAssetReady;
+  resources: CaseResources;
+}) {
+  const type = mediaTypeOf(game);
+  const ratio = type === 'music' ? 1.04 / 1.47 : 1;
+  const depth = caseDepth(type);
+  const spineFontSize = type === 'music' ? 0.09 : SPINE_FONT_SIZE;
+  const group = useRef<THREE.Group>(null);
+  const spin = useRef<THREE.Group>(null);
+  const shell = useRef<THREE.Mesh>(null!);
+  const fineDetails = useRef<THREE.Group>(null);
+  const occluders = useMemo(() => [shell], []);
+  const [hovered, setHovered] = useState(false);
+  const [fontReady, setFontReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    document.fonts.load('600 112px "DM Sans"').then(() => { if (active) setFontReady(true); }, () => {});
+    return () => { active = false; };
+  }, []);
+  const coverReady = useCallback(() => onAssetReady(game.id, 'cover', game.cover), [game.id, game.cover, onAssetReady]);
+  const spineReady = useCallback(() => onAssetReady(game.id, 'spine', game.title), [game.id, game.title, onAssetReady]);
+  const texture = useCover(game.cover, coverReady);
+  const spineTexture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 512;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = game.color;
+    context.fillRect(0, 0, 64, 512);
+    if (texture?.image) context.drawImage(texture.image, 0, 0, 64, 512);
+    // Keep the wrapped artwork visible; only the lettering needs a crisp SDF layer.
+    context.fillStyle = 'rgba(18, 27, 31, 0.78)';
+    context.fillRect(0, 0, 64, 512);
+    const result = new THREE.CanvasTexture(canvas);
+    result.colorSpace = THREE.SRGBColorSpace;
+    result.anisotropy = 4;
+    return result;
+  }, [texture, game.color]);
+  useEffect(() => () => spineTexture.dispose(), [spineTexture]);
+  const spineTitle = useMemo(() => {
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = '600 1000px "DM Sans", sans-serif';
+    const fits = (title: string) => context.measureText(title).width / 1000 * spineFontSize <= 1.18 * ratio;
+    if (fits(game.title)) return game.title;
+    const characters = Array.from(game.title);
+    while (characters.length > 1 && !fits(`${characters.join('')}…`)) characters.pop();
+    return `${characters.join('')}…`;
+  }, [game.title, fontReady, ratio, spineFontSize]);
+  const { invalidate, camera, size, gl } = useThree();
+  const focusPosition = useMemo(() => new THREE.Vector3(), []);
+  const focusOffset = useMemo(() => new THREE.Vector3(), []);
+  const neutralRotation = useMemo(() => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, lean + gapLean)), [lean, gapLean]);
+  const restingPosition = useMemo(() => {
+    const angle = lean + gapLean;
+    const halfHeight = 0.735 * ratio * scale;
+    const halfWidth = (depth / 2 + 0.01) * scale;
+    // Tip around the lower left corner, keeping the case's foot on the plank.
+    return [
+      position[0] + halfHeight * (Math.sin(lean) - Math.sin(angle)) + halfWidth * (Math.cos(angle) - Math.cos(lean)),
+      position[1] + halfHeight * (Math.cos(angle) - Math.cos(lean)) + halfWidth * (Math.sin(angle) - Math.sin(lean)),
+      position[2],
+    ];
+  }, [position, lean, gapLean, scale, ratio, depth]);
+  const teaseStarted = useRef(0);
+  const homeAngle = Math.PI / 2;
+  useEffect(() => { if (teased) teaseStarted.current = performance.now(); invalidate(); }, [teased, invalidate]);
+  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [hovered, selected, inspected, face, texture, spineTexture, size, interactive, lean, gapLean, invalidate, gl]);
+  useEffect(() => () => { document.body.style.cursor = ""; }, []);
+  useFrame((_, delta) => {
+    if (!group.current || !spin.current) return;
+    if (document.hidden) return;
+    if (inspected) {
+      camera.getWorldDirection(focusPosition).multiplyScalar(7).add(camera.position);
+      if (inspectionInsets && camera instanceof THREE.OrthographicCamera) {
+        const [top, right, bottom, left] = inspectionInsets;
+        focusOffset.set((left - right) / (2 * camera.zoom), (bottom - top) / (2 * camera.zoom), 0).applyQuaternion(camera.quaternion);
+        focusPosition.add(focusOffset);
+      }
+      group.current.parent?.worldToLocal(focusPosition);
+    }
+    const teaseProgress = teased ? Math.min(1, (performance.now() - teaseStarted.current) / 520) : 1;
+    const pull = Math.sin(teaseProgress * Math.PI) * 0.48;
+    const targetX = inspected ? focusPosition.x : restingPosition[0];
+    const targetY = inspected ? focusPosition.y : restingPosition[1] + (hovered ? 0.055 : 0);
+    const targetZ = inspected ? focusPosition.z : restingPosition[2] + pull + (hovered && interactive ? 0.1 : 0);
+    const zoom = camera instanceof THREE.OrthographicCamera ? camera.zoom : 90;
+    const readingHeight = size.height - (inspectionInsets ? inspectionInsets[0] + inspectionInsets[2] : 0);
+    const readingWidth = size.width - (inspectionInsets ? inspectionInsets[1] + inspectionInsets[3] : 0);
+    const targetScale = inspected ? Math.min(readingHeight * 0.94 / (1.47 * ratio * zoom), readingWidth * 0.94 / (1.04 * zoom)) : scale;
+    const targetAngle = inspected ? (face === "back" ? Math.PI : Math.PI * 2) : homeAngle;
+    const targetRotation = inspected ? camera.quaternion : neutralRotation;
+    const factor = 1 - Math.exp(-Math.min(delta, 0.05) * (inspected ? 7.5 : 11));
+    group.current.position.x = THREE.MathUtils.lerp(group.current.position.x, targetX, factor);
+    group.current.position.y = THREE.MathUtils.lerp(group.current.position.y, targetY, factor);
+    group.current.position.z = THREE.MathUtils.lerp(group.current.position.z, targetZ, factor);
+    group.current.scale.setScalar(THREE.MathUtils.lerp(group.current.scale.x, targetScale, factor));
+    group.current.quaternion.slerp(targetRotation, factor);
+    spin.current.rotation.y = THREE.MathUtils.lerp(spin.current.rotation.y, targetAngle, factor);
+    const remaining = Math.abs(group.current.position.x - targetX) + Math.abs(group.current.position.y - targetY) + Math.abs(group.current.position.z - targetZ) + Math.abs(spin.current.rotation.y - targetAngle) + Math.abs(group.current.scale.x - targetScale) + group.current.quaternion.angleTo(targetRotation);
+    // Shelf-scale sleeve glare and closure tabs are sub-pixel. Keep them mounted
+    // and reveal throughout the pull/return, without 320 invisible draw calls.
+    if (fineDetails.current) fineDetails.current.visible = inspected || group.current.position.z > restingPosition[2] + 0.18;
+    if (remaining > 0.002 || teaseProgress < 1) {
+      gl.shadowMap.needsUpdate = true;
+      invalidate();
+    }
+  });
+  return (
+    <group ref={group} position={position} rotation={[0, 0, lean]} scale={scale}
+      onClick={(event) => { event.stopPropagation(); if (interactive) onSelect(game.id); }}
+      onPointerOver={(event) => { event.stopPropagation(); if (interactive) { setHovered(true); document.body.style.cursor = "pointer"; } }}
+      onPointerOut={() => { setHovered(false); document.body.style.cursor = ""; }}>
+      <group ref={spin} rotation={[0, homeAngle, 0]}>
+      <mesh ref={shell} geometry={resources.shell} material={resources.plastic} dispose={null} castShadow={!inspected} receiveShadow />
+      <mesh position={[0.014, 0, depth / 2 + 0.004]} geometry={resources.insert}>
+        <meshBasicMaterial key={texture?.uuid ?? "cover-placeholder"} map={texture} color={texture ? "#f6f1e9" : game.color} toneMapped={false} />
+      </mesh>
+      {!texture && <Suspense fallback={null}><Text font={SPINE_FONT} position={[0, 0, depth / 2 + 0.01]} fontSize={0.12} maxWidth={0.8} textAlign="center" color="#f5efe4">{game.title}</Text></Suspense>}
+      <mesh position={[-0.493, 0, 0]} geometry={resources.hinge} material={resources.hingePlastic} dispose={null} />
+      <mesh position={[type === 'music' ? -0.531 : -0.522, 0, 0]} rotation={[0, -Math.PI / 2, 0]} geometry={resources.spine}>
+        <meshBasicMaterial map={spineTexture} toneMapped={false} />
+      </mesh>
+      <group position={[type === 'music' ? -0.535 : -0.525, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
+        <Suspense fallback={null}>
+          <Text font={SPINE_FONT} fontSize={spineFontSize} sdfGlyphSize={128} onSync={spineReady}
+            characters={`${game.title}…`} rotation={[0, 0, Math.PI / 2]}
+            anchorX="center" anchorY="middle" whiteSpace="nowrap"
+            clipRect={[-0.6 * ratio, -(depth / 2 - 0.015), 0.6 * ratio, depth / 2 - 0.015]}>
+            {spineTitle}
+            <meshBasicMaterial color="#f5efe4" toneMapped={false} side={THREE.FrontSide} />
+          </Text>
+        </Suspense>
+      </group>
+      <group ref={fineDetails} visible={false} dispose={null}>
+        <mesh position={[0.014, 0, depth / 2 + 0.006]} geometry={resources.insert} material={resources.sleeve} />
+        {[-depth * 0.245, depth * 0.245].map(z => <mesh key={z} position={[0.522, 0, z]} geometry={resources.seam} material={resources.seamPlastic} />)}
+        {[-0.49 * ratio, 0.49 * ratio].map(y => <mesh key={y} position={[0.523, y, 0]} geometry={resources.tab} material={resources.tabPlastic} />)}
+      </group>
+      <mesh position={[-0.014, 0, -depth / 2 - 0.004]} rotation={[0, Math.PI, 0]} geometry={resources.insert}>
+        <meshBasicMaterial map={texture} color="#657076" toneMapped={false} />
+      </mesh>
+      <Html portal={portal} transform occlude={occluders} position={[-0.014, 0, -depth / 2 - 0.008]} rotation={[0, Math.PI, 0]} distanceFactor={1} style={{ width: 390, height: 564 * ratio, visibility: inspected ? 'visible' : 'hidden' }} pointerEvents={inspected && face === 'back' ? 'auto' : 'none'}>
+        <article className={`box-back media-${type}`} data-game-id={game.id} aria-label={`${game.title} box details`} aria-hidden={!inspected || face !== 'back'} inert={!inspected || face !== 'back'} style={{ backgroundImage: `url("${game.cover}")`, height: 564 * ratio }} onPointerOver={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+          <img className="box-back-art" src={game.cover || undefined} alt="" loading="eager" decoding="async" />
+          <div className="box-back-content" tabIndex={0} role="region" aria-label={`${game.title} recommendation`}>
+          <h2>{game.title}</h2>
+          <div className="box-back-meta"><span>{mediaFacts(game)}</span><span>{mediaDuration(game)}</span></div>
+          <div className="box-back-recommendation"><p>From {game.contributorId === 'you' ? 'your' : `${demoMembers.find(member => member.id === game.contributorId)?.name ?? 'a friend'}’s`} shelf</p><blockquote>“{game.note}”</blockquote></div>
+          <div className="box-back-footer"><span>{type === 'game' ? 'Nominated for October' : 'Shared with the club'}</span>{game.contributorId === 'you' && canRemove && <button onClick={() => onRemove(game.id)}>{type === 'game' ? 'Remove nomination' : 'Remove recommendation'}</button>}</div>
+          </div>
+          <button className="box-return" onClick={onDismiss}>Return to shelf</button>
+        </article>
+      </Html>
+      </group>
+    </group>
+  );
+}
+
+const MemoGameCase = memo(GameCase);
+
+function makeWood(type: MediaType = 'game') {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512; canvas.height = 128;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = type === 'film' ? '#454b49' : type === 'music' ? '#c8ac7b' : '#78563f';
+  context.fillRect(0, 0, 512, 128);
+  for (let line = 0; line < 95; line++) {
+    const y = line * 1.39;
+    context.strokeStyle = line % 3 === 0 ? "rgba(55,29,14,0.15)" : "rgba(230,188,132,0.12)";
+    context.lineWidth = line % 4 === 0 ? 1.4 : 0.55;
+    context.beginPath(); context.moveTo(0, y);
+    context.bezierCurveTo(170, y + Math.sin(line * 0.4) * 6, 340, y - Math.sin(line * 0.7) * 5, 512, y + 1);
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+function Wood({ position, size, texture, color = "#b99a77" }: { color?: string; position: [number, number, number]; size: [number, number, number]; texture: THREE.Texture }) {
+  const geometry = useMemo(() => new RoundedBoxGeometry(...size, 1, 0.022), [size[0], size[1], size[2]]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} position={position} castShadow receiveShadow>
+    <meshStandardMaterial map={texture} roughness={0.87} color={color} />
+  </mesh>;
+}
+
+function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTravelChange, onCameraState }: { paused: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void }) {
+  const { camera, size, invalidate } = useThree();
+  const pointerX = useRef(0);
+  const offset = useRef(0);
+  const canMove = useRef(false);
+  const unitX = useRef(MEDIA_UNITS[activeMediaType].x as number);
+  const journey = useRef<{ elapsed: number; from: number; to: number } | null>(null);
+  // Include both wall frames at every width, not just the cabinet itself.
+  const baseZoom = Math.min(size.width / 10.8, size.height / 5.05);
+  const overviewZoom = Math.min((size.width - (size.width < 700 ? 24 : 80)) / 34.8, size.height / 14);
+
+  useEffect(() => {
+    if (overview) { journey.current = null; unitX.current = MEDIA_UNITS[activeMediaType].x; onTravelChange?.(false); invalidate(); return; }
+    const to = MEDIA_UNITS[activeMediaType].x;
+    if (to === unitX.current) return;
+    if (!canMove.current) { unitX.current = to; invalidate(); return; }
+    journey.current = { elapsed: 0, from: unitX.current, to };
+    pointerX.current = 0; offset.current = 0;
+    onTravelChange?.(true); invalidate();
+  }, [activeMediaType, overview, invalidate, onTravelChange]);
+
+  useEffect(() => () => onTravelChange?.(false), [onTravelChange]);
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const reset = () => { pointerX.current = 0; invalidate(); };
+    const updatePreference = () => { canMove.current = !preference.matches; reset(); };
+    const move = (event: PointerEvent) => {
+      if (!canMove.current || paused || journey.current || event.pointerType !== 'mouse') return;
+      pointerX.current = THREE.MathUtils.clamp(event.clientX / window.innerWidth * 2 - 1, -1, 1);
+      invalidate();
+    };
+    const visibility = () => { if (document.hidden) reset(); else invalidate(); };
+    updatePreference();
+    // Capture page-wide input before shelf objects or HTML overlays handle it.
+    window.addEventListener('pointermove', move, { capture: true, passive: true });
+    document.documentElement.addEventListener('pointerleave', reset);
+    window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', visibility);
+    preference.addEventListener('change', updatePreference);
+    return () => {
+      window.removeEventListener('pointermove', move, true);
+      document.documentElement.removeEventListener('pointerleave', reset);
+      window.removeEventListener('blur', reset);
+      document.removeEventListener('visibilitychange', visibility);
+      preference.removeEventListener('change', updatePreference);
+    };
+  }, [paused, invalidate]);
+
+  useEffect(() => {
+    if (!(camera instanceof THREE.OrthographicCamera)) return;
+    camera.zoom = baseZoom;
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, baseZoom, invalidate]);
+
+  // Run before the cases so their inspection transforms use this frame's camera.
+  useFrame((_, delta) => {
+    if (document.hidden) return;
+    if (overview) {
+      // Fit every cabinet and both furnished gaps; reserve the upper wall for the landing copy.
+      const lift = 1.3 + size.height * 0.05 / overviewZoom;
+      camera.position.set(SHELF_CAMERA_POSITION[0] + 12, SHELF_CAMERA_POSITION[1] + lift, SHELF_CAMERA_POSITION[2]);
+      camera.lookAt(12, SHELF_CAMERA_TARGET[1] + lift, 0);
+      if (camera instanceof THREE.OrthographicCamera) { camera.zoom = overviewZoom; camera.updateProjectionMatrix(); }
+      camera.updateMatrixWorld();
+      onCameraState('overview', 12, overviewZoom / baseZoom);
+      return;
+    }
+    let zoomFactor = 1;
+    let phase = 'settled';
+    if (journey.current) {
+      // Bound frame-time advances so a slow renderer still shows every phase.
+      journey.current.elapsed += Math.min(delta, 0.05);
+      const progress = canMove.current ? Math.min(1, journey.current.elapsed / 2.2) : 1;
+      const frame = cameraJourney(progress, journey.current.from, journey.current.to);
+      unitX.current = frame.x; zoomFactor = frame.zoom; phase = frame.phase;
+      if (progress === 1) { journey.current = null; onTravelChange?.(false); }
+      else invalidate();
+    }
+    const target = canMove.current ? pointerX.current : 0;
+    if (!paused && !journey.current) {
+      offset.current = THREE.MathUtils.lerp(offset.current, target, 1 - Math.exp(-Math.min(delta, 0.05) * 7));
+      if (Math.abs(offset.current - target) < 0.0005) offset.current = target;
+    }
+    const travel = offset.current * (size.width < 650 ? 0.16 : 0.35);
+    // Translate the camera and its target together to pan without changing its angle.
+    // Lift the widened view to include the full-size lamp and higher gallery.
+    const roomLift = (1 - zoomFactor) / (1 - 0.66) * 0.95;
+    camera.position.set(SHELF_CAMERA_POSITION[0] + unitX.current + travel, SHELF_CAMERA_POSITION[1] + roomLift, SHELF_CAMERA_POSITION[2]);
+    camera.lookAt(SHELF_CAMERA_TARGET[0] + unitX.current + travel, SHELF_CAMERA_TARGET[1] + roomLift, SHELF_CAMERA_TARGET[2]);
+    if (camera instanceof THREE.OrthographicCamera) {
+      camera.zoom = baseZoom * zoomFactor; camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
+    onCameraState(phase, unitX.current, zoomFactor);
+    if (!paused && offset.current !== target) invalidate();
+  }, -1);
+
+  return null;
+}
+
+function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, onRemove, canRemove, portal, teasedId, interactive = true, onAssetReady, artwork, inspectionInsets, type = 'game' }: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; type?: MediaType }) {
+  const wood = useMemo(() => makeWood(type), [type]);
+  const caseResources = useMemo(() => makeCaseResources(type), [type]);
+  useEffect(() => () => Object.values(caseResources).forEach(resource => resource.dispose()), [caseResources]);
+  const { columns, scale: caseScale, spacing, placements } = useMemo(() => shelfLayout(games.length, type), [games.length, type]);
+  const heightRatio = type === 'music' ? 1.04 / 1.47 : 1;
+  const inspectedIndex = games.findIndex(game => game.id === inspectedId);
+  const gapNeighborIndex = inspectedIndex >= 0 && (inspectedIndex + 1) % columns !== 0
+    && inspectedIndex + 1 < games.length ? inspectedIndex + 1 : -1;
+  const gapAngle = Math.min(0.16, Math.asin(Math.min(1, spacing / (1.47 * heightRatio * caseScale))) * 0.9);
+  useEffect(() => () => wood.dispose(), [wood]);
+  return <>
+    <Wood position={[0, 1.85, -0.38]} size={[6.6, 3.62, 0.12]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />
+    <Wood position={[-3.26, 1.85, 0.18]} size={[0.16, 3.8, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />
+    <Wood position={[3.26, 1.85, 0.18]} size={[0.16, 3.8, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />
+    {[0.18, 1.94, 3.69].map((y) => <Wood key={y} position={[0, y, 0.18]} size={[6.67, 0.15, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />)}
+    {games.map((game, index) => <MemoGameCase key={game.id} game={game} index={index} scale={caseScale}
+      position={placements[index].position} lean={placements[index].lean} gapLean={index === gapNeighborIndex ? gapAngle : 0}
+      selected={game.id === selectedId} onSelect={onSelect} inspected={game.id === inspectedId} face={game.id === inspectedId ? face : 'front'} onDismiss={onDismiss} onRemove={onRemove} canRemove={canRemove} portal={portal} teased={game.id === teasedId} interactive={interactive} onAssetReady={onAssetReady} resources={caseResources} inspectionInsets={inspectionInsets} />)}
+    {inspectedId && <mesh position={[0, 1.83, 2]} onClick={event => { event.stopPropagation(); if (interactive) onDismiss(); }}>
+      <planeGeometry args={[20, 20]} />
+      <meshBasicMaterial color="#302f27" transparent opacity={0.38} depthWrite={false} />
+    </mesh>}
+    {type === 'game' ? <><ShelfDressing interactive={interactive && !inspectedId} /><WallPrint artwork={artwork} onAssetReady={onAssetReady} /></> : <MediaDressing type={type} />}
+    {type !== 'game' && games.filter(item => item.cover).slice(0, 2).map((item, index) => <WallPrint key={item.id} artwork={item} onAssetReady={onAssetReady} id={`__wall_${type}_${index}`} framed
+      position={[index === 0 ? -4.22 : 4.16, index === 0 ? 2.32 : 2.73, -0.472]} size={type === 'music' ? [0.78, 0.78] : [0.68, 1.02]} tilt={index === 0 ? -0.035 : 0.028} />)}
+  </>;
+}
+
+function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
+  const left = Math.min(...unitPositions);
+  const right = Math.max(...unitPositions);
+  const center = (left + right) / 2;
+  // Cover every cabinet, wall print and their cast shadows, independently of
+  // the viewing camera. Moving a narrow shadow volume clips neighbouring units
+  // during the zoom-out and makes stationary shadows slide as the camera pans.
+  const shadowWidth = (right - left) / 2 + 6;
+  const shadowHeight = 5 + (right - left) / 4;
+  const target = useMemo(() => {
+    const object = new THREE.Object3D();
+    object.position.set(center, 1.8, 0);
+    return object;
+  }, [center]);
+  const { gl, invalidate } = useThree();
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+    return () => { gl.shadowMap.autoUpdate = true; };
+  }, [gl, invalidate, center, shadowWidth, shadowHeight]);
+  return <>
+    <ambientLight intensity={0.9} color="#fff7ed" />
+    <hemisphereLight args={['#f3f2e9', '#b8aa96', 0.65]} />
+    <primitive object={target} />
+    <directionalLight target={target} position={[center - 3, 7, 6]} intensity={1.7} color="#fff1dd" castShadow
+      shadow-mapSize={[unitPositions.length > 1 ? 4096 : 2048, 2048]} shadow-bias={-0.00015} shadow-normalBias={0.025} shadow-radius={8}
+      shadow-camera-near={0.5} shadow-camera-far={40} shadow-camera-left={-shadowWidth} shadow-camera-right={shadowWidth} shadow-camera-top={shadowHeight} shadow-camera-bottom={-shadowHeight} />
+  </>;
+}
+
+function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; onCameraState: (phase: string, x: number, zoom: number) => void }) {
+  const [travelling, setTravelling] = useState(false);
+  const travelChange = useCallback((moving: boolean) => { setTravelling(moving); props.onTravelChange?.(moving); }, [props.onTravelChange]);
+  const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
+  const active = props.activeMediaType ?? types[0];
+  return <>
+    <ShelfCamera overview={props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} />
+    <RoomLighting unitPositions={types.map(type => props.activeMediaType ? MEDIA_UNITS[type].x : 0)} />
+    {props.activeMediaType && <>
+      <RoomFurnishings />
+      {roomArtwork(props.games).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} size={frame.size} framed tilt={frame.index % 2 ? -0.025 : 0.018} />)}
+    </>}
+    <mesh position={[10, 1.85, -0.58]} receiveShadow><planeGeometry args={[50, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>
+    {types.map(type => <group key={type} position={[props.activeMediaType ? MEDIA_UNITS[type].x : 0, 0, 0]}>
+      <ShelfUnit {...props} games={props.activeMediaType ? props.games.filter(item => mediaTypeOf(item) === type) : props.games} type={type} interactive={props.interactive !== false && type === active && !travelling} inspectedId={type === active && !travelling ? props.inspectedId : null} />
+    </group>)}
+  </>;
+}
+
+function SceneReady({ ready, onReady }: { ready: boolean; onReady: () => void }) {
+  const scheduled = useRef<number | null>(null);
+  const invalidate = useThree(state => state.invalidate);
+  useEffect(() => {
+    if (ready) invalidate();
+    return () => { if (scheduled.current !== null) cancelAnimationFrame(scheduled.current); scheduled.current = null; };
+  }, [ready, onReady, invalidate]);
+  useFrame(() => {
+    if (ready && scheduled.current === null) {
+      // Reveal only after a frame containing all the ready assets has rendered.
+      scheduled.current = requestAnimationFrame(onReady);
+    }
+  });
+  return null;
+}
+
+export default function ShelfScene(props: ShelfProps) {
+  // A stable portal keeps all printed backs mounted independently of Canvas's event root.
+  const portal = useRef<HTMLDivElement>(null!);
+  const [artwork] = useState(() => getPageArtwork(props.games.filter(game => mediaTypeOf(game) === 'game')));
+  const [assets, setAssets] = useState<Record<string, Partial<Record<SceneAssetKind, string>>>>({});
+  const [renderedGames, setRenderedGames] = useState<Game[] | null>(null);
+  const onAssetReady = useCallback<OnAssetReady>((id, kind, source) => {
+    setAssets(current => current[id]?.[kind] === source ? current : { ...current, [id]: { ...current[id], [kind]: source } });
+  }, []);
+  const additionalArtwork = props.activeMediaType ? [
+    ...(['film', 'music'] as const).flatMap(type => props.games.filter(game => mediaTypeOf(game) === type && game.cover).slice(0, 2).map((game, index) => ({ id: `__wall_${type}_${index}`, cover: game.cover }))),
+    ...roomArtwork(props.games).map(frame => ({ id: frame.id, cover: frame.artwork.cover })),
+  ] : [];
+  const loaded = props.games.reduce((count, game) => count
+    + Number(assets[game.id]?.cover === game.cover) + Number(assets[game.id]?.spine === game.title),
+    Number(assets[WALL_ART_ID]?.cover === artwork.cover)) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
+  const assetCount = props.games.length * 2 + 1 + additionalArtwork.length;
+  const assetsReady = loaded === assetCount;
+  const loading = !assetsReady || renderedGames !== props.games;
+  const onSceneReady = useCallback(() => { setRenderedGames(props.games); props.onReady?.(); }, [props.games, props.onReady]);
+  const progress = (loaded + Number(renderedGames === props.games)) / (assetCount + 1) * 100;
+  useEffect(() => { if (!loading) props.onReady?.(); }, [loading, props.onReady]);
+  const sceneElement = useRef<HTMLDivElement>(null);
+  const cameraState = useCallback((phase: string, x: number, zoom: number) => {
+    if (!sceneElement.current) return;
+    sceneElement.current.dataset.cameraPhase = phase;
+    sceneElement.current.dataset.cameraX = String(x);
+    sceneElement.current.dataset.cameraZoom = String(zoom);
+  }, []);
+  return <div ref={sceneElement} data-active-unit={props.activeMediaType ?? 'game'} data-unit-count={props.activeMediaType ? 3 : 1} data-wall-art={artwork.id} data-wall-art-cover={artwork.cover} data-shelf-layout="spines" data-tease-id={props.teasedId ?? ''} aria-busy={loading} style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div ref={portal} className={loading ? 'scene-loading-content' : undefined} aria-hidden={loading || undefined} inert={loading} style={{ width: '100%', height: '100%', visibility: loading ? 'hidden' : 'visible' }}><Canvas orthographic camera={{ position: SHELF_CAMERA_POSITION, zoom: 90, near: -1000, far: 150 }} shadows="percentage" frameloop="demand" dpr={[1, 1.5]}
+    gl={{ antialias: true, alpha: true, powerPreference: "low-power" }} style={{ width: "100%", height: "100%" }}>
+    <Room {...props} onCameraState={cameraState} portal={portal} onAssetReady={onAssetReady} artwork={artwork} />
+    <SceneReady ready={assetsReady && loading} onReady={onSceneReady} />
+  </Canvas></div>
+    {loading && <div className="scene-loading-overlay"><SceneLoading progress={progress} /></div>}
+  </div>;
+}
