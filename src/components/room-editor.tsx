@@ -16,7 +16,7 @@ import {
 /** One scene unit is about 11.6 cm (a 17 cm game case is 1.47 units). */
 const METRES_PER_UNIT = 0.116;
 const STEP = 0.5, BIG_STEP = 2;
-const metres = (value: number) => `${(value * METRES_PER_UNIT).toFixed(1)} m`;
+const metres = (value: number) => `${(value * METRES_PER_UNIT).toFixed(2)} m`;
 const SHORT: Record<FurnitureKind, string> = { armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug' };
 const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf' };
 const PALETTE_PARTS: { key: keyof RoomPalette; label: string }[] = [{ key: 'trim', label: 'Woodwork' }, { key: 'floor', label: 'Floor' }, { key: 'curtain', label: 'Curtains' }];
