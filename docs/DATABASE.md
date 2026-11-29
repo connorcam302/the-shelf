@@ -18,10 +18,24 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 - `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
 - Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
 
-**Current integration boundary:** the interactive shelf still uses browser-local prototype state.
-The repository is ready to connect to authenticated member APIs. Better Auth stores verified Google identities and sessions in `game_shelf_auth`; these account identities still need to be mapped to database users and authorized club memberships before that switch.
-Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor.
-No member-data API has been exposed yet. This prevents the database setup from creating an impersonation path.
+- Invitation-only membership: hashed, expiring, single-use invitations; verified Google identities mapped to club users inside PostgreSQL; an owner-run script for the first organizer (migration 004).
+- Member API routes (`/api/club`, `/api/invitations/accept`) that resolve the actor from the verified session and call the repository under the restricted role and RLS. The shelf UI uses them for signed-in members.
+
+The unconfigured development preview (no Google credentials) still uses browser-local demo data; it never touches the database. Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor: `getClubAccess()` is the only source of actors (see [ARCHITECTURE.md](ARCHITECTURE.md#membership-and-member-apis)).
+
+## Bootstrapping the club
+
+After migrating, the database owner creates the first organizer invitation:
+
+```sh
+bun run db:invite-organizer --club-name "The Shelf"
+```
+
+It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off container of the app image with `MIGRATION_DATABASE_URL` set; the long-running app never receives the owner URL.
+
+To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
+
+The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
@@ -37,7 +51,7 @@ bun run dev
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
 `db:seed` is optional: it inserts four sample members, a current-month round and eight nominations, and preserves existing data on subsequent runs. It never runs during production deployment.
-Browser-local prototype data is not automatically imported into this database.
+Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
 
 After the first setup:
 
@@ -108,14 +122,13 @@ When adding or changing a column, add a SQL migration and update the Drizzle map
 There is no Drizzle Kit migration or `push` workflow: the existing migration history and checksums are preserved.
 The migration and role-provisioning scripts continue to use `pg` directly for database administration.
 
-The database owner creates the club, initial users and memberships. Application members cannot create identities, grant themselves membership or promote themselves to organizer.
-That provisioning flow and the verified Google-account mapping belong to the next integration milestone.
+Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from accepting an invitation through `game_shelf_private.accept_invitation()`, which runs as the owner and re-verifies the Better Auth session inside the transaction.
 `withActor()` passes a typed Drizzle transaction to its callback and uses the same pooled connection for the runtime-role check, transaction-local actor setting, all queries and `COMMIT`/`ROLLBACK`; actor state is not reused for the next request.
 Use that callback's transaction for every member query. Round-state reads use repeatable-read isolation, and draws hold the round's row lock until the complete draw commits.
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization, notifications and pairing-history scoring remain future work.
+Notes are private to their author in this milestone. Shared discussion, invitation email delivery, member removal/role changes in the UI, artwork storage/optimization, notifications and pairing-history scoring remain future work.
 Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
 
 ## Backup and recovery
@@ -147,7 +160,7 @@ bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover outsiders, role restrictions, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 
@@ -162,3 +175,11 @@ The repository returns the complete `collection` plus a game-only `games` list. 
 Run the normal owner migration job before deploying the Better Auth app. Existing `AUTH_*` environment names and Google's `/api/auth/callback/google` URL are unchanged; `AUTH_TRUST_HOST` can be removed. Database sessions require PostgreSQL at runtime. Existing NextAuth sessions require a fresh Google sign-in. Existing browser-local account data remains keyed by the verified Google subject. Account-to-member mapping and invitations remain a separate integration milestone.
 
 The Better Auth CLI is not run on application startup. Future auth schema changes belong in new checksummed SQL migrations applied by the owner deployment job. Never grant the runtime role schema ownership just to run the CLI. Include `game_shelf_auth` in backups and treat auth sessions and OAuth credentials as private.
+
+## Membership migration
+
+`004_membership_invitations.sql` adds `game_shelf_private.identities` (Google subject → club user, unreadable by the runtime), `game_shelf.invitations` (token hashes, expiry, acceptance and revocation, with organizer-scoped RLS and column-level grants that hide the hash), and three owner-defined functions: `session_identity()` (private), `session_member()` and `accept_invitation()` (executable by the runtime). Both executable functions accept only a live Better Auth session token for a verified Google account, so the runtime cannot mint members from an arbitrary email or ID. Readiness now also checks the invitations table. Run the normal migration job before deploying, then bootstrap the organizer as above. Existing seeded users and memberships are unchanged.
+
+## Admin desk migration
+
+`007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.

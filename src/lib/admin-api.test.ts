@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseAdminAction } from './admin-api';
+
+const club = '00000000-0000-4000-8000-000000000001';
+
+test('admin requests never carry an administrator identity and are validated', () => {
+  const parsed = parseAdminAction({ action: 'create-member', adminId: 'someone', sessionToken: 'x', clubId: club, displayName: ' Fran ', initials: 'ff', platforms: ['PC'], role: 'member' });
+  assert.deepEqual(parsed, { action: 'create-member', clubId: club, displayName: 'Fran', initials: 'ff', platforms: ['PC'], role: 'member' });
+  for (const value of [null, {}, { action: 'grant-admin' }, { action: 'create-member', clubId: club, displayName: 'A', initials: 'A', platforms: [], role: 'member' },
+    { action: 'create-member', clubId: club, displayName: 'A', initials: 'A', platforms: ['PC'], role: 'owner' },
+    { action: 'update-member', clubId: club, displayName: 'A', initials: 'A', platforms: ['PC'], role: 'member' },
+    { action: 'link-member', memberId: 'x', accountId: 'y' }, { action: 'create-invitation', clubId: club, days: 31 },
+    { action: 'create-round', clubId: club, title: 'T', month: '2026-12-02', submissionDeadline: '2026-12-01', revealAt: '2026-12-02', maxNominations: 3 },
+    { action: 'create-round', clubId: club, title: 'T', month: '2026-12-01', submissionDeadline: '2026-12-02', revealAt: '2026-12-01', maxNominations: 3 }]) {
+    assert.equal(typeof parseAdminAction(value), 'string', JSON.stringify(value));
+  }
+  assert.deepEqual(parseAdminAction({ action: 'link-member', memberId: club, accountId: '' }), { action: 'link-member', memberId: club, accountId: null });
+  assert.deepEqual(parseAdminAction({ action: 'create-invitation', clubId: club }), { action: 'create-invitation', clubId: club, role: 'member', days: 7 });
+});

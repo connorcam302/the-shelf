@@ -12,6 +12,10 @@ import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, media
 import ShelfDressing from "./shelf-dressing";
 import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
+
+/** Who is viewing and how contributors are named. Defaults to the local preview. */
+export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; roundName: string };
+const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])), roundName: 'October' };
 import SceneLoading from './scene-loading';
 import { chooseWallArtwork, type WallArtwork } from '@/lib/shelf-details';
 import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
@@ -68,6 +72,7 @@ export type ShelfProps = {
   teasedId?: string | null;
   interactive?: boolean;
   onReady?: () => void;
+  labels?: ShelfLabels;
 };
 
 function useCover(url: string, onReady: () => void) {
@@ -132,8 +137,9 @@ function makeCaseResources(type: MediaType = 'game') {
 }
 type CaseResources = ReturnType<typeof makeCaseResources>;
 
-function GameCase({ game, position, lean, gapLean, selected, onSelect, index, scale, inspected, face, onDismiss, onRemove, canRemove, portal, teased, interactive, onAssetReady, resources, inspectionInsets }: {
+function GameCase({ game, position, lean, gapLean, selected, onSelect, index, scale, inspected, face, onDismiss, onRemove, canRemove, portal, teased, interactive, onAssetReady, resources, inspectionInsets, labels = PREVIEW_LABELS }: {
   inspectionInsets?: readonly [number, number, number, number];
+  labels?: ShelfLabels;
   game: Game; position: [number, number, number]; lean: number; gapLean: number; selected: boolean;
   onSelect: (id: string) => void; index: number; scale: number;
   inspected: boolean; face: "front" | "back"; onDismiss: () => void;
@@ -320,8 +326,8 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
           <div className="box-back-content" tabIndex={0} role="region" aria-label={`${game.title} recommendation`}>
           <h2>{game.title}</h2>
           <div className="box-back-meta"><span>{mediaFacts(game)}</span><span>{mediaDuration(game)}</span></div>
-          <div className="box-back-recommendation"><p>From {game.contributorId === 'you' ? 'your' : `${demoMembers.find(member => member.id === game.contributorId)?.name ?? 'a friend'}’s`} shelf</p><blockquote>“{game.note}”</blockquote></div>
-          <div className="box-back-footer"><span>{type === 'game' ? 'Nominated for October' : 'Shared with the club'}</span>{game.contributorId === 'you' && canRemove && <button onClick={() => onRemove(game.id)}>{type === 'game' ? 'Remove nomination' : 'Remove recommendation'}</button>}</div>
+          <div className="box-back-recommendation"><p>From {game.contributorId === labels.meId ? 'your' : `${labels.names[game.contributorId] ?? 'a friend'}’s`} shelf</p><blockquote>“{game.note}”</blockquote></div>
+          <div className="box-back-footer"><span>{type === 'game' ? `Nominated for ${labels.roundName}` : 'Shared with the club'}</span>{game.contributorId === labels.meId && canRemove && <button onClick={() => onRemove(game.id)}>{type === 'game' ? 'Remove nomination' : 'Remove recommendation'}</button>}</div>
           </div>
           <button className="box-return" onClick={onDismiss}>Return to shelf</button>
         </article>
@@ -673,7 +679,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   return null;
 }
 
-function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, onRemove, canRemove, portal, teasedId, interactive = true, onAssetReady, artwork, inspectionInsets, type = 'game' }: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; type?: MediaType }) {
+function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, onRemove, canRemove, portal, teasedId, interactive = true, onAssetReady, artwork, inspectionInsets, labels, type = 'game' }: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; type?: MediaType }) {
   const wood = useMemo(() => makeWood(type), [type]);
   const caseResources = useMemo(() => makeCaseResources(type), [type]);
   useEffect(() => () => Object.values(caseResources).forEach(resource => resource.dispose()), [caseResources]);
@@ -692,7 +698,7 @@ function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, 
     <CabinetOcclusion />
     {games.map((game, index) => <MemoGameCase key={game.id} game={game} index={index} scale={caseScale}
       position={placements[index].position} lean={placements[index].lean} gapLean={index === gapNeighborIndex ? gapAngle : 0}
-      selected={game.id === selectedId} onSelect={onSelect} inspected={game.id === inspectedId} face={game.id === inspectedId ? face : 'front'} onDismiss={onDismiss} onRemove={onRemove} canRemove={canRemove} portal={portal} teased={game.id === teasedId} interactive={interactive} onAssetReady={onAssetReady} resources={caseResources} inspectionInsets={inspectionInsets} />)}
+      selected={game.id === selectedId} onSelect={onSelect} inspected={game.id === inspectedId} face={game.id === inspectedId ? face : 'front'} onDismiss={onDismiss} onRemove={onRemove} canRemove={canRemove} portal={portal} teased={game.id === teasedId} interactive={interactive} onAssetReady={onAssetReady} resources={caseResources} inspectionInsets={inspectionInsets} labels={labels} />)}
     {inspectedId && <mesh position={[0, 1.83, 2]} onClick={event => { event.stopPropagation(); if (interactive) onDismiss(); }}>
       <planeGeometry args={[20, 20]} />
       <meshBasicMaterial color="#302f27" transparent opacity={0.38} depthWrite={false} />

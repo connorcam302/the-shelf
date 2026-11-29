@@ -1,10 +1,11 @@
 // Exercises a production build with synthetic credentials and isolated PostgreSQL sessions.
 // No Google account is signed in and no production service is changed.
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID, createHmac } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, createHmac } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import pg from 'pg';
 import nextEnv from '@next/env';
@@ -85,6 +86,9 @@ try {
     assert.equal(new URL(response.headers().location, baseUrl).searchParams.get('next'), path);
   }
   assert.equal((await context.request.get('/api/games?q=Hades')).status(), 401);
+  assert.equal((await context.request.get('/api/club')).status(), 401);
+  assert.equal((await context.request.post('/api/club', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: '{"action":"join"}' })).status(), 401);
+  assert.equal((await context.request.post('/api/invitations/accept', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: '{"token":"x"}' })).status(), 401);
   await page.goto('/login?next=/month');
   assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isEnabled(), true);
   assert.equal(await page.getByRole('link', { name: 'Explore the local preview' }).count(), 0);
@@ -134,32 +138,174 @@ try {
   const originalCookie = await sessionCookie('member-one', 'Alex Smith');
   await context.addCookies([originalCookie]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/people');
+  // Signed in is not the same as invited: every club page shows a gate and no club data.
+  for (const route of ['/', '/collection', '/month', '/people']) {
+    await page.goto(route);
+    await page.getByRole('heading', { name: 'You’re not a member yet', exact: true }).waitFor();
+  }
   assert.equal(await page.getByLabel('Signed in as Alex Smith', { exact: true }).isVisible(), true);
-  assert.equal(await page.getByRole('heading', { name: 'Alex Smith (you)', exact: true }).isVisible(), true);
-  await page.reload();
   assert.equal(await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible(), true);
+  assert.equal(await page.locator('.game-case, .room-world, .people-list').count(), 0);
+  await page.screenshot({ path: '.impeccable/review/auth/not-member-desktop.png', fullPage: true });
+  const clubPost = (data, headers = {}) => context.request.post('/api/club', {
+    headers: { Origin: baseUrl, 'Content-Type': 'application/json', ...headers }, data: typeof data === 'string' ? data : JSON.stringify(data), maxRedirects: 0,
+  });
+  const acceptPost = data => context.request.post('/api/invitations/accept', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: JSON.stringify(data) });
+  assert.equal((await context.request.get('/api/club')).status(), 403);
+  assert.equal((await clubPost({ action: 'join', actorId: '00000000-0000-4000-8000-000000000100' })).status(), 403);
   // A valid session reaches request validation; an anonymous request was 401.
   assert.equal((await context.request.get('/api/games?q=x')).status(), 400);
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('game-shelf-account-v1:member-one') || '{}').joined === true);
+  console.log('PASS: signed-in accounts without a membership get a gate on every page and 403 from member APIs.');
+
+  // The owner bootstraps the first organizer; the token travels only in the URL fragment.
+  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/database/invite-organizer.mjs', '--club-name', 'Verification club', '--origin', baseUrl], {
+    env: { ...process.env, NODE_ENV: 'test', MIGRATION_DATABASE_URL: ownerUrl.toString() },
+  });
+  const organizerToken = stdout.match(/\/invite#([A-Za-z0-9_-]{43})/)[1];
+  await page.goto(`/invite#${organizerToken}`);
+  await page.getByRole('button', { name: 'Accept invitation', exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, '', 'The invitation token is removed from the address bar.');
+  await page.screenshot({ path: '.impeccable/review/auth/invite-desktop.png', fullPage: true });
+  await page.getByLabel('Switch', { exact: true }).check();
+  await page.getByRole('button', { name: 'Accept invitation', exact: true }).click();
+  await page.waitForURL(url => new URL(url).pathname === '/');
+  await page.goto('/people');
+  await page.getByRole('heading', { name: 'Alex Smith (you)', exact: true }).waitFor();
+  const memberRow = name => owner.query(`SELECT u.id, u.platforms, m.role FROM game_shelf.users u JOIN game_shelf.memberships m ON m.user_id = u.id WHERE u.display_name = $1`, [name]).then(result => result.rows[0]);
+  const alex = await memberRow('Alex Smith');
+  assert.equal(alex.role, 'organizer');
+  assert.deepEqual(alex.platforms, ['PC', 'Switch']);
+  assert.equal((await acceptPost({ token: organizerToken })).status(), 200, 'Accepting again as the same member is harmless.');
+  await page.getByRole('button', { name: 'Create invitation link', exact: true }).click();
+  const memberLink = new URL(await page.getByLabel('New invitation link', { exact: true }).inputValue());
+  assert.equal(memberLink.origin, publicOrigin);
+  assert.equal(memberLink.pathname, '/invite');
+  const memberToken = memberLink.hash.slice(1);
+  assert.match(memberToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await owner.query('SELECT * FROM game_shelf.invitations WHERE token_hash = $1', [createHash('sha256').update(memberToken).digest('hex')])).rowCount, 1);
+  assert.ok(!serverLog.includes(organizerToken) && !serverLog.includes(memberToken), 'Invitation tokens never reach server logs.');
+  const month = new Date().toISOString().slice(0, 7);
+  const monthName = new Date().toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const opened = await clubPost({ action: 'open-round', month, submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 2 * 86400000).toISOString() });
+  assert.equal(opened.status(), 200, await opened.text());
+  const nominate = (title, platforms, extra = {}) => clubPost({ action: 'nominate', ...extra, nomination: { title, mediaType: 'game', cover: '', platforms, hours: 6, note: 'A verification favourite.', color: '#405b4e', ...extra } });
+  assert.equal((await nominate('Alex’s pick', ['PC', 'Switch'])).status(), 200);
+  await page.goto('/month');
+  await page.getByRole('button', { name: `Join ${monthName}’s draw`, exact: true }).click();
+  await page.getByRole('button', { name: `You’re in for ${monthName}`, exact: true }).waitFor();
+  assert.equal((await owner.query('SELECT * FROM game_shelf.participants WHERE user_id = $1', [alex.id])).rowCount, 1);
   await page.screenshot({ path: '.impeccable/review/auth/signed-in-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: '.impeccable/review/auth/signed-in-mobile.png', fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  console.log('PASS: an owner-created organizer invitation admits one verified account; the organizer invites, opens a round and joins through the UI.');
 
-  // A new member in the same browser starts with independent local preview data.
-  // Let browser session requests finish before replacing the synthetic cookie.
+  // A second account accepts the organizer's link, then tries to act as someone else.
   await page.waitForLoadState('networkidle');
   await context.addCookies([await sessionCookie('member-two', 'Jamie Doe')]);
-  await page.reload();
-  await page.getByLabel('Signed in as Jamie Doe', { exact: true }).waitFor();
+  await page.goto(`/invite${memberLink.hash}`);
+  await page.getByRole('button', { name: 'Accept invitation', exact: true }).click();
+  await page.waitForURL(url => new URL(url).pathname === '/');
+  const jamie = await memberRow('Jamie Doe');
+  assert.equal(jamie.role, 'member');
+  const forged = await nominate('Jamie’s pick', ['PC'], { contributorId: alex.id, actorId: alex.id, userId: alex.id, id: randomUUID() });
+  assert.equal(forged.status(), 200, await forged.text());
+  const { rows: picks } = await owner.query('SELECT id, contributor_id FROM game_shelf.nominations ORDER BY created_at');
+  assert.deepEqual(picks.map(row => row.contributor_id), [alex.id, jamie.id], 'The contributor always comes from the session.');
+  assert.equal((await clubPost({ action: 'remove', nominationId: picks[0].id, actorId: alex.id })).status(), 409);
+  assert.equal((await owner.query('SELECT * FROM game_shelf.nominations WHERE id = $1', [picks[0].id])).rowCount, 1);
+  for (const action of [{ action: 'draw' }, { action: 'invite' }, { action: 'open-round', month, submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 86400000).toISOString() }]) {
+    const denied = await clubPost({ ...action, actorId: alex.id, role: 'organizer' });
+    assert.equal(denied.status(), 403, JSON.stringify(action));
+  }
+  const { snapshot: jamieView } = await (await context.request.get('/api/club')).json();
+  assert.equal(jamieView.me.id, jamie.id);
+  assert.equal(jamieView.me.role, 'member');
+  assert.equal(jamieView.invitations, null);
+  assert.equal((await clubPost({ action: 'join' }, { Origin: 'https://evil.example' })).status(), 403);
+  assert.equal((await clubPost({ action: 'join' }, { 'Sec-Fetch-Site': 'cross-site' })).status(), 403);
+  assert.equal((await clubPost(JSON.stringify({ action: 'join' }), { 'Content-Type': 'text/plain' })).status(), 415);
+  assert.equal((await clubPost('{not json')).status(), 400);
+  await page.goto('/month');
+  await page.getByRole('button', { name: `Join ${monthName}’s draw`, exact: true }).click();
+  await page.getByRole('button', { name: `You’re in for ${monthName}`, exact: true }).waitFor();
+  console.log('PASS: members cannot forge contributors, remove others’ nominations, run organizer actions, or call APIs cross-site.');
+
+  // Single use, expiry and invalid tokens, for a third account.
   await page.waitForLoadState('networkidle');
-  assert.equal(await page.getByRole('button', { name: 'Join October’s draw', exact: true }).isVisible(), true);
+  await context.addCookies([await sessionCookie('member-three', 'Robin Late')]);
+  assert.deepEqual(await (await acceptPost({ token: memberToken })).json(), { status: 'used', error: 'This invitation has already been used. Ask the organizer for a new one.' });
+  const expiredToken = randomBytes(32).toString('base64url');
+  await owner.query(`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, created_at, expires_at)
+    SELECT club_id, $1, user_id, now() - interval '8 days', now() - interval '1 day' FROM game_shelf.memberships WHERE user_id = $2`, [createHash('sha256').update(expiredToken).digest('hex'), alex.id]);
+  const expired = await acceptPost({ token: expiredToken });
+  assert.equal(expired.status(), 410);
+  assert.equal((await expired.json()).status, 'expired');
+  assert.equal((await acceptPost({ token: randomBytes(32).toString('base64url') })).status(), 404);
+  assert.equal((await acceptPost({ token: memberToken, platforms: ['Dreamcast'] })).status(), 400);
+  await page.goto('/people');
+  await page.getByRole('heading', { name: 'You’re not a member yet', exact: true }).waitFor();
+  console.log('PASS: invitations are single use, expire and reject unknown tokens.');
+
+  // The organizer runs the draw; the assignment appears only after the reveal time.
+  await page.waitForLoadState('networkidle');
   await context.addCookies([await sessionCookie('member-one', 'Alex Smith')]);
+  assert.equal((await clubPost({ action: 'draw' })).status(), 200);
+  assert.equal((await (await context.request.get('/api/club')).json()).snapshot.assignment, null);
+  await owner.query("UPDATE game_shelf.rounds SET submission_deadline = now() - interval '2 days', reveal_at = now() - interval '1 day'");
+  await page.goto('/month');
+  await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
+  await page.getByRole('heading', { name: 'Jamie’s pick', exact: true }).waitFor();
+  await page.getByLabel('How’s it going?').selectOption('Playing');
+  await page.getByText('Your progress was saved.').waitFor();
+  await page.getByLabel('Your playthrough note').fill('Verified through PostgreSQL.');
+  await page.getByRole('button', { name: 'Save a note', exact: true }).click();
+  await page.getByText('Your playthrough note was saved.').waitFor();
+  const { rows: [result] } = await owner.query(`SELECT a.progress, n.body FROM game_shelf.assignments a JOIN game_shelf.playthrough_notes n ON n.assignment_id = a.id WHERE a.recipient_id = $1`, [alex.id]);
+  assert.deepEqual(result, { progress: 'Playing', body: 'Verified through PostgreSQL.' });
   await page.reload();
-  await page.getByLabel('Signed in as Alex Smith', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'You’re in for October', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Jamie’s pick', exact: true }).waitFor();
+  console.log('PASS: the organizer’s draw, reveal timing, progress and notes persist in PostgreSQL through the UI.');
+  // The admin desk exists only for owner-granted accounts, and every call is checked by PostgreSQL.
+  const adminPost = (data, headers = {}) => context.request.post('/api/admin', {
+    headers: { Origin: baseUrl, 'Content-Type': 'application/json', ...headers }, data: typeof data === 'string' ? data : JSON.stringify(data),
+  });
+  const { rows: [verificationClub] } = await owner.query('SELECT id FROM game_shelf.clubs');
+  assert.equal((await context.request.get('/admin', { maxRedirects: 0 })).status(), 404, 'Organizers are not administrators.');
+  assert.equal((await context.request.get('/api/admin')).status(), 403);
+  assert.equal((await adminPost({ action: 'create-member', clubId: verificationClub.id, displayName: 'Nope', initials: 'N', platforms: ['PC'], role: 'member' })).status(), 403);
+  await promisify(execFile)(process.execPath, ['scripts/database/grant-admin.mjs', '--email', 'member-one@example.test'], {
+    env: { ...process.env, NODE_ENV: 'test', MIGRATION_DATABASE_URL: ownerUrl.toString() },
+  });
+  await page.goto('/people');
+  await page.getByRole('link', { name: 'Admin', exact: true }).click();
+  await page.waitForURL('**/admin');
+  await page.getByRole('heading', { name: 'Verification club', exact: true }).waitFor();
+  await mkdir('.impeccable/review/admin', { recursive: true });
+  await page.screenshot({ path: '.impeccable/review/admin/desktop.png', fullPage: true });
+  await page.getByRole('button', { name: /People/ }).click();
+  await page.getByRole('heading', { name: 'People & access', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Create invitation link', exact: true }).click();
+  const deskLink = new URL(await page.getByLabel('New invitation link', { exact: true }).inputValue());
+  assert.equal(deskLink.pathname, '/invite');
+  assert.match(deskLink.hash, /^#[A-Za-z0-9_-]{43}$/);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: '.impeccable/review/admin/desktop-people.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: '.impeccable/review/admin/mobile-people.png', fullPage: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  assert.equal((await adminPost({ action: 'invite' }, { Origin: 'https://evil.example' })).status(), 403);
+  assert.equal((await adminPost(JSON.stringify({ action: 'create-invitation', clubId: verificationClub.id }), { 'Content-Type': 'text/plain' })).status(), 415);
+  const created = await adminPost({ action: 'create-member', clubId: verificationClub.id, displayName: 'Robin Late', initials: 'RL', platforms: ['PC', 'Xbox'], role: 'member', adminId: 'someone-else' });
+  assert.equal(created.status(), 200, await created.text());
+  const robin = (await created.json()).snapshot.members.find(member => member.displayName === 'Robin Late');
+  assert.equal((await adminPost({ action: 'link-member', memberId: robin.id, accountId: 'member-three' })).status(), 200);
+  assert.equal((await owner.query("SELECT user_id FROM game_shelf_private.identities WHERE subject = 'member-three'")).rows[0].user_id, robin.id);
+  assert.equal((await adminPost({ action: 'link-member', memberId: alex.id, accountId: 'member-three' })).status(), 409);
+  await page.goto('/people');
+  console.log('PASS: only owner-granted admins reach the desk; it issues invitations, adds and links members, and refuses cross-site requests.');
   const signedOutCookie = (await context.cookies()).find(cookie => cookie.name === cookieName);
   assert.ok(signedOutCookie);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -175,7 +321,7 @@ try {
   assert.equal((await context.request.get('/api/games?q=x')).status(), 400);
   await owner.query('DELETE FROM game_shelf_auth.session WHERE token=$1', [decodeURIComponent(originalCookie.value).split('.')[0]]);
   assert.equal((await context.request.get('/people', { maxRedirects: 0 })).status(), 307);
-  console.log('PASS: database sessions identify members, preserve account storage, and are invalidated on sign-out or revocation.');
+  console.log('PASS: database sessions identify members and are invalidated on sign-out or revocation.');
 
   const renewalCookie = await sessionCookie('renewal-member', 'Renewal User');
   const renewalToken = sessionTokens.get('renewal-member');

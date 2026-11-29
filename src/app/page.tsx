@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import HomePage from '@/components/home-page';
-import { requireAuth } from '@/lib/auth/server';
+import { requireMember } from '@/server/require-member';
 
 export const metadata: Metadata = { title: 'The Shelf | Games, films & music' };
 
 export default async function Page() {
-  await requireAuth('/');
+  const gate = await requireMember('/');
+  if (gate) return gate;
   return <HomePage />;
 }

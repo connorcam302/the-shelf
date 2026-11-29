@@ -16,13 +16,14 @@ You can work at three levels; each adds to the previous one.
 | Level | What works | Steps |
 | --- | --- | --- |
 | **1. UI preview** | All shelf, draw and reveal workflows on browser-local demo data. No login. | `bun install` → `bun run dev` |
-| **2. + Database** | `/api/health`, repository and database tests, `test:auth`. UI still uses local data. | `bun run db:setup` (once), optionally `bun run db:seed` |
-| **3. + Google sign-in / IGDB** | Real login gate; live game search in *Add a game*. | Add credentials to `.env.local` per the README, restart `bun run dev` |
+| **2. + Database** | `/api/health`, repository and database tests, `test:auth`. Without Google credentials the UI is still the browser-local preview. | `bun run db:setup` (once), optionally `bun run db:seed` |
+| **3. + Google sign-in / IGDB** | Real login and membership gate; the UI reads and writes the shared PostgreSQL club; live game search in *Add a game*. | Add credentials to `.env.local` per the README, restart `bun run dev`, then `bun run db:invite-organizer` and open the printed link |
 
 Notes:
 
 - `db:setup` writes generated database URLs/passwords into `.env.local` and refuses to overwrite existing database settings. Afterwards use `bun run db:start` / `db:stop`.
-- Once Google credentials **and** `DATABASE_URL` are set, every club page requires sign-in, even in dev. Remove the `AUTH_GOOGLE_*` values to get back to the open preview.
+- Once Google credentials **and** `DATABASE_URL` are set, every club page requires sign-in **and a club membership**, even in dev. A signed-in account without a membership sees “You’re not a member yet”. Remove the `AUTH_GOOGLE_*` values to get back to the open preview.
+- `db:seed` members have no Google identity, so they appear in the club but nobody can sign in as them. To use the club yourself, run `bun run db:invite-organizer` and open the link in the browser you sign in with.
 - Use one hostname consistently (`localhost` vs `127.0.0.1` have separate cookies **and** separate `localStorage`, so you'll see different saved shelves).
 - To open the dev server from another device on your LAN, add its host to `DEV_ALLOWED_ORIGINS`.
 
@@ -60,6 +61,8 @@ Templates: `.env.example` (local) and `.env.dokploy.example` (deployment).
 | `bun run db:start` / `db:stop` | Start/stop the local DB container (volume preserved). |
 | `bun run db:migrate` / `db:role` | Apply migrations / provision the runtime role (owner URL). |
 | `bun run db:seed` | Optional demo data in the database. Never run in production. |
+| `bun run db:grant-admin` | Owner-only: grants club administration (`/admin`) to a verified Google account that has signed in (`--email`, `--revoke`). |
+| `bun run db:invite-organizer` | Owner-only: creates the club if none exists and prints a single-use organizer invitation link (`--club <id>`, `--club-name`, `--days 1–30`, `--origin`). Also works inside the production image. |
 | `node scripts/capture*.mjs` | Desktop + mobile screenshots of specific surfaces into `.impeccable/review/` (needs a running dev server). |
 
 ## Testing
@@ -86,8 +89,8 @@ Playwright tests assume the **unauthenticated preview** (level 1 behaviour). If 
 
 - **Next.js 16.** Read the relevant guide in `node_modules/next/dist/docs/` before using framework APIs; several conventions changed (e.g. `proxy.ts` replaces middleware). `next dev` re-adds a notice block to `AGENTS.md` — commit it rather than fighting it.
 - **Server-only code** imports `'server-only'` (`src/server/*`, `src/lib/auth/server.ts`). Never import those from client components.
-- **Pages stay thin.** A route's `page.tsx` calls `requireAuth('<path>')` and renders a client component. New protected routes must also be added to the `proxy.ts` matcher and to `safeReturnPath` if they should be valid post-login destinations.
-- **New APIs** must check `isAuthRequired() && !await getAuthUser()` → 401, like `/api/games`. When member APIs arrive, resolve the actor from the session server-side only and use `withActor()`.
+- **Pages stay thin.** A club route's `page.tsx` calls `requireMember('<path>')` (renders the not-a-member gate or redirects to sign-in) and renders a client component. New protected routes must also be added to the `proxy.ts` matcher and to `safeReturnPath` if they should be valid post-login destinations.
+- **New APIs** must check `isAuthRequired() && !await getAuthUser()` → 401, like `/api/games`. Member data APIs get the actor only from `getClubAccess()` (`src/server/club-access.ts`), which resolves it inside PostgreSQL from the verified session token; never accept a member, contributor, club or round ID as the actor. Cookie-authenticated mutations use `sameOriginJson()` from `src/server/member-api.ts`.
 - **Schema changes** = new numbered SQL migration + matching `src/db/schema.ts` update, together. Never edit an applied migration.
 - **Demo data changes** = bump `DEMO_SEED_VERSION` or `COLLECTION_SEED_VERSION` so existing browsers receive additions once (see [ARCHITECTURE.md](ARCHITECTURE.md#client-state-and-persistence)). Record provenance for new cover images in `public/covers/media/sources.json`.
 - **Parity.** Every feature must work in Simple (2D) view, by keyboard, and with reduced motion. 3D is an enhancement; see `PRODUCT.md` and `DESIGN.md`.
@@ -105,12 +108,13 @@ Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one
 | Symptom | Likely cause |
 | --- | --- |
 | Every page redirects to `/login` locally | Google credentials and `DATABASE_URL` are both set, so auth is required. Sign in, or remove `AUTH_GOOGLE_*`. |
+| Signed in but “You’re not a member yet” | The Google account has no club membership. Run `bun run db:invite-organizer` (first organizer) or ask an organizer for a link from *Our people*. |
 | Production shows only `/login` and sign-in fails | Auth is required in production; check `AUTH_URL` is HTTPS with no path, `AUTH_SECRET` ≥32 chars, Google IDs set, database migrated and reachable. |
 | `/api/health` returns 503 | Database unreachable, migrations not applied, or `DATABASE_URL` uses an owner/superuser role (refused by design). |
 | `Applied migration … changed` | An existing migration file was edited. Revert it and add a new migration. |
 | Game search says it isn't connected | `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` missing; restart dev after adding. |
 | Cover image from a new source doesn't render | Blocked by CSP `img-src` in `next.config.js`. |
 | Starts in Simple view / 3D button disabled | Reduced motion is on, no WebGL2, or `game-shelf-view` is saved as `'2d'`. Expected. |
-| Shelf data differs between tabs/URLs | `localhost` vs `127.0.0.1`, or guest vs signed-in — each has separate `localStorage`. |
+| Shelf data differs between tabs/URLs | In the preview, `localhost` and `127.0.0.1` have separate `localStorage`. Signed-in members always see the shared database. |
 | Want a clean shelf | Clear site data, or `localStorage.removeItem('game-shelf-demo-v1')` in devtools. |
 | `db:setup` port conflict | Set `DATABASE_LOCAL_PORT` before the first setup. |
