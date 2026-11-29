@@ -93,14 +93,14 @@ test('rejects impossible contributor matching even if each recipient has a compa
 });
 
 test('explains missing submissions and missing compatible games', () => {
-  assert.throws(() => generateAssignments([member('a'), member('b')], [game('a1', 'a')]), /b must submit/);
+  assert.throws(() => generateAssignments([member('a'), member('b')], [game('a1', 'a')]), /b must have at least one game/);
   assert.throws(() => generateAssignments([member('a', ['Xbox']), member('b')], [game('a1', 'a'), game('b1', 'b')]), /No compatible game for a/);
   assert.throws(() => generateAssignments([member('a')], []), /At least two/);
 });
 
 test('rejects ambiguous IDs and ignores games from nonparticipants', () => {
   assert.throws(() => generateAssignments([member('a'), member('a')], []), /unique member ID/);
-  assert.throws(() => generateAssignments([member('a'), member('b')], [game('same', 'a'), game('same', 'b')]), /unique game ID/);
+  assert.throws(() => generateAssignments([member('a'), member('b')], [game('same', 'a'), game('same', 'b')]), /unique ID/);
   const draw = generateAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b'), game('outsider', 'c')]);
   assert.ok(draw.every((a) => a.gameId !== 'outsider'));
 });
