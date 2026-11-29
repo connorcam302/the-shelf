@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plasterTexture, RoomAtmosphere } from './scene-atmosphere';
 
 type Vector = [number, number, number];
@@ -43,6 +43,49 @@ function leafSurface(length: number, width: number) {
   return { geometry, midrib };
 }
 
+/**
+ * A throw laid across the armchair's left arm. Its cross-section follows both
+ * rounded corners of the arm (0.34 wide, top at y 1.285, corner radius 0.14),
+ * is extruded along the arm, then rippled into folds where it hangs.
+ */
+function drapedThrow() {
+  const gap = 0.006, thickness = 0.03;
+  const outer = { x: -0.79, y: 1.145 }, inner = { x: -0.73, y: 1.145 };
+  const hem = 0.80, innerHem = 1.04, length = 0.66, z0 = 0.82 - length / 2;
+  const near = 0.14 + gap, far = near + thickness;
+  const shape = new THREE.Shape();
+  shape.moveTo(inner.x + near, innerHem);
+  shape.lineTo(inner.x + near, inner.y);
+  shape.absarc(inner.x, inner.y, near, 0, Math.PI / 2, false);
+  shape.lineTo(outer.x, outer.y + near);
+  shape.absarc(outer.x, outer.y, near, Math.PI / 2, Math.PI, false);
+  shape.lineTo(outer.x - near, hem);
+  shape.lineTo(outer.x - far, hem);
+  shape.lineTo(outer.x - far, outer.y);
+  shape.absarc(outer.x, outer.y, far, Math.PI, Math.PI / 2, true);
+  shape.lineTo(inner.x, inner.y + far);
+  shape.absarc(inner.x, inner.y, far, Math.PI / 2, 0, true);
+  shape.lineTo(inner.x + far, innerHem);
+  shape.closePath();
+  let geometry: THREE.BufferGeometry = new THREE.ExtrudeGeometry(shape, { depth: length, steps: 24, curveSegments: 6, bevelEnabled: false });
+  geometry.deleteAttribute('uv'); geometry.deleteAttribute('normal');
+  geometry = mergeVertices(geometry);
+  const position = geometry.getAttribute('position');
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index), y = position.getY(index), z = position.getZ(index);
+    const t = z / length;
+    // Folds grow towards the hem on the hanging side; the top stays on the arm.
+    const hang = x < outer.x ? THREE.MathUtils.clamp((outer.y - y) / (outer.y - hem), 0, 1) : 0;
+    const innerHang = x > inner.x ? THREE.MathUtils.clamp((inner.y - y) / (inner.y - innerHem), 0, 1) : 0;
+    const fold = Math.sin(t * Math.PI * 5 + 0.4) * 0.5 + Math.sin(t * Math.PI * 9 + 1.3) * 0.2;
+    position.setX(index, x - hang * (0.018 + fold * 0.016) + innerHang * fold * 0.006);
+    position.setY(index, y + hang * hang * Math.sin(t * Math.PI * 3 + 0.8) * 0.035);
+    position.setZ(index, z0 + z + hang * hang * 0.025 * (t - 0.5));
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Keep each corner in small material batches, with its own culling bounds. */
 function makeCorner(corner: 'seating' | 'table') {
   const batches = new Map<Finish, THREE.BufferGeometry[]>();
@@ -72,9 +115,8 @@ function makeCorner(corner: 'seating' | 'table') {
     box([1.17, 0.23, 1.19], '#7b8b70', [0, 0.86, 0.90], 'fabric', 0.09);
     for (const x of [-0.76, 0.76]) box([0.34, 0.61, 1.46], '#6b7c62', [x, 0.98, 0.77], 'fabric', 0.14);
     box([0.52, 0.47, 0.17], '#b47f61', [0.30, 1.17, 0.57], 'fabric', 0.095, [0.20, -0.04, -0.22]);
-    // Woven throw folded over one arm, with a soft hanging edge.
-    box([0.40, 0.065, 0.69], '#c9b990', [-0.75, 1.30, 0.82], 'fabric', 0.025);
-    box([0.065, 0.45, 0.64], '#c1af85', [-0.965, 1.095, 0.82], 'fabric', 0.025, [0, 0, -0.04]);
+    // Woven throw draped over one arm, with folds and an uneven hem.
+    add(drapedThrow(), '#c6b58b', [0, 0, 0], 'fabric');
 
     // A lit linen shade on a slender brass floor lamp beside the chair.
     cylinder(0.26, 0.29, 0.07, '#706551', [0.99, FLOOR_Y + 0.035, 0.13], 'metal');
@@ -152,23 +194,53 @@ function Corner({ kind, x, scale }: { kind: 'seating' | 'table'; x: number; scal
   </mesh>)}</group>;
 }
 
+/**
+ * Sixteen boards per tile, each cut into lengths at seeded joints with its own
+ * tone and grain, so the floor reads as laid planks rather than repeating stripes.
+ */
 function floorTexture() {
-  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 256;
+  const size = 1024, rows = 16, rowHeight = size / rows;
+  const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size;
   const context = canvas.getContext('2d')!;
-  for (let row = 0; row < 4; row++) {
-    context.fillStyle = ['#c4ad8d', '#c8b292', '#bfa686', '#c6ae8d'][row];
-    context.fillRect(0, row * 64, 1024, 64);
-    context.fillStyle = '#9c8466'; context.fillRect(0, row * 64, 1024, 1);
-    context.fillRect([170, 630, 350, 860][row], row * 64, 1, 64);
-    for (let line = 0; line < 20; line++) {
-      const y = row * 64 + 4 + line * 2.8;
-      context.strokeStyle = line % 3 ? 'rgba(113, 86, 54, .045)' : 'rgba(248, 229, 189, .10)';
-      context.beginPath(); context.moveTo(0, y); context.bezierCurveTo(290, y + Math.sin(line) * 3, 620, y - 2, 1024, y + 1); context.stroke();
+  let seed = 41;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let row = 0; row < rows; row++) {
+    const top = row * rowHeight;
+    const joints = Array.from({ length: 2 + Math.floor(random() * 2) }, () => random() * size).sort((a, b) => a - b);
+    for (let index = 0; index < joints.length; index++) {
+      const start = joints[index];
+      // The last length wraps round the tile edge, keeping the repeat seamless.
+      const end = index + 1 < joints.length ? joints[index + 1] : joints[0] + size;
+      const tone = `hsl(${32 + random() * 6}, ${28 + random() * 9}%, ${62 + random() * 8}%)`;
+      const phase = random() * 10, sway = 1.5 + random() * 3;
+      for (const shift of [0, -size]) {
+        const x0 = start + shift, x1 = end + shift;
+        if (x1 < 0 || x0 > size) continue;
+        context.save();
+        context.beginPath(); context.rect(x0, top, x1 - x0, rowHeight); context.clip();
+        context.fillStyle = tone; context.fillRect(x0, top, x1 - x0, rowHeight);
+        for (let line = 0; line < 22; line++) {
+          const y = top + 3 + line * 2.75;
+          context.strokeStyle = (line + Math.floor(phase)) % 3 ? 'rgba(113, 86, 54, .05)' : 'rgba(248, 229, 189, .11)';
+          context.lineWidth = random() > 0.8 ? 1.4 : 0.8;
+          context.beginPath(); context.moveTo(x0, y);
+          context.bezierCurveTo(x0 + (x1 - x0) * 0.3, y + Math.sin(line * 0.7 + phase) * sway, x0 + (x1 - x0) * 0.65, y - Math.cos(line * 0.5 + phase) * sway, x1, y + Math.sin(phase + line) * 1.2);
+          context.stroke();
+        }
+        context.restore();
+        // A darker end-grain joint with a sliver of highlight beside it.
+        context.fillStyle = 'rgba(110, 84, 56, .75)'; context.fillRect(x0, top, 1.5, rowHeight);
+        context.fillStyle = 'rgba(255, 240, 214, .18)'; context.fillRect(x0 + 1.5, top, 1, rowHeight);
+      }
     }
+    // Eased board edges: a dark seam and a faint lit bevel under it.
+    context.fillStyle = 'rgba(122, 96, 66, .85)'; context.fillRect(0, top, size, 1.5);
+    context.fillStyle = 'rgba(255, 242, 220, .16)'; context.fillRect(0, top + 1.5, size, 1);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(48, 112); texture.anisotropy = 4;
+  // Boards stay 0.89 units wide, as before; lengths now vary from tile to tile.
+  texture.repeat.set(24, 28); texture.anisotropy = 8;
   return texture;
 }
 

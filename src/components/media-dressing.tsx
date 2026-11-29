@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Vector = [number, number, number];
 type Finish = 'matte' | 'metal' | 'plastic';
+/** The cabinet's top surface (top plank at 3.69, 0.15 thick). */
+const TOP_Y = 3.765;
 
 /** Bake stationary hardware by finish, retaining rounded edges and open reels. */
 function makeProps(type: 'film' | 'music') {
@@ -59,6 +61,17 @@ function makeProps(type: 'film' | 'music') {
     for (const y of [0.46, 0.61]) box([0.64, 0.006, 0.005], '#b6b7a6', [2.42, y, 0.305], [0, -0.10, 0]);
     box([0.005, 0.31, 0.005], '#b6b7a6', [2.29, 0.535, 0.293], [0, -0.10, 0]);
     box([0.64, 0.025, 0.21], '#34413c', [2.42, 0.27, 0.22]);
+
+    // On top: two rolled posters in tubes and a striped popcorn bucket.
+    for (const [x, z, tilt, length, color] of [[-2.25, 0.28, 0.05, 1.25, '#c9b48a'], [-2.05, -0.02, -0.12, 1.05, '#8f9c93']] as const) {
+      cylinder(0.075, length, color, [x, TOP_Y + 0.075, z], [0, tilt, Math.PI / 2], 'matte');
+      for (const side of [-1, 1]) cylinder(0.081, 0.035, '#3c4442', [x + side * Math.cos(tilt) * length / 2, TOP_Y + 0.075, z - side * Math.sin(tilt) * length / 2], [0, tilt, Math.PI / 2], 'plastic');
+    }
+    for (let i = 0; i < 12; i++) add(new THREE.CylinderGeometry(0.2, 0.15, 0.42, 3, 1, false, i * Math.PI / 6, Math.PI / 6), i % 2 ? '#efe6d4' : '#b8443a', [2.45, TOP_Y + 0.21, 0.2]);
+    for (let i = 0; i < 16; i++) {
+      const angle = i * 2.4, reach = Math.sqrt(i / 16) * 0.16;
+      add(new THREE.IcosahedronGeometry(0.042 + (i % 3) * 0.008, 0), i % 4 ? '#f1e3bd' : '#e3c98d', [2.45 + Math.cos(angle) * reach, TOP_Y + 0.44 + (0.16 - reach) * 0.35, 0.2 + Math.sin(angle) * reach], [i, i * 0.7, 0]);
+    }
   } else {
     // Brushed-silver CD component with a disc tray, LCD and round transport keys.
     for (const x of [1.80, 2.42]) cylinder(0.052, 0.045, '#343c3b', [x, 2.037, 0.34], [0, 0, 0], 'plastic');
@@ -93,6 +106,25 @@ function makeProps(type: 'film' | 'music') {
     for (let i = 0; i < 3; i++) {
       box([0.65, 0.065, 0.58], '#aab6b8', [1.64, 0.288 + i * 0.068, 0.30], [0, i % 2 ? -0.055 : 0.035, 0], 'plastic', 0.004);
       box([0.59, 0.037, 0.006], ['#607d74', '#d1c6a5', '#525f69'][i], [1.64, 0.288 + i * 0.068, 0.595]);
+    }
+
+    // On top: a slatted crate of records and a vase of dried stems.
+    const crate: Vector = [-2.3, TOP_Y, 0.18];
+    box([0.56, 0.03, 0.56], '#94704a', [crate[0], crate[1] + 0.015, crate[2]], [0, 0, 0], 'matte', 0.006);
+    for (const side of [-1, 1]) {
+      box([0.03, 0.3, 0.56], '#a98656', [crate[0] + side * 0.265, crate[1] + 0.15, crate[2]], [0, 0, 0], 'matte', 0.006);
+      for (const y of [0.07, 0.2]) box([0.56, 0.08, 0.03], '#a98656', [crate[0], crate[1] + y, crate[2] + side * 0.265], [0, 0, 0], 'matte', 0.006);
+    }
+    const sleeves = ['#c4573f', '#e3d6b4', '#2f4d5c', '#d9a441', '#6d7f5a', '#1f2326', '#b7c3c4', '#7d4b5f', '#e9e2d0'];
+    sleeves.forEach((color, i) => box([0.47, 0.47, 0.014], color, [crate[0] + (i % 2 ? 0.006 : -0.006), crate[1] + 0.26, crate[2] - 0.2 + i * 0.05], [-0.16 + i * 0.012, 0, (i % 3 - 1) * 0.015]));
+    add(new THREE.CylinderGeometry(0.07, 0.115, 0.32, 28), '#c8b79a', [2.5, TOP_Y + 0.16, 0.12], [0, 0, 0], 'plastic');
+    add(new THREE.TorusGeometry(0.07, 0.012, 8, 28), '#c8b79a', [2.5, TOP_Y + 0.32, 0.12], [Math.PI / 2, 0, 0], 'plastic');
+    for (let i = 0; i < 5; i++) {
+      const angle = i * 1.3 - 2.6, lean = 0.12 + (i % 3) * 0.06;
+      const tip = new THREE.Vector3(2.5 + Math.sin(angle) * lean * 2.2, TOP_Y + 0.85 + (i % 2) * 0.16, 0.12 + Math.cos(angle) * lean);
+      const stem = new THREE.CatmullRomCurve3([new THREE.Vector3(2.5, TOP_Y + 0.2, 0.12), new THREE.Vector3(2.5 + Math.sin(angle) * lean * 0.6, TOP_Y + 0.55, 0.12 + Math.cos(angle) * lean * 0.4), tip]);
+      add(new THREE.TubeGeometry(stem, 10, 0.006, 4, false), '#8d7a52', [0, 0, 0]);
+      add(new THREE.SphereGeometry(1, 8, 6).scale(0.03, 0.065, 0.03), i % 2 ? '#c9ab72' : '#b49158', tip.toArray() as Vector, [0, 0, Math.sin(angle) * 0.3]);
     }
   }
   return (Object.keys(batches) as Finish[]).filter(finish => batches[finish].length).map(finish => {

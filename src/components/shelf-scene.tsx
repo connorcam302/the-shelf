@@ -160,9 +160,42 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     const context = canvas.getContext('2d')!;
     context.fillStyle = game.color;
     context.fillRect(0, 0, 64, 512);
-    if (texture?.image) context.drawImage(texture.image, 0, 0, 64, 512);
-    // Keep the wrapped artwork visible; only the lettering needs a crisp SDF layer.
-    context.fillStyle = 'rgba(18, 27, 31, 0.78)';
+    // Wrap the cover's leading edge round the spine, as printed sleeves do, so
+    // each spine keeps its own colour instead of a squeezed copy of the art.
+    const image = texture?.image as CanvasImageSource & { width: number; height: number } | undefined;
+    if (image?.width) {
+      // Reduce the edge to a few colour samples first: the spine keeps the
+      // cover's palette as a soft gradient, without letter fragments behind the title.
+      const swatch = document.createElement('canvas');
+      swatch.width = 1; swatch.height = 12;
+      swatch.getContext('2d')!.drawImage(image, 0, 0, Math.max(1, image.width * 0.14), image.height, 0, 0, 1, 12);
+      context.imageSmoothingEnabled = true;
+      context.drawImage(swatch, 0, 0, 1, 12, 0, 0, 64, 512);
+    }
+    // Darken only as far as the white SDF title needs: a deep shade of the
+    // spine's own colour, stronger for light artwork, lighter for dark.
+    let [red, green, blue, alpha] = [18, 27, 31, 0.72];
+    try {
+      const pixels = context.getImageData(0, 0, 64, 512).data;
+      let r = 0, g = 0, b = 0;
+      for (let index = 0; index < pixels.length; index += 16) { r += pixels[index]; g += pixels[index + 1]; b += pixels[index + 2]; }
+      const samples = pixels.length / 16;
+      r /= samples; g /= samples; b /= samples;
+      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      [red, green, blue] = [r * 0.22, g * 0.22, b * 0.22].map(Math.round);
+      const target = 0.24;
+      alpha = THREE.MathUtils.clamp(luminance > target ? (luminance - target) / (luminance - luminance * 0.22) : 0, 0.3, 0.86);
+    } catch { /* An unreadable canvas keeps the neutral overlay. */ }
+    context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+    context.fillRect(0, 0, 64, 512);
+    // The plank above shades the top of every spine; the shelf darkens its foot.
+    const shade = context.createLinearGradient(0, 0, 0, 512);
+    shade.addColorStop(0, 'rgba(10, 6, 3, 0.55)');
+    shade.addColorStop(0.24, 'rgba(10, 6, 3, 0.12)');
+    shade.addColorStop(0.4, 'rgba(10, 6, 3, 0)');
+    shade.addColorStop(0.93, 'rgba(10, 6, 3, 0)');
+    shade.addColorStop(1, 'rgba(10, 6, 3, 0.22)');
+    context.fillStyle = shade;
     context.fillRect(0, 0, 64, 512);
     const result = new THREE.CanvasTexture(canvas);
     result.colorSpace = THREE.SRGBColorSpace;
@@ -240,7 +273,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
   });
   return (
     <group ref={group} position={position} rotation={[0, 0, lean]} scale={scale}
-      onClick={(event) => { event.stopPropagation(); if (interactive) onSelect(game.id); }}
+      onClick={(event) => { event.stopPropagation(); if (interactive && event.delta < 10) onSelect(game.id); }}
       onPointerOver={(event) => { event.stopPropagation(); if (interactive) { setHovered(true); document.body.style.cursor = "pointer"; } }}
       onPointerOut={() => { setHovered(false); document.body.style.cursor = ""; }}>
       <group ref={spin} rotation={[0, homeAngle, 0]}>
@@ -334,15 +367,27 @@ function Wood({ position, size, texture, color = "#b99a77" }: { color?: string; 
   </mesh>;
 }
 
-function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTravelChange, onCameraState }: { paused: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void }) {
-  const { camera, size, invalidate } = useThree();
+// Phones frame part of one cabinet at a readable scale and pan across it by touch.
+const NARROW_WIDTH = 700;
+const NARROW_VISIBLE_WIDTH = 4.7;
+const CABINET_HALF_WIDTH = 3.34;
+
+function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void }) {
+  const { camera, size, invalidate, gl } = useThree();
+  const pan = useRef(0);
+  const drag = useRef<{ id: number; x: number; pan: number } | null>(null);
   const pointerX = useRef(0);
   const offset = useRef(0);
   const canMove = useRef(false);
   const unitX = useRef(MEDIA_UNITS[activeMediaType].x as number);
   const journey = useRef<{ elapsed: number; from: number; to: number } | null>(null);
   // Include both wall frames at every width, not just the cabinet itself.
-  const baseZoom = Math.min(size.width / 10.8, size.height / 5.05);
+  const wideZoom = Math.min(size.width / 10.8, size.height / 5.05);
+  const closeUp = browse && size.width < NARROW_WIDTH;
+  // Keep the whole cabinet height (with its plank tops) in view when close.
+  const baseZoom = closeUp ? Math.max(wideZoom, Math.min(size.width / NARROW_VISIBLE_WIDTH, size.height / 5.6)) : wideZoom;
+  const zoom = useRef(baseZoom);
+  const maxPan = closeUp ? Math.max(0, CABINET_HALF_WIDTH + 0.2 - size.width / (2 * baseZoom)) : 0;
   const overviewZoom = Math.min((size.width - (size.width < 700 ? 24 : 80)) / 34.8, size.height / 14);
 
   useEffect(() => {
@@ -351,7 +396,7 @@ function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTra
     if (to === unitX.current) return;
     if (!canMove.current) { unitX.current = to; invalidate(); return; }
     journey.current = { elapsed: 0, from: unitX.current, to };
-    pointerX.current = 0; offset.current = 0;
+    pointerX.current = 0; offset.current = 0; pan.current = 0; drag.current = null;
     onTravelChange?.(true); invalidate();
   }, [activeMediaType, overview, invalidate, onTravelChange]);
 
@@ -384,11 +429,38 @@ function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTra
   }, [paused, invalidate]);
 
   useEffect(() => {
-    if (!(camera instanceof THREE.OrthographicCamera)) return;
-    camera.zoom = baseZoom;
-    camera.updateProjectionMatrix();
+    pan.current = THREE.MathUtils.clamp(pan.current, -maxPan, maxPan);
     invalidate();
-  }, [camera, baseZoom, invalidate]);
+  }, [maxPan, invalidate]);
+
+  // Horizontal touch drags pan the close-up; vertical ones stay with the page.
+  useEffect(() => {
+    if (!closeUp) { pan.current = 0; drag.current = null; invalidate(); return; }
+    const element = gl.domElement;
+    const previousTouchAction = element.style.touchAction;
+    element.style.touchAction = 'pan-y';
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' || paused || journey.current) return;
+      drag.current = { id: event.pointerId, x: event.clientX, pan: pan.current };
+    };
+    const move = (event: PointerEvent) => {
+      if (drag.current?.id !== event.pointerId) return;
+      pan.current = THREE.MathUtils.clamp(drag.current.pan - (event.clientX - drag.current.x) / zoom.current, -maxPan, maxPan);
+      invalidate();
+    };
+    const up = (event: PointerEvent) => { if (drag.current?.id === event.pointerId) drag.current = null; };
+    element.addEventListener('pointerdown', down);
+    window.addEventListener('pointermove', move, { passive: true });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      element.style.touchAction = previousTouchAction;
+      element.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [closeUp, paused, maxPan, gl, invalidate]);
 
   // Run before the cases so their inspection transforms use this frame's camera.
   useFrame((_, delta) => {
@@ -401,6 +473,7 @@ function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTra
       if (camera instanceof THREE.OrthographicCamera) { camera.zoom = overviewZoom; camera.updateProjectionMatrix(); }
       camera.updateMatrixWorld();
       onCameraState('overview', 12, overviewZoom / baseZoom);
+      zoom.current = baseZoom;
       return;
     }
     let zoomFactor = 1;
@@ -419,14 +492,18 @@ function ShelfCamera({ paused, overview = false, activeMediaType = 'game', onTra
       offset.current = THREE.MathUtils.lerp(offset.current, target, 1 - Math.exp(-Math.min(delta, 0.05) * 7));
       if (Math.abs(offset.current - target) < 0.0005) offset.current = target;
     }
-    const travel = offset.current * (size.width < 650 ? 0.16 : 0.35);
+    // Ease between the wide and close framings when the route changes.
+    const zoomStep = 1 - Math.exp(-Math.min(delta, 0.05) * 6);
+    zoom.current = Math.abs(zoom.current - baseZoom) < 0.05 ? baseZoom : THREE.MathUtils.lerp(zoom.current, baseZoom, zoomStep);
+    if (zoom.current !== baseZoom) invalidate();
+    const travel = offset.current * (size.width < 650 ? 0.16 : 0.35) + pan.current;
     // Translate the camera and its target together to pan without changing its angle.
     // Lift the widened view to include the full-size lamp and higher gallery.
     const roomLift = (1 - zoomFactor) / (1 - 0.66) * 0.95;
     camera.position.set(SHELF_CAMERA_POSITION[0] + unitX.current + travel, SHELF_CAMERA_POSITION[1] + roomLift, SHELF_CAMERA_POSITION[2]);
     camera.lookAt(SHELF_CAMERA_TARGET[0] + unitX.current + travel, SHELF_CAMERA_TARGET[1] + roomLift, SHELF_CAMERA_TARGET[2]);
     if (camera instanceof THREE.OrthographicCamera) {
-      camera.zoom = baseZoom * zoomFactor; camera.updateProjectionMatrix();
+      camera.zoom = zoom.current * zoomFactor; camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld();
     onCameraState(phase, unitX.current, zoomFactor);
@@ -508,7 +585,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
   const active = props.activeMediaType ?? types[0];
   return <>
-    <ShelfCamera overview={props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} />
+    <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} />
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? MEDIA_UNITS[type].x : 0)} />
     {props.activeMediaType && <>
       <RoomFurnishings />
