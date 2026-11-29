@@ -10,7 +10,7 @@ import {
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
   WALL_PATTERNS, WALL_SPAN, WALL_SWATCHES, WINDOW_CURTAIN, WINDOW_HALF_WIDTH,
   blockedAreas, decorBounds, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
-  placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnDegrees, wallSnapTargets,
+  partColour, placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnDegrees, wallSnapTargets, withPartColour,
   type DecorKind, type DecorPiece, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
 } from '@/lib/room-design';
 
@@ -269,10 +269,16 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         <button className="button secondary" onClick={() => movePiece({ ...selectedPiece, turn: stepTurn(selectedPiece.turn, -1) })}><RotateCw size={16} aria-hidden="true" />Turn right 15°</button>
         <button className="button secondary" onClick={() => remove(selectedPiece)}><Trash2 size={16} aria-hidden="true" />Take out</button>
       </div>
-      <Swatches label={`${FURNITURE_CATALOGUE[selectedPiece.kind].part} colour`} value={pieceColour(selectedPiece)}
-        options={[{ name: 'Original', colour: FURNITURE_CATALOGUE[selectedPiece.kind].colour }, ...FURNITURE_SWATCHES.filter(swatch => swatch.colour !== FURNITURE_CATALOGUE[selectedPiece.kind].colour)]}
-        named={selectedPiece.colour ? swatchName(FURNITURE_SWATCHES, selectedPiece.colour) : 'Original'}
-        onChange={colour => movePiece({ ...selectedPiece, colour: colour === FURNITURE_CATALOGUE[selectedPiece.kind].colour ? undefined : colour }, false)} />
+      <div className="part-colours">
+        {FURNITURE_CATALOGUE[selectedPiece.kind].parts.map(part => {
+          const chosen = selectedPiece.colours?.[part.id];
+          return <Swatches key={part.id} label={part.label} value={partColour(selectedPiece, part.id)}
+            options={[{ name: 'Original', colour: part.colour }, ...FURNITURE_SWATCHES.filter(swatch => swatch.colour !== part.colour)]}
+            named={chosen ? swatchName(FURNITURE_SWATCHES, chosen) : 'Original'}
+            onChange={colour => { if (movePiece(withPartColour(selectedPiece, part.id, colour), false)) setAnnouncement(`${FURNITURE_CATALOGUE[selectedPiece.kind].label} ${part.label.toLowerCase()}: ${colour === part.colour ? 'original colour' : swatchName(FURNITURE_SWATCHES, colour).toLowerCase()}.`); }} />;
+        })}
+        {selectedPiece.colours && <button className="text-button" onClick={() => { const { colours: _colours, ...original } = selectedPiece; movePiece(original, false); setAnnouncement(`${FURNITURE_CATALOGUE[selectedPiece.kind].label} is back to its original colours.`); }}>Back to its original colours</button>}
+      </div>
     </fieldset>}
     {selectedShelf && <fieldset className="room-editor-piece">
       <legend>{MEDIA_UNITS[selectedShelf].label} shelves</legend>

@@ -26,8 +26,8 @@ export type FurniturePiece = {
   x: number; z: number;
   /** Turn about the vertical axis, in radians: a multiple of 15°, in [-π, π). */
   turn: number;
-  /** Tint for the piece's main colourable part; the catalogue default when absent. */
-  colour?: string;
+  /** A colour for each of its parts (by part ID, see FURNITURE_CATALOGUE); the catalogue default for any not set. */
+  colours?: Partial<Record<string, string>>;
 };
 
 export type DecorKind = 'print' | 'square' | 'poster' | 'shelf';
@@ -58,10 +58,12 @@ export type RoomDesign = {
 
 /** Floor footprint in the piece's own frame, before its turn: x and z extents. */
 type Footprint = { x: [number, number]; z: [number, number] };
+/** A part of a piece that can be recoloured; `colour` is its original (and the shade it's tinted relative to). */
+export type ColourPart = { id: string; label: string; colour: string };
 export type CatalogueEntry = {
   label: string; footprint: Footprint;
-  /** What `colour` tints, for labels. */
-  part: string; colour: string;
+  /** Its colourable parts; the first is the main one, shown on the floor plan. */
+  parts: ColourPart[];
   /** Rugs lie flat: other furniture stands on them. */
   flat?: boolean;
   /**
@@ -74,12 +76,19 @@ export type CatalogueEntry = {
 
 // Measured from the models in src/components/room-furnishings.tsx (corners are built at 1/3.5 scale).
 export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
-  armchair: { label: 'Armchair', part: 'Upholstery', colour: '#65765d', footprint: { x: [-3.26, 3.26], z: [0.1, 5.25] } },
-  lamp: { label: 'Floor lamp', part: 'Shade', colour: '#e9d9b7', radius: 1, footprint: { x: [-1, 1], z: [-1, 1] } },
-  table: { label: 'Side table', part: 'Tabletop', colour: '#907050', radius: 1.5, footprint: { x: [-2, 2], z: [-2, 2] } },
-  plant: { label: 'Fiddle-leaf fig', part: 'Pot', colour: '#b18566', radius: 1.15, footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] } },
-  guitar: { label: 'Guitar on a stand', part: 'Body', colour: '#8a5531', footprint: { x: [-1.7, 1.7], z: [-1.1, 0.8] } },
-  rug: { label: 'Rug', part: 'Rug', colour: '#a76f57', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] } },
+  armchair: { label: 'Armchair', footprint: { x: [-3.26, 3.26], z: [0.1, 5.25] }, parts: [
+    { id: 'upholstery', label: 'Upholstery', colour: '#65765d' }, { id: 'cushion', label: 'Cushion', colour: '#b47f61' },
+    { id: 'throw', label: 'Throw', colour: '#c6b58b' }, { id: 'frame', label: 'Wooden frame', colour: '#72573f' }] },
+  lamp: { label: 'Floor lamp', radius: 1, footprint: { x: [-1, 1], z: [-1, 1] }, parts: [
+    { id: 'shade', label: 'Shade', colour: '#e9d9b7' }, { id: 'stand', label: 'Stand', colour: '#9a8764' }] },
+  table: { label: 'Side table', radius: 1.5, footprint: { x: [-2, 2], z: [-2, 2] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#907050' }, { id: 'books', label: 'Books', colour: '#b18765' }, { id: 'mug', label: 'Mug', colour: '#c6b995' }] },
+  plant: { label: 'Fiddle-leaf fig', radius: 1.15, footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] }, parts: [
+    { id: 'pot', label: 'Pot', colour: '#b18566' }, { id: 'leaves', label: 'Leaves', colour: '#60794f' }] },
+  guitar: { label: 'Guitar on a stand', footprint: { x: [-1.7, 1.7], z: [-1.1, 0.8] }, parts: [
+    { id: 'body', label: 'Body', colour: '#8a5531' }, { id: 'top', label: 'Top', colour: '#d8b277' }, { id: 'stand', label: 'Stand', colour: '#2d2f2e' }] },
+  rug: { label: 'Rug', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] }, parts: [
+    { id: 'base', label: 'Background', colour: '#a76f57' }, { id: 'pattern', label: 'Pattern', colour: '#69765d' }, { id: 'border', label: 'Border', colour: '#d5bb91' }] },
 };
 export const FURNITURE_KINDS = Object.keys(FURNITURE_CATALOGUE) as FurnitureKind[];
 export const MAX_FURNITURE = 30;
@@ -159,6 +168,7 @@ export const PALETTE_SWATCHES: Record<keyof RoomPalette, { name: string; colour:
 export const FURNITURE_SWATCHES: { name: string; colour: string }[] = [
   { name: 'Moss', colour: '#65765d' }, { name: 'Terracotta', colour: '#a76f57' }, { name: 'Slate blue', colour: '#5f7285' }, { name: 'Straw', colour: '#c6b58b' },
   { name: 'Chestnut', colour: '#8a5531' }, { name: 'Linen', colour: '#e9d9b7' }, { name: 'Heather', colour: '#7b6a86' }, { name: 'Forest', colour: '#4f5b4c' },
+  { name: 'Mustard', colour: '#c39a3e' }, { name: 'Rose', colour: '#c48e88' }, { name: 'Teal', colour: '#4c7c78' }, { name: 'Charcoal', colour: '#3b3a37' },
 ];
 
 /** Furniture stands inside the walls and in front of the open edge. */
@@ -539,12 +549,21 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
   }
   for (const item of furniture) {
     if (!isRecord(item)) return 'That furniture isn’t valid.';
-    const { id, kind, x, z, turn, colour } = item;
+    const { id, kind, x, z, turn, colour, colours } = item;
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each piece of furniture needs its own ID.';
     if (typeof kind !== 'string' || !(kind in FURNITURE_CATALOGUE)) return 'That furniture isn’t available.';
     if (!finite(x, z, turn)) return 'That furniture position isn’t valid.';
-    if (colour !== undefined && !hex(colour)) return 'Choose a valid furniture colour.';
-    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number), ...(colour ? { colour: lower(colour) } : {}) };
+    const parts = FURNITURE_CATALOGUE[kind as FurnitureKind].parts;
+    // Before parts, a piece had one colour, for what is now its main part.
+    const given: Record<string, unknown> = { ...(colour !== undefined ? { [parts[0].id]: colour } : {}), ...(isRecord(colours) ? colours : {}) };
+    if (colours !== undefined && !isRecord(colours)) return 'Choose valid furniture colours.';
+    const chosen: Record<string, string> = {};
+    for (const [part, value] of Object.entries(given)) {
+      if (!parts.some(entry => entry.id === part) || !hex(value)) return 'Choose valid furniture colours.';
+      const tone = lower(value), original = parts.find(entry => entry.id === part)!.colour;
+      if (tone !== original) chosen[part] = tone;
+    }
+    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number), ...(Object.keys(chosen).length ? { colours: chosen } : {}) };
     const problem = placementProblem(piece, design);
     if (problem) return `${FURNITURE_CATALOGUE[piece.kind].label}: ${problem}`;
     ids.add(id); design = { ...design, furniture: [...design.furniture, piece] };
@@ -573,7 +592,20 @@ export function roomDesignOrDefault(value: unknown): RoomDesign {
   return typeof parsed === 'string' ? DEFAULT_ROOM_DESIGN : parsed;
 }
 
-export const pieceColour = (piece: Pick<FurniturePiece, 'kind' | 'colour'>) => piece.colour ?? FURNITURE_CATALOGUE[piece.kind].colour;
+/** A part's colour on this piece: the owner's choice, or the original. */
+export function partColour(piece: Pick<FurniturePiece, 'kind' | 'colours'>, part: string): string {
+  return piece.colours?.[part] ?? FURNITURE_CATALOGUE[piece.kind].parts.find(entry => entry.id === part)?.colour ?? '#888888';
+}
+/** The main part's colour, used for the piece on the floor plan. */
+export const pieceColour = (piece: Pick<FurniturePiece, 'kind' | 'colours'>) => partColour(piece, FURNITURE_CATALOGUE[piece.kind].parts[0].id);
+/** Sets one part's colour, dropping it when it's back to the original so saved rooms stay small. */
+export function withPartColour<T extends Pick<FurniturePiece, 'kind' | 'colours'>>(piece: T, part: string, colour: string | undefined): T {
+  const original = FURNITURE_CATALOGUE[piece.kind].parts.find(entry => entry.id === part)?.colour;
+  const { [part]: _previous, ...rest } = piece.colours ?? {};
+  const colours = colour && colour.toLowerCase() !== original ? { ...rest, [part]: colour.toLowerCase() } : rest;
+  const { colours: _old, ...base } = piece;
+  return (Object.keys(colours).length ? { ...base, colours } : base) as T;
+}
 export const decorColour = (piece: Pick<DecorPiece, 'kind' | 'colour'>) => piece.colour ?? DECOR_CATALOGUE[piece.kind].colour;
 /** Shelf positions in MEDIA_TYPES order, for the scene. */
 export const shelfPositions = (design: Pick<RoomDesign, 'shelves'>) => design.shelves;
