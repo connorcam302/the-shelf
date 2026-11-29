@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Disc3, Film, Gamepad2, Search, X } from 'lucide-react';
 import { type Game } from '@/lib/club';
+import { ArtworkError, uploadArtwork } from '@/lib/artwork';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from '@/lib/media';
 import GameSearch from './game-search';
 import Cover from './cover';
 import { useClub } from './club-provider';
 
 export default function ShelfPage() {
-  const { members, collection, setCollection, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
+  const { user, members, collection, setCollection, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
   const [searchOpen, setSearchOpen] = useState(false);
@@ -94,15 +95,16 @@ export default function ShelfPage() {
     if (file?.size && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setMessage('Use a JPG, PNG, or WebP image.'); return; }
     setSaving(true);
     try {
-      const cover = file?.size ? await new Promise<string>((resolve, reject) => {
+      // Signed-in members store art on the server; the unconfigured preview keeps it in the browser.
+      const cover = !file?.size ? catalogGame?.cover || '' : user ? (await uploadArtwork(file)).urls.display : await new Promise<string>((resolve, reject) => {
         const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file);
-      }) : catalogGame?.cover || '';
+      });
       const game: Game = { id: crypto.randomUUID(), title, mediaType, ...(mediaType !== 'game' ? { creator: draft.creator.trim() } : {}), contributorId: 'you', cover, platforms,
         ...(mediaType === 'game' && catalogGame ? { igdbId: catalogGame.id } : {}),
         hours: mediaType === 'game' ? Number(data.get('hours')) : Number(data.get('minutes')) / 60, note: String(data.get('note') || '').trim(), color: '#405b4e' };
       setCollection(previous => [...previous, game]); setSelectedId(game.id); setQuery(''); setContributor(''); clearDraft(); closeForm();
       setMessage(`${title} is on your shelf.`);
-    } catch { setMessage('The image could not be read. Choose another image and try again.'); }
+    } catch (error) { setMessage(error instanceof ArtworkError ? error.message : 'The image could not be read. Choose another image and try again.'); }
     finally { setSaving(false); }
   }
 

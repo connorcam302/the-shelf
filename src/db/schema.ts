@@ -63,6 +63,18 @@ export const nominations = gameShelf.table('nominations', {
   createdAt: createdAt(),
   mediaType: text('media_type', { enum: ['game', 'film', 'music'] }).notNull().default('game'),
   creator: text('creator').notNull().default(''),
+  artworkAssetId: uuid('artwork_asset_id'),
+});
+
+export const artworkAssets = gameShelf.table('artwork_assets', {
+  id: id(),
+  clubId: uuid('club_id').notNull(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  storageKey: text('storage_key').notNull(),
+  width: integer('width').notNull(),
+  height: integer('height').notNull(),
+  sourceBytes: integer('source_bytes').notNull(),
+  createdAt: createdAt(),
 });
 
 export const assignments = gameShelf.table('assignments', {

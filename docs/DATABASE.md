@@ -115,8 +115,8 @@ Use that callback's transaction for every member query. Round-state reads use re
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization, notifications and pairing-history scoring remain future work.
-Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
+Notes are private to their author in this milestone. Shared discussion, invitation delivery, notifications and pairing-history scoring remain future work.
+Uploaded artwork is stored on a self-hosted volume; see [Artwork storage](#artwork-storage). The `cover` column still accepts a cover URL or bounded data URI for existing rows.
 
 ## Backup and recovery
 
@@ -137,6 +137,45 @@ docker compose -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_
 The destination cluster needs the `game_shelf_app` group and a restricted runtime login before restore, because the dump contains grants to that group. Recreate login passwords separately; database dumps do not include cluster roles.
 Check restored migrations, row-security grants and readiness before switching the app's connection URL. Store dumps privately: they contain club data.
 
+Uploaded artwork lives on the `artwork_data` volume, not in the database, so back it up as well, at the same time as the dump. From the Compose terminal:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -czf - artwork > game-shelf-artwork.tar.gz
+```
+
+To restore, extract into the running app's volume. Files are content-addressed and never modified, so extracting over existing files is safe:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -xzf - < game-shelf-artwork.tar.gz
+```
+
+A database restore without the matching artwork leaves asset records whose images return 404, and the shelf shows its placeholder cover. Store artwork archives privately too: they are members' uploads.
+
+## Artwork storage
+
+Members' cover art is uploaded to the app server and stored on a local volume. There is no hosted storage service.
+
+- **Upload:** `POST /api/artwork` with the raw image file as the request body (not multipart). It requires a verified session, rejects cross-site `Origin` headers, and accepts at most 2 MB. The limit is enforced from `Content-Length` and again while streaming. The type is detected from the file's signature (JPEG, PNG or WebP), never from the file name or declared MIME type, and must match what the decoder finds.
+- **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 40 megapixels.
+- **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
+- **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
+- **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club.
+
+### Configuration
+
+| Variable | Where | Value |
+| --- | --- | --- |
+| `ARTWORK_STORAGE_DIR` | app | Directory for stored variants. `compose.dokploy.yml` sets `/app/data/artwork`, backed by the `artwork_data` named volume. Defaults to `./.data/artwork` (ignored by git) in development. In production, uploads return 503 if it is unset. |
+
+The Docker image creates `/app/data/artwork` owned by the `node` user, so a new named volume is writable without extra setup. If you mount a host directory instead, make it writable by UID 1000.
+Like `postgres_data`, the volume survives container replacement but is not a backup; see [Backup and recovery](#backup-and-recovery).
+
+### Current access boundary
+
+Until verified sessions are mapped to member UUIDs, uploads are not yet recorded against a club and **any signed-in account can read a stored image if it knows the key**. Keys are unguessable hashes, but this is not yet membership-scoped. The club integration should wire `recordArtworkAsset` and `canActorReadArtwork` from `src/server/artwork-repository.ts` into `src/app/api/artwork/deps.ts`, after which images without a record visible to the member return 404. `setNominationArtwork` attaches a recorded asset to the member's own open-round nomination and keeps `cover` set to the display URL.
+
+Without Google sign-in configured, the local preview keeps uploads in browser storage as data URLs and never calls these endpoints.
+
 ## Verification
 
 ```sh
@@ -147,7 +186,7 @@ bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover outsiders, role restrictions, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover outsiders, role restrictions, artwork asset scoping, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 

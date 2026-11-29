@@ -18,13 +18,14 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/app/api/auth/[...all]/` | Better Auth handler (OAuth redirects, callback, session, sign-out). |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
 | `src/app/api/health/` | Database readiness probe used by the Dokploy healthcheck. |
+| `src/app/api/artwork/` | `POST` cover-art upload and `GET [key]/[variant].webp` serving, both requiring a verified session. Logic lives in `src/lib/artwork.ts`. |
 | `src/app/auth/actions.ts` | Server actions for sign-in / sign-out. |
 | `src/proxy.ts` | Next 16 proxy: sets `Cache-Control: private, no-store` on club pages and APIs. It does **not** do auth — each page/API verifies the session itself. |
 | `src/auth.ts` | Better Auth instance factory (`getAuth()`), bound to the shared `pg` pool. |
 | `src/lib/auth/` | Auth config from env (`config.ts`), session helpers (`server.ts`), safe redirect handling (`redirect.ts`), user shaping and storage keys (`user.ts`). |
 | `src/components/` | All client UI: shell, provider, pages, 3D scene parts. |
 | `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
-| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`). |
+| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`), artwork file store (`artwork-store.ts`, sharp + filesystem) and asset records (`artwork-repository.ts`). |
 | `src/db/schema.ts` | Drizzle table mappings (types for queries only — not the source of truth for schema). |
 | `db/migrations/` | Numbered, checksummed SQL migrations. **Authoritative** schema, RLS, grants, triggers. |
 | `scripts/database/` | Local setup, migrate, runtime-role provisioning, demo seed. |
@@ -110,7 +111,7 @@ The biggest open seam in the codebase:
 - The **UI** runs entirely on browser-local state in `ClubProvider` with fictional demo members (`demoMembers`, the current user is the `you` id).
 - The **database and repository** are implemented and tested but **no member-data API is exposed yet**.
 
-Connecting them requires (in order): mapping a verified Better Auth user to a `game_shelf` user and club membership (provisioned by the owner, not self-service), then adding server actions/route handlers that resolve the actor from the verified server session and call the repository. Never take the actor from the request body, an email, a browser-supplied UUID, or the demo `you` id. See [DATABASE.md](DATABASE.md#migrations-and-member-access) and `PROJECT_PLAN.md` for the remaining milestones (invitations, scheduled reveal, pairing history, shared discussion, artwork storage).
+Connecting them requires (in order): mapping a verified Better Auth user to a `game_shelf` user and club membership (provisioned by the owner, not self-service), then adding server actions/route handlers that resolve the actor from the verified server session and call the repository. Never take the actor from the request body, an email, a browser-supplied UUID, or the demo `you` id. See [DATABASE.md](DATABASE.md#migrations-and-member-access) and `PROJECT_PLAN.md` for the remaining milestones (invitations, scheduled reveal, pairing history, shared discussion). Artwork storage is in place; see [DATABASE.md](DATABASE.md#artwork-storage) for its membership-scoping step.
 
 ## Security headers
 

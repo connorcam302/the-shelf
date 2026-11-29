@@ -38,6 +38,7 @@ All are server-only. None need `NEXT_PUBLIC_` or build-time values; they're read
 | `AUTH_SECRET` | Better Auth | With Google sign-in | ≥32 chars (`openssl rand -base64 32`). Changing it signs everyone out. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Better Auth | With Google sign-in | Google OAuth Web client. |
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | `/api/games` | Optional | Twitch app credentials. Without them, manual game entry still works. |
+| `ARTWORK_STORAGE_DIR` | `/api/artwork` | Production | Where uploaded cover art is stored. Defaults to `./.data/artwork` in development. See [DATABASE.md](DATABASE.md#artwork-storage). |
 | `DEV_ALLOWED_ORIGINS` | `next.config.js` | Optional, dev only | Comma-separated extra hosts allowed to load the dev server. |
 | `DATABASE_LOCAL_PORT` | `db:setup` | Optional | Local Postgres port (default `55432`). Set before first setup. |
 | `POSTGRES_PASSWORD` / `DATABASE_APP_PASSWORD` | `compose.dokploy.yml` | Bundled Dokploy deploy | Generate independently with `openssl rand -hex 32`; keep stable. |
