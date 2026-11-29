@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, moveOpening, moveShelf,
+import { DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
   stepTurn, turnDegrees, type RoomDesign } from './room-design';
 
@@ -120,6 +120,45 @@ test('placePiece and freeSpot keep adding valid furniture', () => {
     current = placed;
   }
   assert.equal(DEFAULT_ROOM_DESIGN.furniture.length, 6, 'the default is never mutated');
+});
+
+test('furniture can touch but not overlap; rugs lie flat under everything', () => {
+  assert.equal(furnitureCollision(DEFAULT_ROOM_DESIGN), null, 'the starting room has no overlaps');
+  const chair = DEFAULT_ROOM_DESIGN.furniture.find(piece => piece.kind === 'armchair')!;
+  // Onto the side table: refused, naming what's in the way.
+  assert.match(String(placePiece(DEFAULT_ROOM_DESIGN, { ...chair, x: 11 })), /bump into the (side table|floor lamp)/);
+  // Two armchairs side by side, edge to edge (6.52 wide), but not half a unit closer.
+  const free = design({ furniture: [{ id: 'a', kind: 'armchair', x: 20, z: 10, turn: 0 }] });
+  assert.ok(typeof placePiece(free, { id: 'b', kind: 'armchair', x: 26.52, z: 10, turn: 0 }) !== 'string', 'touching is fine');
+  assert.match(String(placePiece(free, { id: 'b', kind: 'armchair', x: 26, z: 10, turn: 0 })), /bump into the armchair/);
+  // Turned pieces collide by their real outline, not a box around it.
+  const turned = design({ furniture: [{ id: 'a', kind: 'armchair', x: 20, z: 10, turn: Math.PI / 4 }] });
+  assert.ok(typeof placePiece(turned, { id: 'lamp', kind: 'lamp', x: 24.6, z: 6.2, turn: 0 }) !== 'string', 'clear of the turned chair’s corner');
+  assert.match(String(placePiece(turned, { id: 'lamp', kind: 'lamp', x: 21, z: 11, turn: 0 })), /bump into the armchair/);
+  // Round pieces collide by their base: a lamp can stand right beside a table.
+  const round = design({ furniture: [{ id: 't', kind: 'table', x: 20, z: 10, turn: 0 }] });
+  assert.ok(typeof placePiece(round, { id: 'l', kind: 'lamp', x: 22.5, z: 10, turn: 0 }) !== 'string');
+  assert.match(String(placePiece(round, { id: 'l', kind: 'lamp', x: 22, z: 10, turn: 0 })), /bump into the side table/);
+  // Anything can stand on a rug, and turning in place can also be refused.
+  assert.ok(typeof placePiece(design({ furniture: [{ id: 'r', kind: 'rug', x: 20, z: 10, turn: 0 }] }), { id: 'p', kind: 'plant', x: 20, z: 10, turn: 0 }) !== 'string');
+  const tight = design({ furniture: [{ id: 'a', kind: 'armchair', x: 20, z: 10, turn: 0 }, { id: 'g', kind: 'guitar', x: 20, z: 16.5, turn: 0 }] });
+  assert.match(String(placePiece(tight, { ...tight.furniture[0], turn: -Math.PI / 4 })), /bump into the guitar/);
+});
+
+test('new furniture lands clear of everything; saved overlaps are found', () => {
+  let room = design({});
+  for (let index = 0; index < 10; index++) {
+    const spot = freeSpot(room, 'table');
+    assert.ok(spot);
+    const placed = placePiece(room, { id: `t${index}`, kind: 'table', ...spot, turn: 0 });
+    assert.ok(typeof placed !== 'string', String(placed));
+    room = placed;
+  }
+  assert.equal(furnitureCollision(room), null);
+  const stacked = { ...DEFAULT_ROOM_DESIGN, furniture: [...DEFAULT_ROOM_DESIGN.furniture, { id: 'x', kind: 'table' as const, x: 13.4, z: 3, turn: 0 }] };
+  assert.deepEqual(furnitureCollision(stacked)?.map(piece => piece.id).sort(), ['table', 'x']);
+  // Reading a saved room stays lenient, so an older overlapping save still opens.
+  assert.ok(typeof parseRoomDesign(JSON.parse(JSON.stringify(stacked))) !== 'string');
 });
 
 test('a frame keeps the picture its owner chose; shelves can’t have one', () => {

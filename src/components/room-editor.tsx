@@ -9,7 +9,7 @@ import {
   DECOR_CATALOGUE, DECOR_KINDS, DEFAULT_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
   WALL_PATTERNS, WALL_SPAN, WALL_SWATCHES, WINDOW_CURTAIN, WINDOW_HALF_WIDTH,
-  blockedAreas, decorBounds, decorColour, floorSnapTargets, freeSpot, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
+  blockedAreas, decorBounds, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
   placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnDegrees, wallSnapTargets,
   type DecorKind, type DecorPiece, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
 } from '@/lib/room-design';
@@ -66,6 +66,7 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [announcement, setAnnouncement] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
+  const overlap = furnitureCollision(value);
 
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { setSelection(null); setGuides([]); }, [tab, wall]);
@@ -100,8 +101,9 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
       ? <FloorTab value={value} onChange={onChange} apply={apply} selection={selection} setSelection={setSelection} snap={snap} guides={guides} setGuides={setGuides} setAnnouncement={setAnnouncement} />
       : <WallsTab value={value} onChange={onChange} apply={apply} wall={wall} setWall={setWall} selection={selection} setSelection={setSelection} snap={snap} guides={guides} setGuides={setGuides} setAnnouncement={setAnnouncement} pictures={pictures} />}
 
+    {overlap && <p className="room-editor-warning" role="alert">The {FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the {FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them to save your room.</p>}
     <div className="room-editor-actions">
-      <button className="button primary" disabled={!dirty || saving} onClick={onSave}>{saving ? 'Saving…' : 'Save your room'}</button>
+      <button className="button primary" disabled={!dirty || saving || !!overlap} onClick={onSave}>{saving ? 'Saving…' : 'Save your room'}</button>
       <button className="button secondary" disabled={saving} onClick={onDiscard}>Discard changes</button>
       <button className="text-button" disabled={saving} onClick={() => { onChange(DEFAULT_ROOM_DESIGN); setSelection(null); setAnnouncement('The room is back to how it started. Save to keep it.'); }}>Reset to the original room</button>
     </div>
@@ -122,6 +124,9 @@ const PLAN = { x: ROOM.left - 1, z: WALL_Z - 1.2, width: ROOM.right - ROOM.left 
 function FloorTab({ value, onChange, apply, selection, setSelection, snap, guides, setGuides, setAnnouncement }: TabProps) {
   const plan = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
+  /** The piece being dragged against something it can't overlap. */
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const overlapping = new Set((furnitureCollision(value) ?? []).map(piece => piece.id));
   const selectedPiece = selection?.type === 'piece' ? value.furniture.find(piece => piece.id === selection.id) ?? null : null;
   const selectedShelf = selection?.type === 'shelf' ? selection.media : null;
 
@@ -207,21 +212,30 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         <text className="plan-label plan-fixed-label" x={value.openings.door} y={door.z[1] + 0.85}>Doorway</text>
         <text className="plan-label plan-fixed-label" x={(ROOM.left + ROOM.right) / 2} y={PLACEABLE.front + 0.85}>Front of the room</text>
         {pieces.map(piece => {
-          const { footprint, label } = FURNITURE_CATALOGUE[piece.kind];
+          const { footprint, label, radius } = FURNITURE_CATALOGUE[piece.kind];
           const key = `piece-${piece.id}`, active = selection?.type === 'piece' && selection.id === piece.id;
-          return <g key={piece.id} data-key={key} className={`plan-piece kind-${piece.kind} ${active ? 'selected' : ''}`} role="button" tabIndex={0}
+          const state = `${active ? 'selected' : ''} ${blocked === piece.id ? 'blocked' : ''} ${overlapping.has(piece.id) ? 'overlapping' : ''}`;
+          return <g key={piece.id} data-key={key} className={`plan-piece kind-${piece.kind} ${state}`} role="button" tabIndex={0}
             aria-pressed={active} aria-label={`${label}. ${describePiece(piece)}`} transform={`translate(${piece.x} ${piece.z}) rotate(${-turnDegrees(piece.turn)})`}
             onPointerDown={event => pointerDown(event, key, [piece.x, piece.z], { type: 'piece', id: piece.id })}
             onPointerMove={event => pointerMove(event, key, (x, z) => {
               const [lx, lz] = landing(key, x, z, (x, z) => { const bounds = pieceBounds({ ...piece, x, z }); return { x: bounds.x, y: bounds.z }; }, piece.id);
               const next = placePiece(value, { ...piece, x: lx, z: lz });
-              if (typeof next !== 'string') onChange(next);
+              if (typeof next !== 'string') { onChange(next); setBlocked(null); } else setBlocked(piece.id);
             })}
-            onPointerUp={event => pointerUp(event, key, () => { const placed = value.furniture.find(item => item.id === piece.id); if (placed) setAnnouncement(describePiece(placed)); })}
+            onPointerUp={event => pointerUp(event, key, () => {
+              const placed = value.furniture.find(item => item.id === piece.id);
+              if (placed) setAnnouncement(blocked === piece.id ? `${describePiece(placed)}. It stopped against something in the way.` : describePiece(placed));
+              setBlocked(null);
+            })}
             onPointerCancel={event => pointerUp(event, key, () => {})}
             onKeyDown={event => pieceKeys(event, piece)} onFocus={() => setSelection({ type: 'piece', id: piece.id })}>
-            <rect x={footprint.x[0]} y={footprint.z[0]} width={footprint.x[1] - footprint.x[0]} height={footprint.z[1] - footprint.z[0]} rx={piece.kind === 'rug' ? 0.2 : 0.5} style={{ fill: pieceColour(piece) }} />
-            {piece.kind !== 'rug' && <circle className="plan-front" cx={0} cy={footprint.z[1] - 0.45} r={0.28} />}
+            {/* Round pieces: the solid base is what collides; the dashed ring is the shade, top or leaves above it. */}
+            {radius ? <>
+              <circle className="plan-overhang" r={(footprint.x[1] - footprint.x[0]) / 2} />
+              <circle className="plan-body" r={radius} style={{ fill: pieceColour(piece) }} />
+            </> : <rect className="plan-body" x={footprint.x[0]} y={footprint.z[0]} width={footprint.x[1] - footprint.x[0]} height={footprint.z[1] - footprint.z[0]} rx={piece.kind === 'rug' ? 0.2 : 0.5} style={{ fill: pieceColour(piece) }} />}
+            {piece.kind !== 'rug' && !radius && <circle className="plan-front" cx={0} cy={footprint.z[1] - 0.45} r={0.28} />}
             <text className="plan-label plan-piece-label" x={0} y={(footprint.z[0] + footprint.z[1]) / 2 + 0.35} transform={`rotate(${turnDegrees(piece.turn)} 0 ${(footprint.z[0] + footprint.z[1]) / 2})`}>{SHORT[piece.kind]}</text>
           </g>;
         })}

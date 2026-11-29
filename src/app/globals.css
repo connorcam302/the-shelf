@@ -877,12 +877,16 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 :is(.room-plan, .room-wall) .plan-fixed-label { fill: var(--muted); font-weight: 500; }
 .room-plan .plan-piece { cursor: grab; outline: none; }
 .room-plan .plan-piece:active { cursor: grabbing; }
-.room-plan .plan-piece rect { stroke: oklch(30% .02 70); stroke-width: .14; }
-.room-plan .plan-piece.kind-rug rect { opacity: .7; stroke-dasharray: .4 .3; }
+.room-plan .plan-piece .plan-body { stroke: oklch(30% .02 70); stroke-width: .14; }
+.room-plan .plan-piece .plan-overhang { fill: oklch(40% .02 70 / .05); stroke: oklch(30% .02 70 / .45); stroke-width: .08; stroke-dasharray: .3 .25; }
+.room-plan .plan-piece.kind-rug .plan-body { opacity: .7; stroke-dasharray: .4 .3; }
 .room-plan .plan-piece .plan-front { fill: var(--paper); stroke: oklch(30% .02 70); stroke-width: .1; }
 :is(.room-plan, .room-wall) .plan-piece-label { paint-order: stroke; stroke: var(--paper); stroke-width: .28px; }
-.room-plan .plan-piece.selected rect { stroke: var(--green); stroke-width: .32; }
-.room-plan .plan-piece:focus-visible rect { stroke: var(--green); stroke-width: .42; stroke-dasharray: none; }
+.room-plan .plan-piece.selected .plan-body { stroke: var(--green); stroke-width: .32; }
+.room-plan .plan-piece:focus-visible .plan-body { stroke: var(--green); stroke-width: .42; stroke-dasharray: none; }
+/* Pushed against something in the way, or overlapping from an older save: a warm, dashed edge. */
+.room-plan .plan-piece:is(.blocked, .overlapping) .plan-body { stroke: oklch(52% .16 32); stroke-width: .42; stroke-dasharray: .55 .3; }
+.room-editor-warning { padding: 10px 12px; border-radius: var(--radius); background: oklch(94% .04 40); color: oklch(38% .1 35); font-size: 13px; }
 .room-editor fieldset { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .room-editor legend { float: left; width: 100%; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .room-editor-row { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -64,14 +64,20 @@ export type CatalogueEntry = {
   part: string; colour: string;
   /** Rugs lie flat: other furniture stands on them. */
   flat?: boolean;
+  /**
+   * Round pieces collide as a circle this size at floor level (a lamp's base, a table's feet,
+   * a pot), so a shade, tabletop or leaves can overhang a neighbour. Others collide as their
+   * turned footprint.
+   */
+  radius?: number;
 };
 
 // Measured from the models in src/components/room-furnishings.tsx (corners are built at 1/3.5 scale).
 export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
   armchair: { label: 'Armchair', part: 'Upholstery', colour: '#65765d', footprint: { x: [-3.26, 3.26], z: [0.1, 5.25] } },
-  lamp: { label: 'Floor lamp', part: 'Shade', colour: '#e9d9b7', footprint: { x: [-1, 1], z: [-1, 1] } },
-  table: { label: 'Side table', part: 'Tabletop', colour: '#907050', footprint: { x: [-2, 2], z: [-2, 2] } },
-  plant: { label: 'Fiddle-leaf fig', part: 'Pot', colour: '#b18566', footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] } },
+  lamp: { label: 'Floor lamp', part: 'Shade', colour: '#e9d9b7', radius: 1, footprint: { x: [-1, 1], z: [-1, 1] } },
+  table: { label: 'Side table', part: 'Tabletop', colour: '#907050', radius: 1.5, footprint: { x: [-2, 2], z: [-2, 2] } },
+  plant: { label: 'Fiddle-leaf fig', part: 'Pot', colour: '#b18566', radius: 1.15, footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] } },
   guitar: { label: 'Guitar on a stand', part: 'Body', colour: '#8a5531', footprint: { x: [-1.7, 1.7], z: [-1.1, 0.8] } },
   rug: { label: 'Rug', part: 'Rug', colour: '#a76f57', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] } },
 };
@@ -210,14 +216,80 @@ export function blockedAreas(design: Pick<RoomDesign, 'shelves' | 'openings'>): 
   ];
 }
 
-/** Why a piece can't stand where it is in this room, or null if it can. */
-export function placementProblem(piece: Pick<FurniturePiece, 'kind' | 'x' | 'z' | 'turn'>, design: Pick<RoomDesign, 'shelves' | 'openings'> = DEFAULT_ROOM_DESIGN): string | null {
+type Placed = Pick<FurniturePiece, 'kind' | 'x' | 'z' | 'turn'>;
+/** Touching is fine; only a real overlap (beyond rounding) counts as a collision. */
+const CONTACT = 1e-3;
+
+/** A piece's footprint corners on the floor, after its turn. */
+function corners(piece: Placed): [number, number][] {
+  const { footprint } = FURNITURE_CATALOGUE[piece.kind];
+  const cos = Math.cos(piece.turn), sin = Math.sin(piece.turn);
+  return ([[footprint.x[0], footprint.z[0]], [footprint.x[1], footprint.z[0]], [footprint.x[1], footprint.z[1]], [footprint.x[0], footprint.z[1]]] as [number, number][])
+    .map(([x, z]) => [piece.x + x * cos + z * sin, piece.z - x * sin + z * cos]);
+}
+
+/** Whether two turned rectangles overlap (separating-axis test). */
+function rectanglesOverlap(a: [number, number][], b: [number, number][]): boolean {
+  for (const shape of [a, b]) for (let index = 0; index < shape.length; index++) {
+    const [x1, z1] = shape[index], [x2, z2] = shape[(index + 1) % shape.length];
+    const axis: [number, number] = [z1 - z2, x2 - x1];
+    const project = (points: [number, number][]) => points.map(([x, z]) => (x * axis[0] + z * axis[1]) / Math.hypot(...axis));
+    const pa = project(a), pb = project(b);
+    if (Math.max(...pa) <= Math.min(...pb) + CONTACT || Math.max(...pb) <= Math.min(...pa) + CONTACT) return false;
+  }
+  return true;
+}
+
+/** Whether a circle (centre x, z) overlaps a turned rectangular piece. */
+function circleOverlapsPiece(x: number, z: number, radius: number, piece: Placed): boolean {
+  const { footprint } = FURNITURE_CATALOGUE[piece.kind];
+  const cos = Math.cos(piece.turn), sin = Math.sin(piece.turn), dx = x - piece.x, dz = z - piece.z;
+  // Into the piece's own frame (the inverse of its turn), then the nearest point of its footprint.
+  const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+  const nx = Math.min(footprint.x[1], Math.max(footprint.x[0], lx)), nz = Math.min(footprint.z[1], Math.max(footprint.z[0], lz));
+  return Math.hypot(lx - nx, lz - nz) < radius - CONTACT;
+}
+
+/** Whether two pieces of furniture would overlap. Rugs lie flat, so nothing collides with them. */
+export function piecesCollide(a: Placed, b: Placed): boolean {
+  const ca = FURNITURE_CATALOGUE[a.kind], cb = FURNITURE_CATALOGUE[b.kind];
+  if (ca.flat || cb.flat) return false;
+  if (ca.radius && cb.radius) return Math.hypot(a.x - b.x, a.z - b.z) < ca.radius + cb.radius - CONTACT;
+  if (ca.radius) return circleOverlapsPiece(a.x, a.z, ca.radius, b);
+  if (cb.radius) return circleOverlapsPiece(b.x, b.z, cb.radius, a);
+  return rectanglesOverlap(corners(a), corners(b));
+}
+
+/** The first piece of furniture in `design` (other than `id`) that `piece` would overlap. */
+export function collidingPiece(piece: Placed, design: Pick<RoomDesign, 'furniture'>, id?: string): FurniturePiece | undefined {
+  return design.furniture.find(other => other.id !== id && piecesCollide(piece, other));
+}
+
+/** The first pair of overlapping pieces in a room, or null. Saving refuses a room with any. */
+export function furnitureCollision(design: Pick<RoomDesign, 'furniture'>): [FurniturePiece, FurniturePiece] | null {
+  for (let index = 0; index < design.furniture.length; index++) {
+    for (const other of design.furniture.slice(index + 1)) if (piecesCollide(design.furniture[index], other)) return [design.furniture[index], other];
+  }
+  return null;
+}
+
+/**
+ * Why a piece can't stand where it is in this room, or null if it can. With `id` (the piece's
+ * own, or none for a new one) it also mustn't overlap other furniture; without the furniture
+ * check it only keeps to the room, the shelving units and the doorway.
+ */
+export function placementProblem(piece: Placed, design: Pick<RoomDesign, 'shelves' | 'openings'> & Partial<Pick<RoomDesign, 'furniture'>> = DEFAULT_ROOM_DESIGN, collisions?: { id?: string }): string | null {
   const bounds = pieceBounds(piece);
   const slack = 0.01;
   if (bounds.x[0] < PLACEABLE.left - slack || bounds.x[1] > PLACEABLE.right + slack
     || bounds.z[0] < PLACEABLE.back - slack || bounds.z[1] > PLACEABLE.front + slack) return 'It needs to stay inside the room.';
   const blocked = blockedAreas(design).find(area => overlaps(bounds.x, area.x) && overlaps(bounds.z, area.z));
-  return blocked ? `It would cover the ${blocked.label.toLowerCase()}.` : null;
+  if (blocked) return `It would cover the ${blocked.label.toLowerCase()}.`;
+  if (collisions && design.furniture) {
+    const other = collidingPiece(piece, { furniture: design.furniture }, collisions.id);
+    if (other) return `It would bump into the ${FURNITURE_CATALOGUE[other.kind].label.toLowerCase()}.`;
+  }
+  return null;
 }
 
 /** Moves a piece as far as the walls allow, keeping it inside the room. */
@@ -230,11 +302,12 @@ export function clampPiece<T extends Pick<FurniturePiece, 'kind' | 'x' | 'z' | '
 
 /**
  * Places a piece (new, or an updated copy of an existing one by id): clamped inside the room,
- * turned to the 15° grid, and refused if it would cover a shelving unit or the doorway.
+ * turned to the 15° grid, and refused if it would cover a shelving unit or the doorway or
+ * overlap other furniture.
  */
 export function placePiece(design: RoomDesign, piece: FurniturePiece): RoomDesign | string {
   const placed = clampPiece({ ...piece, turn: snapTurn(piece.turn) });
-  const problem = placementProblem(placed, design);
+  const problem = placementProblem(placed, design, { id: piece.id });
   if (problem) return problem;
   const exists = design.furniture.some(item => item.id === piece.id);
   if (!exists && design.furniture.length >= MAX_FURNITURE) return `A room can hold up to ${MAX_FURNITURE} pieces.`;
@@ -247,21 +320,15 @@ export function placePiece(design: RoomDesign, piece: FurniturePiece): RoomDesig
  */
 export function freeSpot(design: RoomDesign, kind: FurnitureKind): { x: number; z: number } | null {
   const centre = { x: (PLACEABLE.left + PLACEABLE.right) / 2, z: 9 };
-  const taken = design.furniture.filter(item => !FURNITURE_CATALOGUE[item.kind].flat).map(pieceBounds);
-  const flat = FURNITURE_CATALOGUE[kind].flat;
-  let fallback: { x: number; z: number } | null = null;
   for (let ring = 0; ring < 40; ring++) {
     for (let step = 0; step < Math.max(1, ring * 6); step++) {
       const angle = (step / Math.max(1, ring * 6)) * Math.PI * 2;
-      const spot = { x: round(centre.x + Math.cos(angle) * ring * 1.5, 2), z: round(centre.z + Math.sin(angle) * ring * 0.9, 2) };
-      const candidate = { kind, ...spot, turn: 0 };
-      if (placementProblem(candidate, design)) continue;
-      fallback ??= spot;
-      const bounds = pieceBounds(candidate);
-      if (flat || !taken.some(other => overlaps(bounds.x, other.x) && overlaps(bounds.z, other.z))) return spot;
+      // On the 0.5-unit grid, so new pieces line up with snapped ones.
+      const spot = { x: snapToGrid(centre.x + Math.cos(angle) * ring * 1.5), z: snapToGrid(centre.z + Math.sin(angle) * ring * 0.9) };
+      if (!placementProblem({ kind, ...spot, turn: 0 }, design, {})) return spot;
     }
   }
-  return fallback;
+  return null;
 }
 
 // Shelves and openings ----------------------------------------------------------------------
