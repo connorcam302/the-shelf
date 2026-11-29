@@ -14,6 +14,7 @@ import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
 import SceneLoading from './scene-loading';
 import { chooseWallArtwork, type WallArtwork } from '@/lib/shelf-details';
+import { CabinetOcclusion, SceneEnvironment } from './scene-atmosphere';
 
 type SceneAssetKind = 'cover' | 'spine';
 type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
@@ -296,6 +297,20 @@ function makeWood(type: MediaType = 'game') {
   const context = canvas.getContext("2d")!;
   context.fillStyle = type === 'film' ? '#454b49' : type === 'music' ? '#c8ac7b' : '#78563f';
   context.fillRect(0, 0, 512, 128);
+  // Seeded per finish, so each cabinet keeps its figure across remounts.
+  let seed = type === 'film' ? 11 : type === 'music' ? 23 : 5;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Broad tonal streaks first: real boards vary in colour, not only in line.
+  for (let band = 0; band < 18; band++) {
+    const y = random() * 128;
+    context.fillStyle = random() > 0.5 ? `rgba(48,24,10,${0.04 + random() * 0.06})` : `rgba(255,228,186,${0.03 + random() * 0.05})`;
+    context.fillRect(0, y, 512, 2 + random() * 12);
+  }
+  // Open pores read as short dashes running with the grain.
+  for (let pore = 0; pore < 700; pore++) {
+    context.fillStyle = `rgba(38,18,6,${0.06 + random() * 0.1})`;
+    context.fillRect(random() * 512, random() * 128, 3 + random() * 12, random() > 0.7 ? 1 : 0.6);
+  }
   for (let line = 0; line < 95; line++) {
     const y = line * 1.39;
     context.strokeStyle = line % 3 === 0 ? "rgba(55,29,14,0.15)" : "rgba(230,188,132,0.12)";
@@ -307,6 +322,7 @@ function makeWood(type: MediaType = 'game') {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -436,6 +452,7 @@ function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, 
     <Wood position={[-3.26, 1.85, 0.18]} size={[0.16, 3.8, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />
     <Wood position={[3.26, 1.85, 0.18]} size={[0.16, 3.8, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />
     {[0.18, 1.94, 3.69].map((y) => <Wood key={y} position={[0, y, 0.18]} size={[6.67, 0.15, 1.25]} texture={wood} color={type === 'game' ? '#b99a77' : '#eee3cd'} />)}
+    <CabinetOcclusion />
     {games.map((game, index) => <MemoGameCase key={game.id} game={game} index={index} scale={caseScale}
       position={placements[index].position} lean={placements[index].lean} gapLean={index === gapNeighborIndex ? gapAngle : 0}
       selected={game.id === selectedId} onSelect={onSelect} inspected={game.id === inspectedId} face={game.id === inspectedId ? face : 'front'} onDismiss={onDismiss} onRemove={onRemove} canRemove={canRemove} portal={portal} teased={game.id === teasedId} interactive={interactive} onAssetReady={onAssetReady} resources={caseResources} inspectionInsets={inspectionInsets} />)}
@@ -470,11 +487,16 @@ function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
     invalidate();
     return () => { gl.shadowMap.autoUpdate = true; };
   }, [gl, invalidate, center, shadowWidth, shadowHeight]);
+  // The environment probe carries most of the soft fill now, so the flat
+  // ambient term is reduced and a cool, shadowless fill from the right
+  // separates the warm key side from the shaded side of each object.
   return <>
-    <ambientLight intensity={0.9} color="#fff7ed" />
-    <hemisphereLight args={['#f3f2e9', '#b8aa96', 0.65]} />
+    <SceneEnvironment intensity={0.3} />
+    <ambientLight intensity={0.42} color="#fff4e6" />
+    <hemisphereLight args={['#f5f1e6', '#a8957c', 0.5]} />
     <primitive object={target} />
-    <directionalLight target={target} position={[center - 3, 7, 6]} intensity={1.7} color="#fff1dd" castShadow
+    <directionalLight target={target} position={[center + 8, 4, 5]} intensity={0.25} color="#dfe8f0" />
+    <directionalLight target={target} position={[center - 3, 7, 6]} intensity={1.85} color="#ffecd2" castShadow
       shadow-mapSize={[unitPositions.length > 1 ? 4096 : 2048, 2048]} shadow-bias={-0.00015} shadow-normalBias={0.025} shadow-radius={8}
       shadow-camera-near={0.5} shadow-camera-far={40} shadow-camera-left={-shadowWidth} shadow-camera-right={shadowWidth} shadow-camera-top={shadowHeight} shadow-camera-bottom={-shadowHeight} />
   </>;

@@ -2,10 +2,17 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { plasterTexture, RoomAtmosphere } from './scene-atmosphere';
 
 type Vector = [number, number, number];
 type Finish = 'fabric' | 'wood' | 'metal' | 'ceramic' | 'leaf' | 'shade';
 const FLOOR_Y = -0.055;
+const CORNER_SCALE = 2.1;
+const SEATING_X = 5.80;
+const TABLE_X = 17.6;
+/** Corner-local x/z to room coordinates. */
+const roomPoint = (cornerX: number, x: number, z: number): [number, number] => [cornerX + x * CORNER_SCALE, z * CORNER_SCALE];
+const LAMP = roomPoint(SEATING_X, 0.99, 0.13);
 
 // The blade starts at its petiole, rather than at the centre of an ellipsoid.
 // Its folded surface and midrib share the same curve all the way from the base.
@@ -141,7 +148,7 @@ function Corner({ kind, x, scale }: { kind: 'seating' | 'table'; x: number; scal
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
   return <group position={[x, FLOOR_Y * (1 - scale), 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
-      side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#d59546' : '#000000'} emissiveIntensity={finish === 'shade' ? 0.28 : 0} />
+      side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? 0.42 : 0} />
   </mesh>)}</group>;
 }
 
@@ -186,15 +193,26 @@ function rugTexture() {
 export default function RoomFurnishings() {
   const floor = useMemo(floorTexture, []);
   const rug = useMemo(rugTexture, []);
-  useEffect(() => () => { floor.dispose(); rug.dispose(); }, [floor, rug]);
+  const plaster = useMemo(plasterTexture, []);
+  useEffect(() => () => { floor.dispose(); rug.dispose(); plaster.dispose(); }, [floor, rug, plaster]);
   return <group name="furnished-room">
-    <mesh position={[12, 31.95, -0.635]} raycast={() => {}}><planeGeometry args={[64, 64]} /><meshBasicMaterial color="#daccb7" toneMapped={false} /></mesh>
-    <mesh position={[12, FLOOR_Y, 199.7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={() => {}}><planeGeometry args={[256, 400.6]} /><meshStandardMaterial map={floor} roughness={0.93} /></mesh>
+    <mesh position={[12, 31.95, -0.635]} raycast={() => {}}><planeGeometry args={[64, 64]} /><meshBasicMaterial map={plaster} color="#daccb7" toneMapped={false} /></mesh>
+    {/* A satin finish: the environment adds a faint sheen without mirroring. */}
+    <mesh position={[12, FLOOR_Y, 199.7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={() => {}}><planeGeometry args={[256, 400.6]} /><meshStandardMaterial map={floor} roughness={0.86} /></mesh>
     <mesh position={[12, 0.055, -0.535]} castShadow receiveShadow raycast={() => {}}><boxGeometry args={[64, 0.22, 0.085]} /><meshStandardMaterial color="#e0d4bf" roughness={0.83} /></mesh>
     <mesh position={[12, -0.025, -0.485]} receiveShadow raycast={() => {}}><boxGeometry args={[64, 0.06, 0.13]} /><meshStandardMaterial color="#cabba2" roughness={0.83} /></mesh>
     <mesh position={[5.80, FLOOR_Y + 0.018, 1.95]} rotation={[-Math.PI / 2, 0, -0.045]} receiveShadow raycast={() => {}}><planeGeometry args={[5.25, 4.6]} /><meshStandardMaterial map={rug} roughness={1} /></mesh>
-    <Corner kind="seating" x={5.80} scale={2.1} />
-    <Corner kind="table" x={17.6} scale={2.1} />
+    <Corner kind="seating" x={SEATING_X} scale={CORNER_SCALE} />
+    <Corner kind="table" x={TABLE_X} scale={CORNER_SCALE} />
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 12, 24]}
+      lamp={[LAMP[0], FLOOR_Y + 2.76 * CORNER_SCALE, LAMP[1]]}
+      contacts={[
+        // Armchair and lamp stand on the rug, so lift their shade above it.
+        { position: roomPoint(SEATING_X, 0, 0.8), size: [4.0, 3.2], opacity: 0.38, lift: 0.022 },
+        { position: LAMP, size: [1.5, 1.5], opacity: 0.4, lift: 0.022 },
+        { position: roomPoint(TABLE_X, 0.80, 0.72), size: [2.6, 2.4], opacity: 0.3 },
+        { position: roomPoint(TABLE_X, -0.55, 0.35), size: [1.55, 1.55], opacity: 0.5 },
+      ]} />
     <pointLight position={[7.879, 5.1635, 0.273]} color="#ffcf8d" intensity={2.2} distance={5} decay={2} />
   </group>;
 }
