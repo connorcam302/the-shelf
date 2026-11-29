@@ -89,7 +89,7 @@ Other `localStorage` keys: `game-shelf-view` (`'3d'`/`'2d'`) and `game-shelf-unw
 
 ## The draw
 
-`generateAssignments(members, games)` in `src/lib/club.ts` is the constraint solver used by the browser prototype: one game per participant, no self-assignment, each game and each contributor used at most once, platform compatibility, normalized-title uniqueness. The database enforces the same invariants independently via constraints and `drawRound()` in the repository (which holds a round row lock until the full draw commits). Keep the two in agreement when changing rules. Only games are drawn; films and albums are collection-only.
+`generateAssignments(members, games)` in `src/lib/club.ts` is the constraint solver used by the browser prototype: one game per participant, no self-assignment, each game and each contributor used at most once, platform compatibility, normalized-title uniqueness. The database enforces the same invariants independently via constraints and `drawRound()` in the repository (which holds a round row lock until the full draw commits). Keep the two in agreement when changing rules. Only games are drawn; films and albums are collection-only. `drawAssignments(members, games, { recentPairings, historyRounds, random })` adds the soft pairing-history preference: among valid draws it picks one with the fewest repeated recent recipient→contributor pairings, reporting them as `repeatedPairings`, with `repeatsMinimal` false only if the search work cap stopped it early. Pass `seededRandom(seed)` for reproducible draws. `drawRound()` feeds it the club's history from the `recent_pairings` view.
 
 ## Authentication flow
 
