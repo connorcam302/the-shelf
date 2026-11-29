@@ -1,13 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-// In the 3D room the title index lives behind "Find a title", which closes
-// again whenever a title is chosen.
-async function openTitleIndex(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Find a title', exact: true });
-  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const browse = page.locator('.collection-browse details');
-  if (await browse.getAttribute('open') === null) await page.locator('.collection-browse summary').click();
-}
+import { expect, test } from '@playwright/test';
+import { openTitleIndex } from './title-index';
 
 test('the right neighbor leans into a viewed case gap and restores its original lean', async ({ page }) => {
   test.setTimeout(90_000);

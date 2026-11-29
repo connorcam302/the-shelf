@@ -2,6 +2,7 @@ import { shelfLayout } from '../src/lib/shelf-layout';
 import { expect, test, type Page } from '@playwright/test';
 import { OrthographicCamera, Vector3 } from 'three';
 import { demoGames, DEMO_SEED_VERSION } from '../src/lib/club';
+import { openTitleIndex } from './title-index';
 
 const seedCount = demoGames.length;
 
@@ -24,7 +25,7 @@ test('existing shelves receive the larger collection once and retain saved activ
     localStorage.setItem('game-shelf-view', '2d');
   }, { key: storageKey, saved });
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(seedCount);
   await expect(page.locator('.game-index').getByRole('button', { name: 'Outer Wilds', exact: true })).toHaveCount(0);
   await expect(page.locator('.game-index').getByRole('button', { name: customGame.title, exact: true })).toBeVisible();
@@ -33,7 +34,7 @@ test('existing shelves receive the larger collection once and retain saved activ
   await waitForSaved(page, 'progress', saved.progress);
   await waitForSaved(page, 'reflections', saved.reflections);
   await page.reload();
-  if (await page.locator('.collection-browse summary').count()) await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(seedCount);
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText('A Short Hike');
@@ -43,7 +44,7 @@ test('existing shelves receive the larger collection once and retain saved activ
 
 test('nominations, monthly reveal, progress and notes survive reload', async ({ page }) => {
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.getByRole('heading', { name: 'The shelf' })).toBeVisible();
   await expect(page.locator('.game-index button')).toHaveCount(seedCount);
   await page.getByRole('button', { name: 'Simple view', exact: true }).click();
@@ -63,7 +64,7 @@ test('nominations, monthly reveal, progress and notes survive reload', async ({ 
   await waitForSaved(page, 'joined', true);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.filter((item: { mediaType?: string }) => !item.mediaType || item.mediaType === 'game').length, storageKey)).toBe(seedCount + 1);
   await page.reload();
-  if (await page.locator('.collection-browse summary').count()) await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
   await expect(page.getByRole('button', { name: 'You’re in for October', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -81,7 +82,7 @@ test('nominations, monthly reveal, progress and notes survive reload', async ({ 
   await waitForSaved(page, 'progress', 'Playing');
   await waitForSaved(page, 'reflections', ['Found my first favourite moment.']);
   await page.reload();
-  if (await page.locator('.collection-browse summary').count()) await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(assignedTitle);
   await expect(page.getByLabel('How’s it going?')).toHaveValue('Playing');
@@ -91,13 +92,13 @@ test('nominations, monthly reveal, progress and notes survive reload', async ({ 
   await waitForSaved(page, 'assignments', []);
   await page.getByRole('navigation').getByRole('link', { name: 'The shelves', exact: true }).click();
   await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
-  if (await page.locator('.collection-browse details').getAttribute('open') === null) await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.locator('.game-index').getByRole('button', { name: 'The Test Adventure', exact: true })).toBeVisible();
 });
 
 test('joining with no nominations prevents the draw', async ({ page }) => {
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: 'Simple view', exact: true }).click();
   for (const title of ['Outer Wilds', 'Firewatch']) {
     await page.locator('.game-index').getByRole('button', { name: title, exact: true }).click();
@@ -112,7 +113,7 @@ test('joining with no nominations prevents the draw', async ({ page }) => {
 
 test('game index supports keyboard selection and wrapping', async ({ page }) => {
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: 'Simple view', exact: true }).click();
   const index = page.locator('.game-index');
   const outerWilds = index.getByRole('button', { name: 'Outer Wilds', exact: true });
@@ -133,7 +134,7 @@ test('game index supports keyboard selection and wrapping', async ({ page }) => 
 test('reduced motion uses the simple shelf on a desktop', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '3D shelf', exact: true })).toBeDisabled();
   await expect(page.locator('.simple-shelf')).toBeVisible();
@@ -151,7 +152,7 @@ test('reduced motion uses the simple shelf on a desktop', async ({ page }) => {
 test('3D boxes come forward, show details on the back, flip, and return', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.details-panel')).toHaveCount(0);
@@ -221,7 +222,7 @@ test.describe('mobile', () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test('shelf and monthly draw fit without document overflow', async ({ page }) => {
     await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
     await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.game-index button')).toHaveCount(seedCount);
     const hasOverflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -238,7 +239,7 @@ test.describe('mobile', () => {
 async function prepareAnimatedDraw(page: Page) {
   test.setTimeout(60_000);
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
@@ -289,7 +290,7 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
   await waitForSaved(page, 'assignments', assignments);
   await waitForSaved(page, 'revealed', true);
   await page.reload();
-  if (await page.locator('.collection-browse summary').count()) await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(title);
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toHaveCount(0);
@@ -298,7 +299,7 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
 test('reduced-motion monthly draw reveals directly without the 3D sequence', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
@@ -335,7 +336,7 @@ for (const width of [390, 320]) {
 test('IGDB selection fills cover and platforms and persists the catalog ID', async ({ page }) => {
   await page.route('**/api/games?*', route => route.fulfill({ json: { games: [{ id: 123, title: 'Catalog Adventure', cover: '/covers/celeste.jpg', year: 2020, platforms: ['Switch'], platformNames: ['Nintendo Switch'] }] } }));
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: 'Simple view', exact: true }).click();
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Catalog');
@@ -351,7 +352,7 @@ test('IGDB selection fills cover and platforms and persists the catalog ID', asy
 test('unavailable IGDB search still allows manual entry', async ({ page }) => {
   await page.route('**/api/games?*', route => route.fulfill({ status: 503, json: { error: 'Game search is not connected yet. You can still enter a game manually.' } }));
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   await page.getByRole('button', { name: 'Simple view', exact: true }).click();
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Manual Adventure');
