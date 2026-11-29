@@ -36,6 +36,9 @@ services:
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
       IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
       IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      ARTWORK_STORAGE_DIR: /app/data/artwork
+    volumes:
+      - artwork_data:/app/data/artwork
     expose:
       - "3000"
     depends_on:
@@ -52,3 +55,5 @@ services:
 
 volumes:
   postgres_data:
+  # Uploaded cover art. Back this up alongside the database; see docs/DATABASE.md.
+  artwork_data:
