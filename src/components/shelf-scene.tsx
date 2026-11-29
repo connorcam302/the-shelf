@@ -439,7 +439,7 @@ function frameOverview(width: number, height: number): OverviewFraming {
     minY = Math.min(minY, upward); maxY = Math.max(maxY, upward);
   }
   // Leave the top third for the landing copy and a strip below for the shelf links.
-  // Phones also keep the Simple view switch and footer clear beneath the links.
+  // Phones also keep the footer and room controls clear beneath the links.
   const below = width < 700 ? height * 0.27 : Math.max(84, height * 0.11);
   const zoom = Math.min((width - (width < 700 ? 24 : 80)) / (maxX - minX), height * 0.54 / (maxY - minY));
   const centreX = (minX + maxX) / 2;

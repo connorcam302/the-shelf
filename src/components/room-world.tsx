@@ -30,13 +30,16 @@ export default function RoomWorld() {
 
   useEffect(() => { setInspectedId(null); }, [pathname, showForm, setInspectedId]);
 
+  // While a reveal's back is being read on a phone, the month panel shrinks to its
+  // controls (see .is-reading-back), so the case can use the height it frees.
+  const readingBack = !!scenePresentation?.inspectedId && scenePresentation.face === 'back';
   const inspectionInsets = useMemo<readonly [number, number, number, number]>(() => mobile
-    ? [128, 12, scenePresentation ? 330 : 148, 12]
-    : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation]);
+    ? [128, 12, scenePresentation ? (readingBack ? 160 : 330) : 148, 12]
+    : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation, readingBack]);
 
   return <div className="room-world" aria-label="The shared collection room">
     <div className="scene-wrap">
-      <SceneBoundary onError={() => changeView('2d')} fallback={<p className="scene-fallback-message">The room couldn’t load. Simple view keeps every recommendation available.</p>}>
+      <SceneBoundary onError={() => changeView('2d')} fallback={<p className="scene-fallback-message">The room couldn’t load. Your recommendations are still available in the accessible shelf.</p>}>
         <ShelfScene labels={labels} {...(scenePresentation ?? {
           games: collection, activeMediaType: mediaType, selectedId, inspectedId, face: boxFace,
           onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: !isLocked,

@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { loadEnvConfig } from '@next/env';
 import * as schema from '../../src/db/schema';
 import { demoGames, demoMembers, normalizeTitle } from '../../src/lib/club';
+import { devLoginIds, devLoginUsers, isDevLoginEnabled } from '../../src/lib/auth/dev-login';
 
 loadEnvConfig(fileURLToPath(new URL('../../', import.meta.url)));
 const clubId = '00000000-0000-4000-8000-000000000001';
@@ -48,7 +49,35 @@ async function seed() {
     });
     console.log(inserted ? `Seeded 4 demo members and 8 nominations. Club: ${clubId}; round: ${roundId}`
       : 'Demo club already exists. Saved nominations, draws and notes were preserved.');
+    if (isDevLoginEnabled()) {
+      await seedDevLoginAccounts(client);
+      console.log(`Dev login: ${devLoginUsers.length} dummy accounts are ready on /login.`);
+    } else console.log('Dev login accounts skipped. Set DEV_LOGIN=true in .env.local and re-run to add them.');
   } finally { await client.end(); }
+}
+
+/** Google-shaped dummy accounts with a dev-login: subject, linked to the demo members. Idempotent. */
+async function seedDevLoginAccounts(client: pg.Client) {
+  await client.query('BEGIN');
+  try {
+    for (const user of devLoginUsers) {
+      const { userId, subject, email } = devLoginIds(user.key);
+      await client.query(`INSERT INTO game_shelf_auth."user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)
+        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, "emailVerified" = true, "updatedAt" = now()`, [userId, user.name, email]);
+      await client.query(`INSERT INTO game_shelf_auth.account (id, "accountId", "providerId", "userId") VALUES ($1, $2, 'google', $1)
+        ON CONFLICT DO NOTHING`, [userId, subject]);
+      const memberId = user.member && memberIds.get(user.member);
+      if (memberId) {
+        await client.query(`INSERT INTO game_shelf_private.identities (provider, subject, user_id) VALUES ('google', $1, $2)
+          ON CONFLICT DO NOTHING`, [subject, memberId]);
+      }
+      if (user.admin) {
+        await client.query(`INSERT INTO game_shelf_private.admin_accounts (provider, subject) VALUES ('google', $1)
+          ON CONFLICT DO NOTHING`, [subject]);
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
 }
 
 seed().catch((error: Error & { code?: string; cause?: { code?: string } }) => {

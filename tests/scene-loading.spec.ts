@@ -12,7 +12,6 @@ test('scene progress waits for assets, fits phones, and completes with a missing
   try {
     await page.setViewportSize({ width: 1440, height: 1050 });
     await page.goto('/collection', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: '3D shelf', exact: true }).click();
     const bar = page.getByRole('progressbar', { name: 'Loading the shelf' });
     await expect(bar).toBeVisible();
     await expect.poll(async () => Number(await bar.getAttribute('aria-valuenow')), { timeout: 30_000 }).toBeGreaterThan(0);
@@ -31,16 +30,16 @@ test('scene progress waits for assets, fits phones, and completes with a missing
     await openTitleIndex(page);
     await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
     await expect(page.getByRole('article', { name: 'Firewatch box details' })).toBeVisible();
+    // The reveal is staged in the room that is already loaded. Hold the cover
+    // again: if the reveal waited on artwork a second time, Unwrap would stay disabled.
     coverGate = new Promise<void>(resolve => { releaseCover = resolve; });
     await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
     await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
     await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
     const unwrap = page.getByRole('button', { name: 'Unwrap your game', exact: true });
-    await expect(bar).toBeVisible();
-    await expect(unwrap).toBeDisabled();
-    releaseCover();
-    await expect(bar).toHaveCount(0, { timeout: 60_000 });
-    await expect(unwrap).toBeEnabled();
+    await expect(unwrap).toBeEnabled({ timeout: 30_000 });
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('canvas')).toHaveCount(1);
     expect(errors).toEqual([]);
   } finally { releaseCover(); }
 });

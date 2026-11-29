@@ -57,7 +57,7 @@ const invitationStatus = (row: { acceptedAt: Date | null; revokedAt: Date | null
 
 type Membership = { clubId: string; clubName: string; role: 'organizer' | 'member' };
 
-async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
+export async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
   // One club per member in this release: the oldest membership is the active club.
   const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, role: memberships.role })
     .from(memberships).innerJoin(clubs, eq(clubs.id, memberships.clubId))

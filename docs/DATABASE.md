@@ -31,7 +31,7 @@ After migrating, the database owner creates the first organizer invitation:
 bun run db:invite-organizer --club-name "The Shelf"
 ```
 
-It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off container of the app image with `MIGRATION_DATABASE_URL` set; the long-running app never receives the owner URL.
+It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off `migrate` container or with `MIGRATION_DATABASE_URL` set for that command only; see [Running owner commands on the server](#running-owner-commands-on-the-server). The long-running app never receives the owner URL.
 
 To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
 
@@ -70,23 +70,48 @@ The local Compose file is `compose.database.yml`; it intentionally binds Postgre
 
 ## Dokploy: deploy the bundled app and database
 
+The `Dockerfile` and `compose.dokploy.yml` are the whole deployment; no CI or registry is involved. Dokploy builds the image on the server.
+
 1. Create a **Docker Compose** service in your Dokploy project, connect the repository, and choose `compose.dokploy.yml` as its Compose path.
-2. Add the environment settings from `.env.dokploy.example`. Generate `POSTGRES_PASSWORD` and `DATABASE_APP_PASSWORD` independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs.
-3. Keep your Google OAuth and IGDB values in the same Dokploy environment. See the Google sign-in instructions in `README.md`.
-4. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
-5. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations and provisions the runtime role before the app starts. The app receives only the restricted `DATABASE_URL`.
-6. Check `/api/health` for HTTP 200. This checks database readiness, separately from Google login configuration.
+2. In the service's **Environment** tab, add the settings from `.env.dokploy.example`:
+   - `POSTGRES_PASSWORD` and `DATABASE_APP_PASSWORD`: generate each independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs. Deploy refuses to start without them.
+   - `AUTH_URL` (the public `https://` origin), `AUTH_SECRET` (`openssl rand -base64 32`, at least 32 characters), `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. See the Google sign-in instructions in `README.md`. Without all four the app still starts and `/api/health` is OK, but every club page redirects to `/login` and sign-in is unavailable (fail-closed).
+   - Optionally `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
+3. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
+4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–007 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
+5. Check `/api/health` for HTTP 200 (`{"status":"ok","database":"ready"}`). This checks database readiness, separately from Google login configuration.
+6. Create the first organizer invitation and open it in the organizer's browser (see [Bootstrapping the club](#bootstrapping-the-club) and the commands below).
+7. After you have signed in once with Google, grant yourself the admin desk with `db:grant-admin` (commands below), then open `/admin`.
+
+### Running owner commands on the server
+
+The owner scripts need the owner connection, which only the `migrate` service has. Either:
+
+- **Server shell (SSH).** Dokploy keeps the service's checkout and its generated `.env` in `/etc/dokploy/compose/<app-name>/code` and deploys it with the service's **App Name** as the Compose project name. From that directory, run a one-off `migrate` container (it also has `AUTH_URL`, so printed links use the public origin):
+
+  ```sh
+  docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:invite-organizer --club-name "The Shelf"
+  docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:grant-admin --email you@example.com
+  ```
+
+  Always pass `-p <app-name>`. Without it Compose uses a different project, with new empty volumes.
+- **Dokploy's container terminal.** Open a terminal in the running `app` container and pass the owner URL to that one command only, so the long-running app process never receives it:
+
+  ```sh
+  MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:invite-organizer --club-name "The Shelf"
+  MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:grant-admin --email you@example.com
+  ```
 
 The database has no published production port. Only the application receives a public domain.
 The named `postgres_data` volume preserves database contents across container replacements.
 Keep both database password settings stable across deploys. Changing an environment value does not update a password stored in an existing PostgreSQL volume or role; rotate it through PostgreSQL first and update settings together.
 
-For later releases, ensure the `migrate` job is recreated and completes successfully before restarting the app; do not reuse an old completed migration container. In a Compose terminal:
+For later releases, redeploy from Dokploy. Each deploy rebuilds the image and starts the `migrate` container again, and `app` is only (re)started after it exits successfully; already-applied migrations are skipped by checksum. To run the same sequence by hand from the server shell:
 
 ```sh
-docker compose -f compose.dokploy.yml up -d --wait database
-docker compose -f compose.dokploy.yml run --rm migrate
-docker compose -f compose.dokploy.yml up -d --force-recreate app
+docker compose -p <app-name> -f compose.dokploy.yml up -d --wait database
+docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate
+docker compose -p <app-name> -f compose.dokploy.yml up -d --force-recreate app
 ```
 
 ## Dokploy: use an existing PostgreSQL service
@@ -140,35 +165,45 @@ This is a soft preference: hard rules are never relaxed. The draw uses the fewes
 ## Backup and recovery
 
 Configure scheduled database backups in Dokploy and retain an off-server copy. A persistent Docker volume is not a backup.
-For the bundled Compose deployment, from its terminal:
+For the bundled Compose deployment, from the server shell in the service's code directory (`<app-name>` is the Dokploy App Name; see [Running owner commands on the server](#running-owner-commands-on-the-server)):
 
 ```sh
-docker compose -f compose.dokploy.yml exec -T database pg_dump -U game_shelf_owner -d game_shelf -Fc > game-shelf.dump
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_dump -U game_shelf_owner -d game_shelf -Fc > game-shelf.dump
 ```
 
 For recovery, restore into a **fresh** database rather than overwriting the live club:
 
 ```sh
-docker compose -f compose.dokploy.yml exec -T database createdb -U game_shelf_owner game_shelf_restore
-docker compose -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_owner -d game_shelf_restore < game-shelf.dump
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database createdb -U game_shelf_owner game_shelf_restore
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_owner -d game_shelf_restore < game-shelf.dump
 ```
 
 The destination cluster needs the `game_shelf_app` group and a restricted runtime login before restore, because the dump contains grants to that group. Recreate login passwords separately; database dumps do not include cluster roles.
 Check restored migrations, row-security grants and readiness before switching the app's connection URL. Store dumps privately: they contain club data.
 
-Uploaded artwork lives on the `artwork_data` volume, not in the database, so back it up as well, at the same time as the dump. From the Compose terminal:
+Uploaded artwork lives on the `artwork_data` volume, not in the database, so back it up as well, at the same time as the dump:
 
 ```sh
-docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -czf - artwork > game-shelf-artwork.tar.gz
+docker compose -p <app-name> -f compose.dokploy.yml exec -T app tar -C /app/data -czf - artwork > game-shelf-artwork.tar.gz
 ```
 
 To restore, extract into the running app's volume. Files are content-addressed and never modified, so extracting over existing files is safe:
 
 ```sh
-docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -xzf - < game-shelf-artwork.tar.gz
+docker compose -p <app-name> -f compose.dokploy.yml exec -T app tar -C /app/data -xzf - < game-shelf-artwork.tar.gz
 ```
 
 A database restore without the matching artwork leaves asset records whose images return 404, and the shelf shows its placeholder cover. Store artwork archives privately too: they are members' uploads.
+
+### Covers uploaded before club-scoped artwork
+
+Uploaded images are served only to members of a club that recorded them, and a nomination can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in the `app` container (it has the artwork volume), passing the owner URL to that command only:
+
+```sh
+MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:backfill-artwork
+```
+
+It records each such image for its nomination's club, attributed to the contributor, and links the nomination, including in closed rounds. It lists nominations whose image file is missing. Re-running it is safe.
 
 ## Artwork storage
 

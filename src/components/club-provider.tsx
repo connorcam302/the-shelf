@@ -96,10 +96,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       const canvas = document.createElement('canvas');
       const supported = !!canvas.getContext('webgl2');
       setWebgl(supported);
-      const savedView = localStorage.getItem('game-shelf-view');
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       setReducedMotion(reduced);
-      setView(supported && !reduced && (savedView === '3d' || !savedView) ? '3d' : '2d');
+      setView(supported && !reduced ? '3d' : '2d');
     } catch { if (preview) setMessage('Browser storage is unavailable. You can still explore this session.'); }
     setReady(true);
   }, [storageKey, preview]);
@@ -108,12 +107,12 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => {
       setReducedMotion(media.matches);
-      if (media.matches) setView('2d');
+      setView(webgl && !media.matches ? '3d' : '2d');
     };
     update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, []);
+  }, [webgl]);
 
   useEffect(() => {
     if (!ready || !preview) return;
@@ -297,7 +296,6 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   function changeView(next: '3d' | '2d') {
     setView(next);
-    try { localStorage.setItem('game-shelf-view', next); } catch { /* Session preference still applies. */ }
   }
 
   return { mode, preview, busy, snapshot, refresh, meId, isOrganizer, round, roundName, roundTitle, drawState, revealPending, nominationLimit, labels,

@@ -1,6 +1,6 @@
 import 'server-only';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { assignments, clubs, memberships, nominations, participants, playthroughNotes, recentPairings, rounds, users } from '@/db/schema';
+import { artworkAssets, assignments, clubs, memberships, nominations, participants, playthroughNotes, recentPairings, rounds, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type Assignment, type DrawResult, type Game, type Member } from '@/lib/club';
 import { mediaTypeOf } from '@/lib/media';
 import { withActor } from './database';
@@ -84,9 +84,19 @@ export async function addNomination(actorId: string, roundId: string, game: Omit
   return withActor(actorId, async transaction => {
     const [round] = await transaction.select({ clubId: rounds.clubId }).from(rounds).where(eq(rounds.id, roundId));
     if (!round) throw new ClubDataError('This round is unavailable.', 404);
+    // An uploaded cover must be an image this club recorded; linking it keeps the
+    // nomination and its artwork in the same club (see migration 005).
+    const uploadedKey = /^\/api\/artwork\/([0-9a-f]{64})\/display\.webp$/.exec(game.cover)?.[1];
+    let artworkAssetId: string | null = null;
+    if (uploadedKey) {
+      const [asset] = await transaction.select({ id: artworkAssets.id }).from(artworkAssets)
+        .where(and(eq(artworkAssets.clubId, round.clubId), eq(artworkAssets.storageKey, uploadedKey)));
+      if (!asset) throw new ClubDataError('That cover art is unavailable. Upload the image again.', 404);
+      artworkAssetId = asset.id;
+    }
     const [nomination] = await transaction.insert(nominations).values({
       roundId, clubId: round.clubId, contributorId: actorId, title: game.title.trim(), normalizedTitle: normalizeTitle(game.title),
-      cover: game.cover, platforms: game.platforms, hours: game.hours, note: game.note.trim(), color: game.color,
+      cover: game.cover, artworkAssetId, platforms: game.platforms, hours: game.hours, note: game.note.trim(), color: game.color,
       igdbId: game.igdbId || null, mediaType: mediaTypeOf(game), creator: game.creator?.trim() || '',
     }).returning();
     return toGame(nomination);

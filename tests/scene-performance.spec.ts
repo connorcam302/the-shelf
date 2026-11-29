@@ -26,7 +26,6 @@ test('the dressed shelf stays inside its render budget and stops drawing when se
     draws: number; triangles: number; frames: Record<number, number>;
   } }).sceneRenderBudget);
   await page.goto('/collection');
-  await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await expect(page.locator('[data-shelf-layout]')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   await expect(page.locator('.game-index button')).toHaveCount(64);
   await page.mouse.move(720, 20);

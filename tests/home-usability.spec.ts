@@ -4,7 +4,7 @@ import { openTitleIndex } from './title-index';
 
 const key = 'game-shelf-demo-v1';
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('game-shelf-view', '2d'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
   await expect(page.locator('.game-case')).toHaveCount(demoGames.length);
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
@@ -94,7 +94,7 @@ test('phone recommendation link directs focus to details and controls meet touch
   await page.getByRole('link', { name: 'Read Firewatch’s recommendation', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Firewatch', exact: true })).toBeFocused();
   await openTitleIndex(page);
-  const dimensions = await page.locator('.view-switch button, .game-index button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+  const dimensions = await page.locator('.game-index button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
   expect(dimensions.every(height => height >= 44)).toBeTruthy();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });

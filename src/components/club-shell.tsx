@@ -19,7 +19,7 @@ const navigation = [
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, changeView, inspectedId, scenePresentation } = useClub();
+  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, scenePresentation } = useClub();
   const lockNotice = drawState === 'drawn' ? <><strong>{roundName}’s draw is complete.</strong> Recommendations and participation are locked for this draw.</>
     : drawState === 'closed' ? <><strong>Submissions for {roundName} have closed.</strong> The organizer will run the draw.</>
     : <><strong>No round is open yet.</strong> Recommendations open when the organizer starts this month’s round.</>;
@@ -67,11 +67,10 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
 
-      {panelOpen && immersive ? <section className={`room-panel ${pathname === '/month' ? 'month-panel' : 'people-panel'} ${scenePresentation ? 'is-revealing' : ''} ${scenePresentation?.inspectedId || scenePresentation?.teasedId ? 'is-presenting-case' : ''}`} aria-labelledby="room-panel-title">
-        <div className="room-panel-heading"><h1 id="room-panel-title" ref={panelHeading} tabIndex={-1}>{pathname === '/month' ? 'This month' : 'Our people'}</h1><button className="button secondary panel-display-switch" onClick={() => changeView('2d')}>Simple view</button><Link href="/collection" className="icon-button" aria-label="Close panel and return to the shelf"><X size={20} /></Link></div>
+      {panelOpen && immersive ? <section className={`room-panel ${pathname === '/month' ? 'month-panel' : 'people-panel'} ${scenePresentation ? 'is-revealing' : ''} ${scenePresentation?.inspectedId || scenePresentation?.teasedId ? 'is-presenting-case' : ''} ${scenePresentation?.inspectedId && scenePresentation.face === 'back' ? 'is-reading-back' : ''}`} aria-labelledby="room-panel-title">
+        <div className="room-panel-heading"><h1 id="room-panel-title" ref={panelHeading} tabIndex={-1}>{pathname === '/month' ? 'This month' : 'Our people'}</h1><Link href="/collection" className="icon-button" aria-label="Close panel and return to the shelf"><X size={20} /></Link></div>
         {children}
       </section> : children}
-      {panelOpen && immersive && <button className="button secondary room-simple-switch" onClick={() => changeView('2d')}>Simple view</button>}
 
       {removedNominations.length > 0 && <div className="removal-recovery"><p><strong>{removedNominations.at(-1)!.game.title}</strong> was removed from your recommendations.{isLocked && preview && ' Undo is available after the demo draw is reset.'}</p><button id="undo-removal-button" className="button secondary" disabled={isLocked || busy} onClick={async () => { if (await undoRemoval()) requestAnimationFrame(() => document.querySelector<HTMLElement>('.game-case[tabindex="0"], #add-game-button')?.focus({ preventScroll: true })); }}>Undo removal</button></div>}
 

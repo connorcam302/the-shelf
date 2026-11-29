@@ -29,8 +29,7 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await page.getByRole('button', { name: 'Skip animation', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show back', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.room-panel').getByRole('button', { name: 'Simple view', exact: true })).toBeVisible();
-  await expect(page.locator('.room-simple-switch')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show back', exact: true }).click();
   await expect(scene).toHaveAttribute('aria-busy', 'false');
   await page.keyboard.press('Escape');
@@ -40,7 +39,7 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await expect(page.locator('canvas')).toHaveCount(1);
 });
 
-test('phones use the room by default and retain scrollable panels and Simple view', async ({ page }) => {
+test('phones use the room by default and retain scrollable panels', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/people');
@@ -51,8 +50,7 @@ test('phones use the room by default and retain scrollable panels and Simple vie
   await page.getByLabel('Why you love it').fill('A draft kept while moving through the room.');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Continue recommendation', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: 'Simple view', exact: true }).click();
-  await expect(page.locator('.room-world')).toHaveCount(0);
-  await expect(page.locator('.game-case').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
+  await expect(page.locator('.room-world')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

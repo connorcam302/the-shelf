@@ -12,7 +12,7 @@ import Cover from './cover';
 import { useClub } from './club-provider';
 
 export default function ShelfPage() {
-  const { preview, members, meId, busy, nominationLimit, roundName, drawState, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
+  const { preview, members, meId, busy, nominationLimit, roundName, drawState, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
   const [searchOpen, setSearchOpen] = useState(false);
@@ -159,7 +159,7 @@ export default function ShelfPage() {
         <p className="sr-only" id="shelf-keyboard-help">Use Left and Right arrow keys to choose a title, or Home and End to jump to the first and last titles.</p>
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionNotice}</p>
         <div className="shelf-toolbar"><div className="collection-label"><h2>The shared collection</h2><span>{games.length} {unit.countLabel}</span></div>
-          <div className="shelf-tools">{view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}<div className="view-switch" role="group" aria-label="Shelf display"><button onClick={() => changeView('3d')} disabled={!webgl || reducedMotion} aria-pressed={view === '3d'} title={reducedMotion ? 'Simple view follows your reduced-motion preference' : webgl ? undefined : '3D is unavailable on this device'}>3D shelf</button><button onClick={() => changeView('2d')} aria-pressed={view === '2d'}>Simple view</button></div></div>
+          <div className="shelf-tools">{view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}</div>
         </div>
         <p className="sr-only" role="status">{travelling ? `Moving to ${unit.label.toLowerCase()}` : `Viewing ${unit.label.toLowerCase()}`}</p>
         <section id="collection-search-panel" className="collection-browse" hidden={view === '3d' && !searchOpen} aria-label={`Find ${unit.singular} in the collection`}>

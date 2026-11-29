@@ -4,7 +4,6 @@ import { openTitleIndex } from './title-index';
 test('the right neighbor leans into a viewed case gap and restores its original lean', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/collection');
-  await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   const lean = async (id: string) => page.locator(`.box-back[data-game-id="${id}"]`).evaluate(element => {
     const transform = (element.parentElement?.parentElement as HTMLElement)?.style.transform || '';

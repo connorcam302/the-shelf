@@ -59,14 +59,23 @@ export async function readBodyWithLimit(body: ReadableStream<Uint8Array> | null,
 
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
+/** Who is asking, from a verified session: a club member, nobody, a non-member, or unknown because the lookup failed. */
+export type ArtworkAccess = 'member' | 'signed-out' | 'not-member' | 'unavailable';
+
+const ACCESS_DENIED: Record<Exclude<ArtworkAccess, 'member'>, { status: number; upload: string; view: string }> = {
+  'signed-out': { status: 401, upload: 'Sign in to upload cover art.', view: 'Sign in to view cover art.' },
+  'not-member': { status: 403, upload: 'Only club members can upload cover art.', view: 'Only club members can view cover art.' },
+  unavailable: { status: 503, upload: 'Cover art uploads are unavailable right now. Try again shortly.', view: 'Cover art is unavailable right now. Try again shortly.' },
+};
+
 export type ArtworkHandlerDeps = {
-  /** Resolves only verified sessions; null when signed out or auth is unconfigured. */
-  isSignedIn: () => Promise<boolean>;
+  /** Resolves only verified sessions; 'signed-out' when signed out or auth is unconfigured. */
+  access: () => Promise<ArtworkAccess>;
   /** null when ARTWORK_STORAGE_DIR is unavailable. */
   getStore: () => ArtworkStore | null;
   /** Expected browser origin for state-changing requests. */
   siteOrigin: () => string | null;
-  /** Optional membership check for serving; defaults to any signed-in user. */
+  /** Optional per-image check for serving, e.g. that the reader's club recorded it; defaults to any member. */
   canRead?: (key: string) => Promise<boolean>;
   /** Optional asset record (e.g. recordArtworkAsset); its id is returned as `assetId`. */
   recordAsset?: (stored: StoredArtwork) => Promise<string>;
@@ -83,7 +92,8 @@ export async function handleArtworkUpload(request: Request, deps: ArtworkHandler
   if (!origin || origin !== deps.siteOrigin() || (fetchSite && fetchSite !== 'same-origin')) {
     return json({ error: 'This upload came from another site.' }, 403);
   }
-  if (!await deps.isSignedIn()) return json({ error: 'Sign in to upload cover art.' }, 401);
+  const access = await deps.access();
+  if (access !== 'member') return json({ error: ACCESS_DENIED[access].upload }, ACCESS_DENIED[access].status);
   const store = deps.getStore();
   if (!store) return json({ error: 'Cover art uploads are not configured on this server.' }, 503);
   const declaredLength = Number(request.headers.get('content-length'));
@@ -106,7 +116,8 @@ export async function handleArtworkUpload(request: Request, deps: ArtworkHandler
 
 /** GET /api/artwork/[key]/[variant].webp */
 export async function handleArtworkRequest(request: Request, params: { key: string; variant: string }, deps: ArtworkHandlerDeps): Promise<Response> {
-  if (!await deps.isSignedIn()) return json({ error: 'Sign in to view cover art.' }, 401);
+  const access = await deps.access();
+  if (access !== 'member') return json({ error: ACCESS_DENIED[access].view }, ACCESS_DENIED[access].status);
   const variant = params.variant.replace(/\.webp$/, '') as ArtworkVariant;
   if (!isArtworkKey(params.key) || !params.variant.endsWith('.webp') || !ARTWORK_VARIANTS.includes(variant)) return json({ error: 'Not found.' }, 404);
   if (deps.canRead && !await deps.canRead(params.key)) return json({ error: 'Not found.' }, 404);

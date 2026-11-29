@@ -2,8 +2,9 @@ import 'server-only';
 import { and, eq } from 'drizzle-orm';
 import { artworkAssets, nominations } from '@/db/schema';
 import { artworkUrls, type ArtworkVariant, type StoredArtwork } from '@/lib/artwork';
+import { currentMembership } from './club-membership';
 import { ClubDataError } from './club-repository';
-import { withActor } from './database';
+import { withActor, type ActorTransaction } from './database';
 
 export type ArtworkAsset = {
   id: string; clubId: string; storageKey: string; width: number; height: number;
@@ -21,17 +22,27 @@ const toAsset = (row: typeof artworkAssets.$inferSelect): ArtworkAsset => ({
  * actorId must be the verified member UUID; RLS requires club membership.
  */
 export async function recordArtworkAsset(actorId: string, clubId: string, stored: StoredArtwork): Promise<ArtworkAsset> {
+  return withActor(actorId, transaction => insertAsset(transaction, actorId, clubId, stored));
+}
+
+/** As recordArtworkAsset, for the actor's active club (the one their shelf shows). */
+export async function recordMemberArtworkAsset(actorId: string, stored: StoredArtwork): Promise<ArtworkAsset> {
   return withActor(actorId, async transaction => {
-    const [created] = await transaction.insert(artworkAssets).values({
-      clubId, uploadedBy: actorId, storageKey: stored.key,
-      width: stored.width, height: stored.height, sourceBytes: stored.sourceBytes,
-    }).onConflictDoNothing({ target: [artworkAssets.clubId, artworkAssets.storageKey] }).returning();
-    if (created) return toAsset(created);
-    const [existing] = await transaction.select().from(artworkAssets)
-      .where(and(eq(artworkAssets.clubId, clubId), eq(artworkAssets.storageKey, stored.key)));
-    if (!existing) throw new ClubDataError('This club is unavailable.', 404);
-    return toAsset(existing);
+    const { clubId } = await currentMembership(transaction, actorId);
+    return insertAsset(transaction, actorId, clubId, stored);
   });
+}
+
+async function insertAsset(transaction: ActorTransaction, actorId: string, clubId: string, stored: StoredArtwork): Promise<ArtworkAsset> {
+  const [created] = await transaction.insert(artworkAssets).values({
+    clubId, uploadedBy: actorId, storageKey: stored.key,
+    width: stored.width, height: stored.height, sourceBytes: stored.sourceBytes,
+  }).onConflictDoNothing({ target: [artworkAssets.clubId, artworkAssets.storageKey] }).returning();
+  if (created) return toAsset(created);
+  const [existing] = await transaction.select().from(artworkAssets)
+    .where(and(eq(artworkAssets.clubId, clubId), eq(artworkAssets.storageKey, stored.key)));
+  if (!existing) throw new ClubDataError('This club is unavailable.', 404);
+  return toAsset(existing);
 }
 
 export async function getArtworkAsset(actorId: string, assetId: string): Promise<ArtworkAsset | null> {

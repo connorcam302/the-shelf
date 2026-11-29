@@ -21,6 +21,8 @@ services:
     environment:
       MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}@database:5432/game_shelf
       DATABASE_URL: postgresql://game_shelf_runtime:${DATABASE_APP_PASSWORD:?Set DATABASE_APP_PASSWORD in Dokploy}@database:5432/game_shelf
+      # Origin for links printed by db:invite-organizer when run in this service.
+      AUTH_URL: ${AUTH_URL:-https://gameshelf.connorcampbell.dev}
     depends_on:
       database:
         condition: service_healthy

@@ -6,7 +6,6 @@ test.setTimeout(90_000);
 
 async function openShelf(page: Page) {
   await page.goto('/collection');
-  await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await expect(page.locator('[data-shelf-layout]')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
 }
 
@@ -42,9 +41,9 @@ test('random artwork survives scene remounts and each shelf prop responds to hov
     await page.mouse.move(720, 20);
     await expect(canvas).not.toHaveAttribute('data-hovered-prop');
   }
-  await page.getByRole('button', { name: 'Simple view', exact: true }).click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(shelf).toHaveCount(0);
-  await page.getByRole('button', { name: '3D shelf', exact: true }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(shelf).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   await expect(shelf).toHaveAttribute('data-wall-art', artwork!);
 });

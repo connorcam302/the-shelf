@@ -50,6 +50,16 @@ input, textarea { caret-color: var(--green); }
 .login-setup, .auth-error { margin-top: 16px; font-size: 13px; }
 .auth-error { color: var(--ink); }
 .login-preview { margin-top: 28px; min-height: 44px; text-decoration: none; }
+.dev-sign-in-label { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+.dev-sign-in-badge { padding: 3px 8px; border: 1px dashed var(--ink); border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
+.dev-sign-in-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dev-sign-in-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .2s var(--ease), background .2s var(--ease); }
+.dev-sign-in-option:hover:not(:disabled) { border-color: var(--green); background: var(--sage); }
+.dev-sign-in-option:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.dev-sign-in-option:disabled { cursor: progress; opacity: .6; }
+.dev-sign-in-text { display: grid; gap: 2px; min-width: 0; }
+.dev-sign-in-text strong { font-size: 14px; font-weight: 600; }
+.dev-sign-in-text span { font-size: 12px; color: var(--muted); }
 .login-collection { padding: clamp(20px, 3vw, 40px); background: var(--room-wall); border-radius: var(--radius); }
 .login-covers { display: flex; align-items: end; justify-content: center; gap: clamp(10px, 1.6vw, 24px); padding: 20px 6px 0; }
 .login-covers img { display: block; width: calc((100% - 48px) / 3); height: auto; aspect-ratio: 180 / 260; object-fit: cover; border-radius: 3px; border-right: 4px solid var(--ink); }
@@ -93,9 +103,6 @@ h1 { font-size: clamp(27px, 2.6vw, 40px); line-height: 1.18; letter-spacing: -.0
 .collection-label { display: flex; gap: 10px; align-items: center; }
 .collection-label h2 { font-size: 16px; font-weight: 600; }
 .collection-label > span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.view-switch { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 3px; gap: 2px; }
-.view-switch button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 0; background: none; border-radius: 4px; font-size: 11px; color: var(--muted); }
-.view-switch button[aria-pressed='true'] { background: var(--surface); color: var(--ink); font-weight: 600; }
 .shelf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 302px; gap: 22px; align-items: stretch; }
 .shelf-layout.spatial-layout { grid-template-columns: minmax(0, 1fr); }
 .spatial-room { min-height: 610px; }
@@ -116,7 +123,8 @@ h1 { font-size: clamp(27px, 2.6vw, 40px); line-height: 1.18; letter-spacing: -.0
 .box-back * { scrollbar-color: #a99f90 #273034; }
 .box-return { border: 1px solid #a69f94; border-radius: 3px; min-height: 64px; padding: 10px; background: #263332; color: var(--case-paper); font-size: 26px; font-weight: 500; margin-top: 13px; flex-shrink: 0; }
 .box-return:hover { background: #354543; }
-@media (max-width: 360px) {
+/* Phones show the back at roughly 0.6× its printed size, so print larger to stay at 16px or more on screen. */
+@media (max-width: 540px) {
   .box-back-meta, .box-back-recommendation > p, .box-back-footer, .box-back-footer button { font-size: 28px; }
   .box-back blockquote, .box-return { font-size: 30px; }
   .box-return { min-height: 78px; }
@@ -298,8 +306,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .demo-banner { font-size: 10px; align-items: flex-start; line-height: 1.6; margin-bottom: 25px; }
   .shelf-toolbar { align-items: flex-start; gap: 14px; flex-direction: column; }
   .collection-label h2 { font-size: 13px; }
-  .view-switch { align-self: flex-end; margin-top: -2px; }
-  .view-switch button { min-height: 32px; }
   .shelf-room { min-height: 420px; }
   .room-month { right: 20px; font-size: 9px; top: 27px; }
   .simple-shelf { padding: 64px 14px 63px; gap: 27px; }
@@ -380,7 +386,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .browse-help { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .collection-browse .game-index { max-width: 100%; margin-top: 0; gap: 6px 16px; }
 .game-index button { min-height: 44px; min-width: 44px; font-size: 12px; padding: 10px 4px; }
-.view-switch button { min-height: 44px; min-width: 44px; }
 .room-footer { align-items: center; flex-wrap: wrap; }
 .recommendation-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .recommendation-link svg { flex-shrink: 0; }
@@ -403,7 +408,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .room-footer > span:first-child { font-size: 11px; }
   .room-footer .recommendation-link { font-size: 12px; line-height: 1.4; }
   .simple-shelf { padding-bottom: 100px; }
-  .view-switch button { min-height: 44px; }
   .draw-state { margin-top: -4px; }
   .welcome-actions { flex-wrap: wrap; }
   .welcome-actions .button { min-width: min(140px, 100%); }
@@ -457,7 +461,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 @media (max-width: 540px) {
   .shelf-toolbar { flex-direction: row; align-items: center; gap: 8px; }
   .collection-label { flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-  .view-switch button { padding-inline: 8px; }
   .collection-search { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; }
   .collection-search label:first-child { min-width: 0; }
   .collection-search label:nth-child(2) { width: auto; }
@@ -488,8 +491,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .room-shell .shelf-page { position: absolute; inset: 0; pointer-events: none; }
 .room-shell .shelf-toolbar { position: absolute; top: 104px; left: 28px; margin: 0; pointer-events: auto; }
 .room-shell .collection-label { display: none; }
-.room-shell .view-switch { background: var(--paper); }
-.room-shell .view-switch button { min-height: 36px; }
 .room-shell .collection-browse { position: absolute; top: 162px; left: 28px; z-index: 5; width: min(480px, calc(100% - 56px)); max-height: calc(100% - 260px); overflow-y: auto; overscroll-behavior: contain; padding: 20px; margin: 0; background: var(--paper); border-radius: 10px; pointer-events: auto; box-shadow: 0 12px 32px oklch(25% .025 70 / .15); }
 .room-shell .collection-search { grid-template-columns: minmax(0, 1fr); }
 .room-shell .collection-search input, .room-shell .collection-search select { min-height: 44px; }
@@ -514,7 +515,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .room-shell .room-panel .round-layout { grid-template-columns: minmax(0, 1fr) 260px; gap: 28px; margin: 0; }
 .room-shell .room-panel .people-section { margin: 0; }
 .room-shell .room-panel .people-list article:last-child { padding-bottom: 0; }
-.room-shell .room-simple-switch { position: absolute; left: 28px; top: 104px; pointer-events: auto; }
 .room-shell .site-footer { position: absolute; bottom: 18px; left: 28px; z-index: 4; padding: 0; border: 0; color: var(--ink); pointer-events: none; }
 .room-shell .demo-banner { position: absolute; right: 28px; bottom: 12px; z-index: 4; max-width: min(490px, 55%); padding: 8px 12px; margin: 0; background: var(--paper); color: var(--muted); border-radius: 6px; pointer-events: auto; font-size: 10px; }
 .room-shell .draw-state { position: absolute; left: 28px; top: 156px; width: 330px; max-width: calc(100% - 56px); padding: 12px 16px; margin: 0; background: var(--paper); border-radius: 7px; pointer-events: auto; font-size: 11px; }
@@ -552,7 +552,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .room-shell .shelf-toolbar { top: 184px; left: 12px; right: 12px; }
   .room-shell .shelf-tools { width: 100%; justify-content: space-between; gap: 8px; }
   .room-shell .collection-toggle { padding-inline: 10px; }
-  .room-shell .view-switch button { min-height: 36px; padding: 7px 8px; }
   .room-shell .collection-browse { top: 240px; left: 12px; width: calc(100% - 24px); max-height: calc(100% - 310px); padding: 16px; }
   .room-shell .unit-choices { bottom: 80px; padding: 3px; }
   .room-shell .unit-choices button { padding-inline: 10px; }
@@ -567,7 +566,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .room-shell .room-panel, .room-shell .details-panel, .room-shell .room-panel.month-panel.is-revealing { top: 240px; bottom: 76px; left: 12px; right: 12px; width: auto; padding: 20px; }
   .room-shell .room-panel-heading { margin-bottom: 12px; }
   .room-shell .room-panel-heading h1 { font-size: 28px; }
-  .room-shell .room-simple-switch { top: 184px; left: 12px; }
   .room-shell .draw-state { top: auto; bottom: 146px; left: 12px; width: calc(100% - 24px); max-width: none; }
   .room-shell.has-room-panel .draw-state { display: none; }
   .room-shell .inspection-actions { bottom: 80px; }
@@ -579,7 +577,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 @media (max-width: 360px) {
   .room-shell > .site-header nav { gap: 22px; }
   .room-shell .collection-toggle { gap: 5px; font-size: 11px; padding-inline: 8px; }
-  .room-shell .view-switch button { font-size: 10px; }
   .room-shell .unit-choices button { gap: 4px; padding-inline: 7px; font-size: 10px; }
 }
 .room-shell .monthly-reveal-controls { flex-wrap: wrap; gap: 8px; }
@@ -597,15 +594,14 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .room-shell .room-panel.month-panel.is-presenting-case .room-panel-heading h1 { font-size: 22px; }
   .room-shell .room-panel.month-panel.is-presenting-case .monthly-reveal { margin: 0 0 16px; }
   .room-shell .room-panel.month-panel.is-presenting-case .monthly-reveal > h3 { display: none; }
+  /* Reading a revealed back: only the case controls stay, so the back can be printed large enough to read. */
+  .room-shell .room-panel.month-panel.is-reading-back { padding: 12px; }
+  .room-shell .room-panel.month-panel.is-reading-back .room-panel-heading,
+  .room-shell .room-panel.month-panel.is-reading-back .round-main > :not(.monthly-reveal) { display: none; }
+  .room-shell .room-panel.month-panel.is-reading-back .monthly-reveal { margin: 0; }
+  .room-shell .room-panel.month-panel.is-reading-back .monthly-reveal-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
-.panel-display-switch { display: none; }
-@media (max-width: 700px) {
-  .room-shell.has-inspection .room-simple-switch { display: none; }
-  .room-shell.has-inspection .panel-display-switch { display: inline-flex; min-height: 44px; padding: 8px; font-size: 11px; }
-  .room-shell.has-inspection .room-panel-heading { gap: 8px; }
-  .room-shell.has-inspection .room-panel-heading h1 { flex: 1; }
-}
 
 /* The room overview is the landing page; the collection keeps its closer camera. */
 .home-shell { position: relative; isolation: isolate; width: 100%; max-width: none; height: 100dvh; min-height: 640px; margin: 0; padding: 0; overflow: hidden; background: var(--room-wall); }
@@ -623,7 +619,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .home-shelves a:hover { background: var(--paper); }
 .home-shelves a:hover svg { transform: translateX(3px); }
 .home-shelves svg { transition: transform 180ms var(--ease); }
-.home-display { position: absolute; bottom: 18px; left: 36px; min-height: 44px; padding: 10px 12px; font-size: 11px; pointer-events: auto; }
 .home-shell .demo-banner { position: absolute; bottom: 30px; right: 48px; left: auto; z-index: 4; max-width: none; padding: 0; margin: 0; background: transparent; color: var(--ink); font-size: 10px; border-radius: 0; }
 .home-shell .site-footer { display: none; }
 .home-simple-room { position: absolute; top: 43%; bottom: 26%; left: 8%; right: 8%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12%; align-items: end; }
@@ -646,7 +641,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .home-shelves a > span:first-child { font-size: 20px; gap: 8px; }
   .home-shelves svg { width: 14px; }
   .home-shelf-count { font-size: 10px; }
-  .home-display { left: 12px; bottom: 56px; }
   .home-shell .demo-banner { bottom: 22px; left: 24px; right: 24px; font-size: 9px; text-align: left; }
   .home-simple-room { top: 49%; bottom: 40%; left: 5%; right: 5%; gap: 8%; }
   .home-mini-shelf { padding: 2px 2px 0; border-width: 3px; }
@@ -677,8 +671,8 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   :root[data-room-labels="anchored"] .home-shelves a > span:first-child { font-size: 18px; gap: 6px; }
 }
 /* While the camera pulls back out of a shelf, the home copy waits, then fades in. */
-.home-intro, .home-shelves, .home-display { transition: opacity .45s var(--ease); }
-:root[data-room-camera="depart"] :is(.home-intro, .home-shelves, .home-display) { opacity: 0; pointer-events: none; transition-duration: 0s; }
+.home-intro, .home-shelves { transition: opacity .45s var(--ease); }
+:root[data-room-camera="depart"] :is(.home-intro, .home-shelves) { opacity: 0; pointer-events: none; transition-duration: 0s; }
 
 /* Membership: invitation and not-a-member pages reuse the sign-in layout. */
 .invite-shell .login-main, .club-gate .login-main { grid-template-columns: minmax(0, 560px); }
