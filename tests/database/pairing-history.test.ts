@@ -77,6 +77,7 @@ test('database draws avoid recent pairings within each club’s configured windo
       // Both cycles were used in the last three rounds, so all three pairings must repeat.
       assert.equal(march.assignments.length, 3);
       assert.equal(march.repeatedPairings.length, 3);
+      assert.equal(march.repeatsMinimal, true);
       const stored = (await owner!.query('SELECT a.recipient_id AS "recipientId", a.contributor_id AS "contributorId" FROM game_shelf.assignments a JOIN game_shelf.rounds r ON r.id = a.round_id WHERE r.club_id = $1 AND r.month = $2', [club, `${year}-03-01`])).rows;
       assert.deepEqual(named(stored), named(march.assignments));
       // The less recent cycle (two rounds ago) is repeated rather than last round's.

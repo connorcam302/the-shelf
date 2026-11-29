@@ -121,7 +121,7 @@ Notes are private to their author in this milestone. Shared discussion, invitati
 
 `drawRound()` avoids repeating recipient→contributor pairings from the club's recent draws. `clubs.pairing_history_rounds` (default 3, 0–24, 0 disables) sets how many earlier drawn rounds count, ordered by round month; organizers change it with `setPairingHistoryRounds()`.
 The `game_shelf.recent_pairings` view lists, for each round, the pairings from those earlier rounds with `rounds_ago` (1 is the most recent). It uses `security_invoker`, so the caller's row-level security applies: organizers see the club's history, members only their own revealed pairings.
-This is a soft preference: hard rules are never relaxed. The draw uses the fewest repeats possible, still succeeds when repeats are unavoidable, and returns them as `repeatedPairings`.
+This is a soft preference: hard rules are never relaxed. The draw uses the fewest repeats possible, still succeeds when repeats are unavoidable, and returns them as `repeatedPairings`. A work cap (`DEFAULT_REPEAT_SEARCH_LIMIT`) bounds the repeat-minimising search for pathological pools; if it is reached, the draw still satisfies every hard rule and `repeatsMinimal` is `false`.
 Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
 
 ## Backup and recovery

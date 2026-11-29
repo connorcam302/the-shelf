@@ -117,15 +117,28 @@ export type DrawOptions = {
   historyRounds?: number;
   /** Source of randomness in [0, 1). Defaults to Math.random; pass seededRandom() for reproducible draws. */
   random?: () => number;
+  /**
+   * Upper bound on search steps spent reducing repeats after a valid draw is found
+   * (default DEFAULT_REPEAT_SEARCH_LIMIT). Never affects hard rules or whether a draw is possible.
+   */
+  repeatSearchLimit?: number;
 };
+
+/**
+ * Work cap for minimising repeats. Realistic clubs need well under 1% of it. Pathological pools
+ * (very dense history plus scarce, clashing titles in large groups) stop here instead of blocking the server.
+ */
+export const DEFAULT_REPEAT_SEARCH_LIMIT = 20_000;
 
 export type DrawResult = {
   assignments: Assignment[];
-  /**
-   * Recent pairings the draw had to repeat. The draw always uses the fewest repeats possible,
-   * so this is empty whenever any complete draw without repeats exists.
-   */
+  /** Recent pairings this draw repeats, each with its most recent occurrence. */
   repeatedPairings: PastPairing[];
+  /**
+   * True when no valid draw repeats fewer recent pairings, so repeatedPairings is empty whenever
+   * a draw without repeats exists. False only if the repeat search limit stopped the search first.
+   */
+  repeatsMinimal: boolean;
 };
 
 /** Small deterministic PRNG (mulberry32) for reproducible draws and tests. */
@@ -171,6 +184,54 @@ function maximumMatching(edges: string[][]): number {
     if (augment(recipient, new Set())) size += 1;
   }
   return size;
+}
+
+/**
+ * Cost of a minimum-cost assignment of every row to a distinct column (Hungarian algorithm,
+ * O(rows² × columns)), or Infinity when none exists. Needs rows ≤ columns; Infinity marks a missing edge.
+ */
+function minimumAssignmentCost(costs: number[][]): number {
+  const rows = costs.length;
+  if (!rows) return 0;
+  const columns = costs[0].length;
+  if (columns < rows) return Infinity;
+  // Finite stand-in for a missing edge: larger than any total of real edges (each cost is 0 or 1).
+  const missing = rows + 1;
+  const cost = (row: number, column: number) => Number.isFinite(costs[row][column]) ? costs[row][column] : missing;
+  const u = new Array<number>(rows + 1).fill(0);
+  const v = new Array<number>(columns + 1).fill(0);
+  const match = new Array<number>(columns + 1).fill(0); // match[column] = row, 1-based; 0 = free
+  const way = new Array<number>(columns + 1).fill(0);
+  for (let row = 1; row <= rows; row += 1) {
+    match[0] = row;
+    let column0 = 0;
+    const minimum = new Array<number>(columns + 1).fill(Infinity);
+    const used = new Array<boolean>(columns + 1).fill(false);
+    do {
+      used[column0] = true;
+      const row0 = match[column0];
+      let delta = Infinity, column1 = 0;
+      for (let column = 1; column <= columns; column += 1) {
+        if (used[column]) continue;
+        const reduced = cost(row0 - 1, column - 1) - u[row0] - v[column];
+        if (reduced < minimum[column]) { minimum[column] = reduced; way[column] = column0; }
+        if (minimum[column] < delta) { delta = minimum[column]; column1 = column; }
+      }
+      for (let column = 0; column <= columns; column += 1) {
+        if (used[column]) { u[match[column]] += delta; v[column] -= delta; } else minimum[column] -= delta;
+      }
+      column0 = column1;
+    } while (match[column0] !== 0);
+    do { const column1 = way[column0]; match[column0] = match[column1]; column0 = column1; } while (column0);
+  }
+  let total = 0;
+  for (let column = 1; column <= columns; column += 1) {
+    if (!match[column]) continue;
+    const value = costs[match[column] - 1][column - 1];
+    if (!Number.isFinite(value)) return Infinity;
+    total += value;
+  }
+  return total;
 }
 
 type Candidate = { game: Game; title: string; repeat?: PastPairing };
@@ -233,12 +294,17 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
 
   const order = shuffled(members, random);
   // Search for a complete draw that repeats at most `maxRepeats` recent pairings.
+  let steps = 0;
+  let stepLimit = Infinity;
+  const exhausted = Symbol('repeat search limit');
   function solve(maxRepeats: number): { recipientId: string; candidate: Candidate }[] | null {
     const usedContributors = new Set<string>();
     const usedTitles = new Set<string>();
     const chosen: { recipientId: string; candidate: Candidate }[] = [];
     function search(remaining: Member[], budget: number): boolean {
       if (!remaining.length) return true;
+      steps += 1;
+      if (steps > stepLimit) throw exhausted;
       const options = remaining.map((member) => ({
         member,
         choices: candidates.get(member.id)!.filter((candidate) =>
@@ -246,13 +312,18 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
           (!candidate.repeat || budget > 0),
         ),
       }));
-      // Prune with relaxations of the three-way recipient/contributor/title matching: every completion
-      // needs perfect recipient→contributor, recipient→title and contributor→title matchings, and at
-      // least (remaining - largest fresh-pairing matching) repeated pairings.
-      const matched = maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ game }) => game.contributorId))]));
-      if (matched < remaining.length) return false;
-      const titled = maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ title }) => title))]));
-      if (titled < remaining.length) return false;
+      // Prune with relaxations of the three-way recipient/contributor/title matching. Ignoring titles,
+      // every completion is a perfect recipient→contributor assignment, so it repeats at least as many
+      // pairings as the cheapest one (fresh pair 0, repeat-only pair 1). Every completion also needs
+      // perfect recipient→title and contributor→title matchings.
+      const contributorIds = [...new Set(options.flatMap(({ choices }) => choices.map(({ game }) => game.contributorId)))];
+      if (contributorIds.length < remaining.length) return false;
+      const fewestRepeats = minimumAssignmentCost(options.map(({ choices }) => contributorIds.map((contributorId) => {
+        const pair = choices.filter(({ game }) => game.contributorId === contributorId);
+        return !pair.length ? Infinity : pair.some((choice) => !choice.repeat) ? 0 : 1;
+      })));
+      if (fewestRepeats > budget) return false;
+      if (maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ title }) => title))])) < remaining.length) return false;
       // Every participant contributes exactly once, so each unused contributor also needs its own title.
       const titlesByContributor = new Map<string, Set<string>>();
       for (const { choices } of options) {
@@ -262,10 +333,6 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
         }
       }
       if (maximumMatching([...titlesByContributor.values()].map((titles) => [...titles])) < remaining.length) return false;
-      if (budget < remaining.length) {
-        const fresh = maximumMatching(options.map(({ choices }) => [...new Set(choices.filter((choice) => !choice.repeat).map(({ game }) => game.contributorId))]));
-        if (remaining.length - fresh > budget) return false;
-      }
       // Pick the recipient with the fewest currently valid choices first.
       options.sort((a, b) => a.choices.length - b.choices.length);
       const next = options[0];
@@ -288,17 +355,29 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
   if (!best) {
     throw new Error('A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.');
   }
-  // The first draw already prefers fresh pairings; prove the repeat count is minimal by
-  // searching again with each smaller budget, fewest first.
-  const firstRepeats = best.filter(({ candidate }) => candidate.repeat).length;
-  for (let maxRepeats = 0; maxRepeats < firstRepeats; maxRepeats += 1) {
-    const better = solve(maxRepeats);
-    if (better) { best = better; break; }
+  // The first draw already prefers fresh pairings. Keep asking for a draw with fewer repeats;
+  // the first impossible request proves the current draw uses the fewest possible.
+  const repeatsIn = (draw: NonNullable<typeof best>) => draw.filter(({ candidate }) => candidate.repeat).length;
+  const limit = options.repeatSearchLimit ?? DEFAULT_REPEAT_SEARCH_LIMIT;
+  if (!(limit >= 0)) throw new Error('The repeat search limit must be zero or more.');
+  steps = 0;
+  stepLimit = limit;
+  let repeatsMinimal = true;
+  try {
+    while (repeatsIn(best) > 0) {
+      const better = solve(repeatsIn(best) - 1);
+      if (!better) break;
+      best = better;
+    }
+  } catch (error) {
+    if (error !== exhausted) throw error;
+    repeatsMinimal = false;
   }
   const byRecipient = new Map(best.map((choice) => [choice.recipientId, choice.candidate]));
   const ordered = members.map((member) => ({ recipientId: member.id, candidate: byRecipient.get(member.id)! }));
   return {
     assignments: ordered.map(({ recipientId, candidate }) => ({ recipientId, contributorId: candidate.game.contributorId, gameId: candidate.game.id })),
     repeatedPairings: ordered.flatMap(({ candidate }) => candidate.repeat ? [{ ...candidate.repeat }] : []),
+    repeatsMinimal,
   };
 }

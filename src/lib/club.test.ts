@@ -270,6 +270,7 @@ test('property: draws keep every hard rule and repeat only when no fresher compl
     const result = drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(seed) });
     assertHardRules(scenario, result.assignments, result.repeatedPairings, label);
     assert.equal(result.repeatedPairings.length, oracle, `fewest possible repeats: ${label}`);
+    assert.equal(result.repeatsMinimal, true, label);
     assert.deepEqual(drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(seed) }), result, `deterministic: ${label}`);
     drawn += 1;
     if (oracle > 0) forcedRepeats += 1;
@@ -296,4 +297,26 @@ test('property: larger groups keep hard rules and the history preference stays c
   }
   assert.ok(drawn > 30, `drawn ${drawn}`);
   assert.ok(performance.now() - started < 20000, 'property cases should finish quickly');
+});
+
+test('the repeat search limit bounds work without weakening hard rules or the minimal flag', () => {
+  const generator = seededRandom(424242);
+  let stoppedEarly = 0, minimalAnyway = 0;
+  for (let caseIndex = 0; caseIndex < 800; caseIndex += 1) {
+    const scenario = randomScenario(generator, 2 + Math.floor(generator() * 5), 3);
+    const label = `case ${caseIndex}: ${JSON.stringify(scenario)}`;
+    const oracle = fewestRepeats(scenario);
+    if (oracle === null) continue;
+    // With no improvement budget the first valid draw is kept and honestly labelled.
+    const result = drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(caseIndex), repeatSearchLimit: 0 });
+    assertHardRules(scenario, result.assignments, result.repeatedPairings, label);
+    assert.ok(result.repeatedPairings.length >= oracle, label);
+    if (result.repeatsMinimal) {
+      assert.equal(result.repeatedPairings.length, 0, `only a repeat-free draw is minimal without searching: ${label}`);
+      minimalAnyway += 1;
+    } else stoppedEarly += 1;
+  }
+  assert.ok(stoppedEarly > 20 && minimalAnyway > 100, JSON.stringify({ stoppedEarly, minimalAnyway }));
+  assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: -1 }), /zero or more/);
+  assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: Number.NaN }), /zero or more/);
 });
