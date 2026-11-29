@@ -4,8 +4,12 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import pg from 'pg';
 import nextEnv from '@next/env';
 
-/** Applies pending migrations in order. `through` (a file name) stops after that migration, for upgrade tests. */
-export async function migrate(connectionString, { quiet = false, through } = {}) {
+/**
+ * Applies pending migrations in order. `through` (a file name) stops after that migration, for upgrade tests.
+ * @param {string | undefined} connectionString
+ * @param {{ quiet?: boolean; through?: string }} [options]
+ */
+export async function migrate(connectionString, { quiet = false, through = undefined } = {}) {
   if (!connectionString) throw new Error('Set MIGRATION_DATABASE_URL to the database owner connection.');
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
   await client.connect();

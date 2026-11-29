@@ -8,13 +8,13 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 
 ## What is implemented
 
-- PostgreSQL tables for users, clubs, memberships, monthly rounds, participation, nominations, assignments and private playthrough notes.
+- PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), monthly rounds with one draw per media type (`draws`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, room designs (`room_layouts`) and private playthrough notes.
 - Row-level security scoped to a member ID supplied by trusted server code.
 - Restricted runtime access, separate from the database owner used for migrations.
-- Database constraints for unique recipients, contributors, nominations and normalized titles, no self-assignment, platform compatibility, nomination limits and complete draws.
+- Database constraints for unique recipients, contributors, picks and normalized titles per draw, no self-assignment, platform compatibility for games, shelf capacity, fair communal-shelf shares and complete draws.
 - Round locks prevent a submission or participation change racing with a draw. A saved draw cannot be reopened.
 - Assignment results stay inaccessible to recipients until the round's reveal time. Organizers can inspect results through their privileged database access; the ordinary round-state reader withholds results until reveal for everyone.
-- Typed Drizzle table mappings in `src/db/schema.ts` and transactional server functions in `src/server/club-repository.ts` for rounds, nominations, participation, draw, progress and notes.
+- Typed Drizzle table mappings in `src/db/schema.ts` and transactional server functions in `src/server/club-repository.ts` for shelves, rounds, draw participation, communal shelves, draws, swaps, progress, notes and room designs.
 - `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
 - Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
 
@@ -50,7 +50,7 @@ bun run dev
 
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
-`db:seed` is optional: it inserts four sample members, a current-month round and eight nominations, and preserves existing data on subsequent runs. It never runs during production deployment.
+`db:seed` is optional: it inserts four sample members with full shelves, and a current-month round whose games, films and music draws everyone has joined, and preserves existing data on subsequent runs. It never runs during production deployment.
 Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
 
 After the first setup:
@@ -78,7 +78,7 @@ The `Dockerfile` and `compose.dokploy.yml` are the whole deployment; no CI or re
    - `AUTH_URL` (the public `https://` origin), `AUTH_SECRET` (`openssl rand -base64 32`, at least 32 characters), `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. See the Google sign-in instructions in `README.md`. Without all four the app still starts and `/api/health` is OK, but every club page redirects to `/login` and sign-in is unavailable (fail-closed).
    - Optionally `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
 3. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
-4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–007 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
+4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–008 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
 5. Check `/api/health` for HTTP 200 (`{"status":"ok","database":"ready"}`). This checks database readiness, separately from Google login configuration.
 6. Create the first organizer invitation and open it in the organizer's browser (see [Bootstrapping the club](#bootstrapping-the-club) and the commands below).
 7. After you have signed in once with Google, grant yourself the admin desk with `db:grant-admin` (commands below), then open `/admin`.
@@ -158,8 +158,8 @@ Uploaded artwork is stored on a self-hosted volume; see [Artwork storage](#artwo
 
 ### Pairing history (migration 006)
 
-`drawRound()` avoids repeating recipient→contributor pairings from the club's recent draws. `clubs.pairing_history_rounds` (default 3, 0–24, 0 disables) sets how many earlier drawn rounds count, ordered by round month; organizers change it with `setPairingHistoryRounds()`.
-The `game_shelf.recent_pairings` view lists, for each round, the pairings from those earlier rounds with `rounds_ago` (1 is the most recent). It uses `security_invoker`, so the caller's row-level security applies: organizers see the club's history, members only their own revealed pairings.
+`drawType()` avoids repeating recipient→contributor pairings from the club's recent draws of the same media type. `clubs.pairing_history_rounds` (default 3, 0–24, 0 disables) sets how many earlier drawn rounds count, ordered by round month; organizers change it with `setPairingHistoryRounds()`.
+The `game_shelf.recent_pairings` view (redefined per media type in 008) lists, for each draw, the pairings from those earlier draws with `rounds_ago` (1 is the most recent). It uses `security_invoker`, so the caller's row-level security applies: organizers see the club's history, members only their own revealed pairings.
 This is a soft preference: hard rules are never relaxed. The draw uses the fewest repeats possible, still succeeds when repeats are unavoidable, and returns them as `repeatedPairings`. A work cap (`DEFAULT_REPEAT_SEARCH_LIMIT`) bounds the repeat-minimising search for pathological pools; if it is reached, the draw still satisfies every hard rule and `repeatsMinimal` is `false`.
 
 ## Backup and recovery
@@ -197,13 +197,13 @@ A database restore without the matching artwork leaves asset records whose image
 
 ### Covers uploaded before club-scoped artwork
 
-Uploaded images are served only to members of a club that recorded them, and a nomination can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in the `app` container (it has the artwork volume), passing the owner URL to that command only:
+Uploaded images are served only to members of a club that recorded them, and a shelf item can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in the `app` container (it has the artwork volume), passing the owner URL to that command only:
 
 ```sh
 MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:backfill-artwork
 ```
 
-It records each such image for its nomination's club, attributed to the contributor, and links the nomination, including in closed rounds. It lists nominations whose image file is missing. Re-running it is safe.
+It records each such image for its shelf item's or communal-shelf pick's club, attributed to the owner, and links it, including in past draws. It lists items whose image file is missing. Re-running it is safe.
 
 ## Artwork storage
 
@@ -213,7 +213,7 @@ Members' cover art is uploaded to the app server and stored on a local volume. T
 - **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 25 megapixels; each upload decodes once, and at most two uploads are processed at a time.
 - **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
 - **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
-- **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club.
+- **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club. Since 008, `shelf_items` and `draw_picks` carry the same link and foreign key.
 
 ### Configuration
 
@@ -227,7 +227,7 @@ Like `postgres_data`, the volume survives container replacement but is not a bac
 ### Current access boundary
 
 Until verified sessions are mapped to member UUIDs, uploads are not yet recorded against a club. **Any signed-in Google account, member or not, can upload images and can read a stored image if it knows the key.** Uploads are size-capped but not rate-limited. Keys are unguessable hashes, but this is not yet membership-scoped. The club integration should wire `recordArtworkAsset` and `canActorReadArtwork` from `src/server/artwork-repository.ts` into `src/app/api/artwork/deps.ts`, after which images without a record visible to the member return 404. Uploads should then also require a member, not just a session.
-Only record keys returned by the store's `save()` for bytes the member uploaded. Never record a key taken from a request body or cover URL: that would let a member grant their club access to another club's image. `setNominationArtwork` attaches a recorded asset to the member's own open-round nomination and keeps `cover` set to the display URL.
+Only record keys returned by the store's `save()` for bytes the member uploaded. Never record a key taken from a request body or cover URL: that would let a member grant their club access to another club's image. `setShelfItemArtwork` attaches a recorded asset to an item on the member's own shelf and keeps `cover` set to the display URL. Communal shelves keep the cover they copied.
 
 Without Google sign-in configured, the local preview keeps uploads in browser storage as data URLs and never calls these endpoints.
 
@@ -241,7 +241,7 @@ bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, members' own shelves, concurrent shelf capacity, fair communal shelves and re-selection, independent per-type draws, swaps, room designs, the 007→008 upgrade, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 
@@ -264,3 +264,15 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 ## Admin desk migration
 
 `007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.
+
+## Personal rooms migration (008)
+
+`008_personal_rooms.sql` replaces round nominations with members' own shelves and gives every round one independent draw per media type.
+
+- **Shelves.** `shelf_items` holds each member's lasting games, films and albums (the nomination columns and checks, keyed by `owner_id`). Only the owner can add, edit or remove them; club members can read them. A trigger normalizes titles and caps each shelf at 40 per media type, serialized per shelf so concurrent requests cannot overfill it.
+- **Draws.** `draws` has one row per round and media type with `per_member` (1–10, set when the round opens, defaulting to the previous round's) and `status` (`open`, `drawn`, `archived`, `skipped`; status moved here from `rounds`). Members opt into each draw separately through `draw_participants`, and need at least one item of that type on their shelf to join.
+- **Communal shelves.** `draw_picks` is each draw's communal shelf: copies of the chosen shelf items, so history survives later shelf edits. The runtime cannot write it directly. The server picks a random sample with `selectCommunalShelf()` (`src/lib/communal-shelf.ts`) and stores it through `game_shelf_private.replace_draw_picks(draw, items)`. That function locks the draw and checks that the items come from current participants' own shelves in a fair split: everyone gives `min(per_member, shelf size)`, a short shelf's shortfall is made up by participants with spare items, and the spill-over is even (no participant who could give more has two fewer extras than another). The server re-selects whenever someone joins or leaves, a participant's shelf of that type changes, or the organizer changes the share size, until the deadline.
+- **Swaps.** `game_shelf_private.reject_assignment(assignment)` lets a recipient swap a revealed assignment they say they've already played, watched or heard, until the next round opens. It picks at random another of the same contributor's picks nobody has, otherwise an item from the rest of their shelf (added to the communal shelf as a `replacement` pick). The title must not be assigned to anyone else in the draw, must not be one the recipient has had, and must suit their platforms if it's a game. The rejected title goes into `consumed_items`, and later draws never give it to them again. Notes keep a `pick_id`, so notes about a swapped-away item stay with it.
+- **Rooms.** `room_layouts` stores each member's room design as JSON (palette and furniture), validated by `parseRoomDesign()` in `src/lib/room-design.ts`; the database bounds its shape and size. Owners write their own; club members can read them.
+- **Opening rounds.** An organizer can open the next round once the latest round's deadline has passed. Its draws that ran become `archived` (ending swaps), and draws never run become `skipped`. `admin_create_round` does the same, and creates the three draws with its `nomination_limit` as the share size.
+- **Data migration.** In the same transaction: each member's latest copy of every nominated title becomes a shelf item. Every round gets a game draw with the round's old status, its participants and its participants' game nominations as picks (keeping their IDs, so assignments map directly). Film and music draws are `open` in an open round and `skipped` in earlier ones. Assignments move to `draw_id` and `pick_id`, notes gain `pick_id`, and `nominations`, `participants`, `rounds.status` and `rounds.max_nominations` are dropped. The admin desk's JSON keeps its shape, reading the game draw. `tests/database/personal-rooms.test.ts` migrates a populated 007 database to check this.

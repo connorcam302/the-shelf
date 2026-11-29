@@ -10,8 +10,8 @@ import { loadEnvConfig } from '@next/env';
 import { backfillArtwork } from '../../scripts/database/backfill-artwork.mjs';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase } from '../../src/server/database';
-import { addNomination, createRound } from '../../src/server/club-repository';
-import { canActorReadArtwork, getArtworkAsset, recordArtworkAsset, recordMemberArtworkAsset, setNominationArtwork } from '../../src/server/artwork-repository';
+import { addShelfItem } from '../../src/server/club-repository';
+import { canActorReadArtwork, getArtworkAsset, recordArtworkAsset, recordMemberArtworkAsset, setShelfItemArtwork } from '../../src/server/artwork-repository';
 
 loadEnvConfig(process.cwd());
 
@@ -56,35 +56,30 @@ test('artwork asset records are scoped to club members', async t => {
       assert.equal((await getArtworkAsset(bob, asset.id))?.storageKey, keyA);
     });
 
-    await t.test('nominations reference artwork from their own club only', async () => {
-      const round = await createRound(alice, club, {
-        month: '2026-12-01', title: 'Test round', submissionDeadline: new Date(Date.now() + 86400000).toISOString(),
-        revealAt: new Date(Date.now() + 172800000).toISOString(), maxNominations: 3,
-      });
-      const nomination = await addNomination(alice, round.id, { title: 'Outer Wilds', cover: '', platforms: ['PC'], hours: 15, note: 'A gem.', color: '#405b4e' });
-      await setNominationArtwork(alice, nomination.id, assetId);
-      const { rows } = await owner!.query('SELECT artwork_asset_id, cover FROM game_shelf.nominations WHERE id=$1', [nomination.id]);
+    await t.test('shelf items reference artwork from their own club only', async () => {
+      const item = await addShelfItem(alice, { title: 'Outer Wilds', cover: '', platforms: ['PC'], hours: 15, note: 'A gem.', color: '#405b4e' });
+      await setShelfItemArtwork(alice, item.id, assetId);
+      const { rows } = await owner!.query('SELECT artwork_asset_id, cover FROM game_shelf.shelf_items WHERE id=$1', [item.id]);
       assert.deepEqual(rows[0], { artwork_asset_id: assetId, cover: `/api/artwork/${keyA}/display.webp` });
-      await assert.rejects(setNominationArtwork(bob, nomination.id, assetId), /unavailable/, 'only the contributor can change it');
+      await assert.rejects(setShelfItemArtwork(bob, item.id, assetId), /unavailable/, 'only the owner can change it');
       const foreign = await recordArtworkAsset(outsider, otherClub, stored(keyB));
-      await assert.rejects(setNominationArtwork(alice, nomination.id, foreign.id), /unavailable/, 'another club’s asset is invisible');
-      await assert.rejects(owner!.query('UPDATE game_shelf.nominations SET artwork_asset_id=$1 WHERE id=$2', [foreign.id, nomination.id]), /nominations_artwork_same_club/);
-      await setNominationArtwork(alice, nomination.id, null);
-      assert.equal((await owner!.query('SELECT cover FROM game_shelf.nominations WHERE id=$1', [nomination.id])).rows[0].cover, '');
+      await assert.rejects(setShelfItemArtwork(alice, item.id, foreign.id), /unavailable/, 'another club’s asset is invisible');
+      await assert.rejects(owner!.query('UPDATE game_shelf.shelf_items SET artwork_asset_id=$1 WHERE id=$2', [foreign.id, item.id]), /shelf_items_artwork_same_club/);
+      await setShelfItemArtwork(alice, item.id, null);
+      assert.equal((await owner!.query('SELECT cover FROM game_shelf.shelf_items WHERE id=$1', [item.id])).rows[0].cover, '');
     });
 
-    await t.test('uploads record against the member’s own club and link when nominated', async () => {
+    await t.test('uploads record against the member’s own club and link when shelved', async () => {
       const keyC = 'c'.repeat(64);
       const asset = await recordMemberArtworkAsset(bob, stored(keyC));
       assert.equal(asset.clubId, club);
       assert.equal(await canActorReadArtwork(alice, keyC), true);
       assert.equal(await canActorReadArtwork(outsider, keyC), false);
-      const [round] = (await owner!.query("SELECT id FROM game_shelf.rounds WHERE club_id=$1 AND status='open'", [club])).rows;
-      const nominated = await addNomination(bob, round.id, { title: 'Celeste', cover: asset.urls.display, platforms: ['PC'], hours: 8, note: 'Climb it.', color: '#405b4e' });
-      const { rows } = await owner!.query('SELECT artwork_asset_id FROM game_shelf.nominations WHERE id=$1', [nominated.id]);
+      const shelved = await addShelfItem(bob, { title: 'Celeste', cover: asset.urls.display, platforms: ['PC'], hours: 8, note: 'Climb it.', color: '#405b4e' });
+      const { rows } = await owner!.query('SELECT artwork_asset_id FROM game_shelf.shelf_items WHERE id=$1', [shelved.id]);
       assert.equal(rows[0].artwork_asset_id, asset.id);
       await assert.rejects(
-        addNomination(bob, round.id, { title: 'Hades', cover: `/api/artwork/${keyB}/display.webp`, platforms: ['PC'], hours: 20, note: 'Again.', color: '#405b4e' }),
+        addShelfItem(bob, { title: 'Hades', cover: `/api/artwork/${keyB}/display.webp`, platforms: ['PC'], hours: 20, note: 'Again.', color: '#405b4e' }),
         /cover art is unavailable/, 'another club’s upload cannot be claimed by URL');
     });
 
@@ -94,16 +89,15 @@ test('artwork asset records are scoped to club members', async t => {
       try {
         await mkdir(path.join(dir, 'dd', keyD), { recursive: true });
         await sharp({ create: { width: 300, height: 450, channels: 3, background: '#405b4e' } }).webp().toFile(path.join(dir, 'dd', keyD, 'display.webp'));
-        const [round] = (await owner!.query("SELECT id FROM game_shelf.rounds WHERE club_id=$1 AND status='open'", [club])).rows;
-        const insert = (title: string, key: string) => owner!.query(`INSERT INTO game_shelf.nominations (round_id, club_id, contributor_id, title, normalized_title, cover, platforms, hours, note, color)
-          VALUES ($1,$2,$3,$4,'',$5,ARRAY['PC'],5,'Old upload.','#405b4e') RETURNING id`, [round.id, club, alice, title, `/api/artwork/${key}/display.webp`]);
+        const insert = (title: string, key: string) => owner!.query(`INSERT INTO game_shelf.shelf_items (club_id, owner_id, media_type, title, normalized_title, cover, platforms, hours, note, color)
+          VALUES ($1,$2,'game',$3,'x',$4,ARRAY['PC'],5,'Old upload.','#405b4e') RETURNING id`, [club, alice, title, `/api/artwork/${key}/display.webp`]);
         const { rows: [legacy] } = await insert('Firewatch', keyD);
         const { rows: [lost] } = await insert('Journey', keyE);
         assert.equal(await canActorReadArtwork(bob, keyD), false, 'unrecorded uploads are not served');
         const result = await backfillArtwork(ownerUrl.toString(), dir);
         assert.deepEqual(result, { linked: 1, missingFiles: [lost.id], failed: [] });
         assert.equal(await canActorReadArtwork(bob, keyD), true);
-        const { rows: [linked] } = await owner!.query('SELECT a.width, a.height FROM game_shelf.nominations n JOIN game_shelf.artwork_assets a ON a.id = n.artwork_asset_id WHERE n.id=$1', [legacy.id]);
+        const { rows: [linked] } = await owner!.query('SELECT a.width, a.height FROM game_shelf.shelf_items n JOIN game_shelf.artwork_assets a ON a.id = n.artwork_asset_id WHERE n.id=$1', [legacy.id]);
         assert.deepEqual(linked, { width: 300, height: 450 });
         assert.deepEqual(await backfillArtwork(ownerUrl.toString(), dir), { linked: 0, missingFiles: [lost.id], failed: [] }, 're-running skips linked covers');
       } finally { await rm(dir, { recursive: true, force: true }); }

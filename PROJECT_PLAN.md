@@ -6,6 +6,10 @@ The initial local prototype is implemented. It includes the responsive Three.js 
 
 The first shelf milestone is complete, with the local workflows needed to evaluate the experience. Direct Google authentication through Better Auth, PostgreSQL sessions, protected pages/API and sign-out are implemented; Google OAuth credentials and Dokploy environment configuration are still needed to activate and verify a real login. Shared discussions, scheduled reveal, pairing history, and multi-month history remain pending; invitations, membership authorization and shared PostgreSQL data are implemented (see the 29 November 2026 update). The application is self-hosted on Dokploy at gameshelf.connorcampbell.dev. See README.md for startup instructions, Google sign-in setup and prototype boundaries.
 
+## Build Progress: 29 November 2026 (personal rooms)
+
+Each member now has their own room (`/room`) with lasting games, films and music shelves, and can customise its wall, woodwork, floor and curtain colours and add, recolour, move and turn furniture on a top-down floor plan. Every month has three independent draws (games, films, music). Each draw's communal shelf is a random, equal share of its participants' shelves, set by the organizer per round. A short shelf's shortfall spills over evenly to the others, and the shelf is reshuffled whenever someone joins or leaves. A recipient who has already played, watched or heard their assignment can swap it for another item from the same contributor, and won't be drawn that title again. See [docs/DATABASE.md](docs/DATABASE.md#personal-rooms-migration-008).
+
 ## 1. Product Summary
 
 The Shelf is a private, invite-only game club for one group of friends. Each month, members opt in and submit games they recommend. When the submission period closes, every participant receives one game submitted by someone else.

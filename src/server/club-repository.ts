@@ -42,7 +42,12 @@ async function currentDraw(transaction: ActorTransaction, clubId: string, mediaT
   return row;
 }
 
-export type NewRound = { month: string; title: string; submissionDeadline: string; revealAt: string; perMember?: Partial<Record<MediaType, number>> };
+/** Clubs the actor belongs to (row-level security does the filtering). */
+export async function listClubs(actorId: string): Promise<{ id: string; name: string }[]> {
+  return withActor(actorId, transaction => transaction.select({ id: clubs.id, name: clubs.name }).from(clubs).orderBy(asc(clubs.createdAt)));
+}
+
+export type NewRound ={ month: string; title: string; submissionDeadline: string; revealAt: string; perMember?: Partial<Record<MediaType, number>> };
 
 /** Organizer only (RLS): inserts a round and its three draws in the caller's transaction. */
 export async function insertRound(transaction: ActorTransaction, clubId: string, input: NewRound): Promise<{ id: string }> {

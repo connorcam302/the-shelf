@@ -272,6 +272,10 @@ BEGIN
     RAISE EXCEPTION 'A shelf item cannot be moved to another member or shelf.' USING ERRCODE = '23514';
   END IF;
   NEW.normalized_title := lower(regexp_replace(normalize(NEW.title, NFKC), '[^[:alnum:]]', '', 'g'));
+  -- Serialize additions to one shelf, so concurrent requests can't overfill it.
+  IF TG_OP = 'INSERT' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.club_id::text || ':' || NEW.owner_id::text || ':' || NEW.media_type, 8));
+  END IF;
   IF TG_OP = 'INSERT' AND (
     SELECT count(*) FROM game_shelf.shelf_items
     WHERE club_id = NEW.club_id AND owner_id = NEW.owner_id AND media_type = NEW.media_type
