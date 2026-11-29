@@ -4,7 +4,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import pg from 'pg';
 import nextEnv from '@next/env';
 
-export async function migrate(connectionString, { quiet = false } = {}) {
+/** Applies pending migrations in order. `through` (a file name) stops after that migration, for upgrade tests. */
+export async function migrate(connectionString, { quiet = false, through } = {}) {
   if (!connectionString) throw new Error('Set MIGRATION_DATABASE_URL to the database owner connection.');
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
   await client.connect();
@@ -16,7 +17,7 @@ export async function migrate(connectionString, { quiet = false } = {}) {
         name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
       );`);
     const directory = new URL('../../db/migrations/', import.meta.url);
-    const files = (await readdir(directory)).filter(file => /^\d+_.*\.sql$/.test(file)).sort();
+    const files = (await readdir(directory)).filter(file => /^\d+_.*\.sql$/.test(file) && (!through || file <= through)).sort();
     for (const name of files) {
       const sql = await readFile(new URL(name, directory), 'utf8');
       const checksum = createHash('sha256').update(sql).digest('hex');

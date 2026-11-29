@@ -5,6 +5,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { loadEnvConfig } from '@next/env';
 import * as schema from '../../src/db/schema';
 import { demoGames, demoMembers, normalizeTitle } from '../../src/lib/club';
+import { selectCommunalShelf } from '../../src/lib/communal-shelf';
+import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection } from '../../src/lib/media';
 import { devLoginIds, devLoginUsers, isDevLoginEnabled } from '../../src/lib/auth/dev-login';
 
 loadEnvConfig(fileURLToPath(new URL('../../', import.meta.url)));
@@ -35,20 +37,37 @@ async function seed() {
         title: now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' }),
         submissionDeadline: sql`now() + interval '7 days'`, revealAt: sql`now() + interval '8 days'`,
       });
-      for (const member of demoMembers) {
-        await transaction.insert(schema.participants).values({ roundId, clubId, userId: memberIds.get(member.id)! });
+      // Everyone's own shelves: the whole demo collection, games, films and albums.
+      const collection = upgradeMediaCollection(demoGames);
+      const itemIds = new Map<string, string>();
+      for (const item of collection) {
+        const [row] = await transaction.insert(schema.shelfItems).values({
+          clubId, ownerId: memberIds.get(item.contributorId)!, mediaType: mediaTypeOf(item), title: item.title,
+          normalizedTitle: normalizeTitle(item.title), creator: item.creator ?? '', cover: item.cover, platforms: item.platforms,
+          hours: item.hours, note: item.note, color: item.color, igdbId: item.igdbId ?? null,
+        }).returning({ id: schema.shelfItems.id });
+        itemIds.set(item.id, row.id);
       }
-      // Two nominations per person fit the production three-game limit.
-      for (const game of demoGames.slice(0, 8)) {
-        await transaction.insert(schema.nominations).values({
-          roundId, clubId, contributorId: memberIds.get(game.contributorId)!, title: game.title, normalizedTitle: normalizeTitle(game.title),
-          cover: game.cover, platforms: game.platforms, hours: game.hours, note: game.note, color: game.color,
-        });
+      // Every member joins each draw; its communal shelf is a fair random share of their shelves.
+      const members = demoMembers.map(member => ({ ...member, id: memberIds.get(member.id)! }));
+      for (const mediaType of MEDIA_TYPES) {
+        const [draw] = await transaction.insert(schema.draws).values({ roundId, clubId, mediaType, perMember: 3 }).returning({ id: schema.draws.id });
+        for (const member of members) await transaction.insert(schema.drawParticipants).values({ drawId: draw.id, clubId, userId: member.id });
+        const items = collection.filter(item => mediaTypeOf(item) === mediaType)
+          .map(item => ({ ...item, id: itemIds.get(item.id)!, contributorId: memberIds.get(item.contributorId)! }));
+        const { picks } = selectCommunalShelf({ participants: members, items, perMember: 3, mediaType });
+        for (const [position, pick] of picks.entries()) {
+          await transaction.insert(schema.drawPicks).values({
+            drawId: draw.id, clubId, contributorId: pick.contributorId, shelfItemId: pick.id, position: position + 1, mediaType,
+            title: pick.title, normalizedTitle: normalizeTitle(pick.title), creator: pick.creator ?? '', cover: pick.cover,
+            platforms: pick.platforms, hours: pick.hours, note: pick.note, color: pick.color, igdbId: pick.igdbId ?? null,
+          });
+        }
       }
       return true;
     });
-    console.log(inserted ? `Seeded 4 demo members and 8 nominations. Club: ${clubId}; round: ${roundId}`
-      : 'Demo club already exists. Saved nominations, draws and notes were preserved.');
+    console.log(inserted ? `Seeded 4 demo members, their shelves and this month’s draws. Club: ${clubId}; round: ${roundId}`
+      : 'Demo club already exists. Saved shelves, rooms, draws and notes were preserved.');
     if (isDevLoginEnabled()) {
       await seedDevLoginAccounts(client);
       console.log(`Dev login: ${devLoginUsers.length} dummy accounts are ready on /login.`);

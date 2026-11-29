@@ -5,24 +5,37 @@ import { invitationLink, parseClubAction, parseNomination, roundMonthName, valid
 const game = { title: ' Outer Wilds ', mediaType: 'game', cover: '/covers/outer-wilds.jpg', platforms: ['PC'], hours: 16, note: 'Go in blind.', color: '#405b4e' };
 
 test('member actions discard client-supplied identities', () => {
-  const parsed = parseClubAction({ action: 'nominate', actorId: 'you', userId: 'x', nomination: { ...game, id: 'forged', contributorId: 'someone-else', clubId: 'c', roundId: 'r' } });
-  assert.ok(typeof parsed !== 'string' && parsed.action === 'nominate');
-  assert.deepEqual(Object.keys(parsed.nomination).sort(), ['color', 'cover', 'hours', 'mediaType', 'note', 'platforms', 'title']);
-  assert.equal(parsed.nomination.title, 'Outer Wilds');
-  assert.deepEqual(parseClubAction({ action: 'join', memberId: 'someone-else' }), { action: 'join' });
-  assert.deepEqual(parseClubAction({ action: 'draw', roundId: 'other-round' }), { action: 'draw' });
+  const parsed = parseClubAction({ action: 'add-item', actorId: 'you', userId: 'x', item: { ...game, id: 'forged', contributorId: 'someone-else', clubId: 'c', ownerId: 'o' } });
+  assert.ok(typeof parsed !== 'string' && parsed.action === 'add-item');
+  assert.deepEqual(Object.keys(parsed.item).sort(), ['color', 'cover', 'hours', 'mediaType', 'note', 'platforms', 'title']);
+  assert.equal(parsed.item.title, 'Outer Wilds');
+  assert.deepEqual(parseClubAction({ action: 'join-draw', mediaType: 'film', memberId: 'someone-else' }), { action: 'join-draw', mediaType: 'film' });
+  assert.deepEqual(parseClubAction({ action: 'draw', mediaType: 'music', roundId: 'other-round', drawId: 'x' }), { action: 'draw', mediaType: 'music' });
 });
 
+const assignment = '6f1c3c8e-4b8f-4f39-9a51-0b1b8e0a6d2a';
+
 test('member actions validate shapes and reject unknown actions', () => {
-  for (const value of [null, [], 'join', {}, { action: 'promote' }, { action: 'remove', nominationId: 'you' }, { action: 'revoke-invitation', invitationId: '1' },
-    { action: 'progress', progress: 'Done' }, { action: 'note', body: '   ' }, { action: 'note', body: 'x'.repeat(1001) },
+  for (const value of [null, [], 'join', {}, { action: 'promote' }, { action: 'join' }, { action: 'nominate', nomination: game },
+    { action: 'remove-item', itemId: 'you' }, { action: 'revoke-invitation', invitationId: '1' },
+    { action: 'join-draw' }, { action: 'join-draw', mediaType: 'book' }, { action: 'draw' },
+    { action: 'set-draw-size', mediaType: 'game', perMember: 0 }, { action: 'set-draw-size', mediaType: 'game', perMember: 11 },
+    { action: 'set-draw-size', mediaType: 'game', perMember: 2.5 },
+    { action: 'progress', assignmentId: assignment, progress: 'Done' }, { action: 'progress', progress: 'Playing' },
+    { action: 'note', assignmentId: assignment, body: '   ' }, { action: 'note', assignmentId: assignment, body: 'x'.repeat(1001) },
+    { action: 'reject' }, { action: 'reject', assignmentId: 'mine' }, { action: 'save-room', design: 'cosy' },
     { action: 'open-round', month: '2026-13', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z' },
-    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-02T00:00:00Z', revealAt: '2026-12-01T00:00:00Z' }]) {
+    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-02T00:00:00Z', revealAt: '2026-12-01T00:00:00Z' },
+    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z', perMember: { game: 20 } }]) {
     assert.equal(typeof parseClubAction(value), 'string', JSON.stringify(value));
   }
-  assert.deepEqual(parseClubAction({ action: 'progress', progress: 'Playing' }), { action: 'progress', progress: 'Playing' });
+  assert.deepEqual(parseClubAction({ action: 'progress', assignmentId: assignment, progress: 'Playing' }), { action: 'progress', assignmentId: assignment, progress: 'Playing' });
+  assert.deepEqual(parseClubAction({ action: 'reject', assignmentId: assignment }), { action: 'reject', assignmentId: assignment });
+  assert.deepEqual(parseClubAction({ action: 'set-draw-size', mediaType: 'film', perMember: 8 }), { action: 'set-draw-size', mediaType: 'film', perMember: 8 });
   assert.deepEqual(parseClubAction({ action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T20:00:00+01:00', revealAt: '2026-12-09T20:00:00+01:00' }),
     { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00.000Z', revealAt: '2026-12-09T19:00:00.000Z' });
+  assert.deepEqual(parseClubAction({ action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00Z', revealAt: '2026-12-09T19:00:00Z', perMember: { game: 4, book: 2 } }),
+    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00.000Z', revealAt: '2026-12-09T19:00:00.000Z', perMember: { game: 4 } });
 });
 
 test('nominations enforce media-specific fields before reaching the database', () => {

@@ -4,7 +4,7 @@ import { getSiteOrigin } from '@/lib/auth/config';
 import { createAdminInvitation, createAdminMember, createAdminRound, getAdminSnapshot, linkAdminMember,
   revokeAdminInvitation, updateAdminMember } from '@/server/admin-repository';
 import { getAdminAccess, getClubAccess } from '@/server/club-access';
-import { ClubDataError, drawRound } from '@/server/club-repository';
+import { ClubDataError, drawType } from '@/server/club-repository';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
 export const runtime = 'nodejs';
@@ -40,7 +40,7 @@ async function perform(sessionToken: string, action: AdminAction): Promise<{ inv
       // Draws run as the administrator's own organizer membership, under row security.
       const access = await getClubAccess();
       if (access.kind !== 'member') return json({ error: 'Link your account to an organizer in this club to run its draw.' }, 403);
-      try { await drawRound(access.memberId, action.roundId); }
+      try { await drawType(access.memberId, 'game', action.roundId); }
       catch (error) {
         if (error instanceof Error && !(error instanceof ClubDataError) && !('code' in error)) throw new ClubDataError(error.message, 409);
         throw error;
