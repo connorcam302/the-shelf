@@ -17,6 +17,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/app/` | Routes. Each club `page.tsx` is a thin server component that calls `requireMember()` and renders a client component from `src/components/`. |
 | `src/app/api/auth/[...all]/` | Better Auth handler (OAuth redirects, callback, session, sign-out). |
 | `src/app/api/club/` | Member API. `GET` returns the actor's club snapshot; `POST {action}` joins/leaves, nominates/removes, draws, saves progress/notes, opens rounds and manages invitations. Actor from the session only. |
+| `src/app/api/admin/` | Admin desk API. `GET` returns the admin snapshot; `POST {action}` creates/updates/links members, creates rounds, issues/revokes invitations and runs draws. Owner-granted admins only. |
 | `src/app/api/invitations/accept/` | `POST {token, platforms}`: accepts an invitation for the signed-in Google account. |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
 | `src/app/api/health/` | Database readiness probe used by the Dokploy healthcheck. |
@@ -26,10 +27,10 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/lib/auth/` | Auth config from env (`config.ts`), session helpers (`server.ts`), safe redirect handling (`redirect.ts`), user shaping and storage keys (`user.ts`). |
 | `src/components/` | All client UI: shell, provider, pages, 3D scene parts. |
 | `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), member API types and request validation (`club-api.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
-| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`), membership, invitations and snapshots (`club-membership.ts`), per-request access resolution (`club-access.ts`), page guard (`require-member.tsx`), API helpers (`member-api.ts`). |
+| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`), membership, invitations and snapshots (`club-membership.ts`), admin desk operations (`admin-repository.ts`), per-request member and admin access resolution (`club-access.ts`), page guard (`require-member.tsx`), API helpers (`member-api.ts`). |
 | `src/db/schema.ts` | Drizzle table mappings (types for queries only — not the source of truth for schema). |
 | `db/migrations/` | Numbered, checksummed SQL migrations. **Authoritative** schema, RLS, grants, triggers. |
-| `scripts/database/` | Local setup, migrate, runtime-role provisioning, demo seed, owner-run organizer invitation (`invite-organizer.mjs`). |
+| `scripts/database/` | Local setup, migrate, runtime-role provisioning, demo seed, owner-run organizer invitation (`invite-organizer.mjs`) and admin grants (`grant-admin.mjs`). |
 | `scripts/capture*.mjs`, `profile-shelf.mjs` | Playwright screenshot/profiling helpers that write to `.impeccable/review/`. |
 | `scripts/verify-auth.mjs` | End-to-end auth verification against an isolated database (`bun run test:auth`). |
 | `tests/*.spec.ts` | Playwright browser tests (need a running server). |
@@ -46,6 +47,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `/month` | `month-page.tsx` + `monthly-reveal.tsx` | Join the draw, run it, unwrap the assignment, track progress and notes. Opens as a panel over the room in 3D. |
 | `/people` | `people-page.tsx` | Members directory. Also a panel over the room. |
 | `/login` | `app/login/page.tsx` | Google sign-in. |
+| `/admin` | `app/admin/page.tsx` + `admin-panel.tsx` | Club administration desk (Overview, People & access, Rounds). A 404 for anyone who isn't an owner-granted admin; it renders outside the room shell. |
 | `/invite` | `app/invite/page.tsx` + `invite-accept.tsx` | Accept an invitation. The token is in the URL fragment (`/invite#<token>`), moved into `sessionStorage` so it survives Google sign-in and never reaches the server until the accept request. |
 
 `requireMember(returnTo)` redirects anonymous visitors to `/login?next=…` when auth is required, and returns the “You’re not a member yet” gate (`club-gate.tsx`) for signed-in accounts without a membership or when the club can’t load. `safeReturnPath` limits return destinations to the club pages and `/invite`.
@@ -116,9 +118,10 @@ Schema changes: add a new numbered SQL file in `db/migrations/` and update `src/
 - **Organizer checks.** `draw`, `open-round`, `invite` and `revoke-invitation` are refused with 403 by the route for members, and RLS/repository checks enforce the same rule independently.
 - **Rounds.** An organizer opens a round with a month, nomination deadline and reveal time (one open round at a time). Saved draws stay immutable (existing database rule), so the preview's “Reset demo draw” has no shared equivalent; the organizer opens the next round instead. Assignments are hidden until `reveal_at`, including from the organizer's ordinary view.
 - **CSRF.** Cookie-authenticated POSTs require a same-origin `Origin` header, reject any `Sec-Fetch-Site` other than `same-origin`, and require a JSON content type (`sameOriginJson()`); sessions are also `SameSite=Lax`.
+- **Admin desk.** Administrators are a separate, owner-granted allowlist (`game_shelf_private.admin_accounts`, migration 007, `bun run db:grant-admin`), independent of club roles. `getAdminAccess()` checks the session; every `admin_*` function then takes the session token and re-checks the session and allowlist inside PostgreSQL, so naming an account or member ID never grants admin rights. Admins can add members, edit names/initials/platforms/roles (a club keeps at least one organizer), link or unlink a signed-in Google account to a member, open rounds (one open round per club), issue member or organizer invitation links and revoke them. Draws from the desk run as the admin's own organizer membership under RLS. `/api/admin` uses the same `sameOriginJson()` checks and fixed error messages.
 - **Errors.** `errorResponse()` maps repository/PostgreSQL errors to fixed messages and logs only error codes. Session tokens and invitation tokens are never logged.
 
-Not yet built: removing members or changing roles from the UI (owner SQL only), editing platforms after joining, multiple clubs per account (the oldest membership is used), shared discussion, scheduled automation and history of past rounds (the UI shows the latest round only).
+Not yet built: removing members entirely (owner SQL), members editing their own platforms, multiple clubs per account (the oldest membership is used), shared discussion, scheduled automation and history of past rounds (the UI shows the latest round only).
 
 ## Security headers
 

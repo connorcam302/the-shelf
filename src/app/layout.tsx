@@ -5,7 +5,7 @@ import AuthSession from '@/components/auth-session';
 import ClubShell from '@/components/club-shell';
 import { getAuthUser } from '@/lib/auth/server';
 import type { ClubSnapshot } from '@/lib/club-api';
-import { getClubAccess, loadClubSnapshot } from '@/server/club-access';
+import { getAdminAccess, getClubAccess, loadClubSnapshot } from '@/server/club-access';
 import { connection } from 'next/server';
 
 export const metadata: Metadata = {
@@ -21,5 +21,5 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const snapshot: ClubSnapshot | null = access.kind === 'member' ? await loadClubSnapshot(access.memberId) : null;
   // Production and signed-in non-members never fall back to the browser-local preview.
   const mode: ClubMode = access.kind === 'preview' ? 'preview' : snapshot ? 'club' : 'closed';
-  return <html lang="en"><body>{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell>{children}</ClubShell></ClubProvider></body></html>;
+  return <html lang="en"><body>{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
 }

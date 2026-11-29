@@ -61,6 +61,7 @@ Templates: `.env.example` (local) and `.env.dokploy.example` (deployment).
 | `bun run db:start` / `db:stop` | Start/stop the local DB container (volume preserved). |
 | `bun run db:migrate` / `db:role` | Apply migrations / provision the runtime role (owner URL). |
 | `bun run db:seed` | Optional demo data in the database. Never run in production. |
+| `bun run db:grant-admin` | Owner-only: grants club administration (`/admin`) to a verified Google account that has signed in (`--email`, `--revoke`). |
 | `bun run db:invite-organizer` | Owner-only: creates the club if none exists and prints a single-use organizer invitation link (`--club <id>`, `--club-name`, `--days 1–30`, `--origin`). Also works inside the production image. |
 | `node scripts/capture*.mjs` | Desktop + mobile screenshots of specific surfaces into `.impeccable/review/` (needs a running dev server). |
 

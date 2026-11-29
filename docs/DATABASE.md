@@ -33,7 +33,9 @@ bun run db:invite-organizer --club-name "The Shelf"
 
 It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off container of the app image with `MIGRATION_DATABASE_URL` set; the long-running app never receives the owner URL.
 
-The organizer then invites members from **Our people → Create invitation link** and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; promoting someone, removing a member or changing platforms is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
+To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
+
+The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
@@ -177,3 +179,7 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 ## Membership migration
 
 `004_membership_invitations.sql` adds `game_shelf_private.identities` (Google subject → club user, unreadable by the runtime), `game_shelf.invitations` (token hashes, expiry, acceptance and revocation, with organizer-scoped RLS and column-level grants that hide the hash), and three owner-defined functions: `session_identity()` (private), `session_member()` and `accept_invitation()` (executable by the runtime). Both executable functions accept only a live Better Auth session token for a verified Google account, so the runtime cannot mint members from an arbitrary email or ID. Readiness now also checks the invitations table. Run the normal migration job before deploying, then bootstrap the organizer as above. Existing seeded users and memberships are unchanged.
+
+## Admin desk migration
+
+`007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.

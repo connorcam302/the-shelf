@@ -20,6 +20,12 @@ colors:
   case-seam: "#3d4347"
   case-tab: "#15191c"
   case-sleeve: "#e4e9ec"
+  admin-ground: "oklch(95.5% .013 78)"
+  admin-rail: "oklch(27% .035 150)"
+  admin-rail-active: "oklch(35% .046 151)"
+  admin-rail-text: "oklch(82% .018 145)"
+  admin-walnut: "oklch(44% .055 55)"
+  admin-walnut-soft: "oklch(72% .035 58)"
 typography:
   display:
     fontFamily: "Fraunces, Georgia, serif"
@@ -44,6 +50,16 @@ typography:
   label-small:
     fontFamily: "DM Sans, sans-serif"
     fontSize: "11px"
+    fontWeight: 400
+  admin-section:
+    fontFamily: "Fraunces, Georgia, serif"
+    fontSize: "21px"
+    fontWeight: 500
+    lineHeight: 1.2
+    letterSpacing: "-.025em"
+  admin-operational:
+    fontFamily: "DM Sans, sans-serif"
+    fontSize: "12px"
     fontWeight: 400
   printed-title:
     fontFamily: "Fraunces, Georgia, serif"
@@ -154,6 +170,21 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.small}"
     padding: "7px 10px"
+  admin-rail:
+    backgroundColor: "{colors.admin-rail}"
+    textColor: "{colors.admin-rail-text}"
+    width: "236px"
+    padding: "30px 18px 20px"
+  admin-card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.field}"
+    padding: "24px"
+  admin-status:
+    backgroundColor: "{colors.sage}"
+    textColor: "{colors.green}"
+    typography: "{typography.admin-operational}"
+    padding: "4px 7px"
 ---
 
 # Design System: The Shelf
@@ -166,6 +197,8 @@ Warm paper, quiet forest green, and walnut shelving create a familiar place for 
 
 Physical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The ordinary Simple view uses cream surfaces and fine dividers. The complete semantic 2D shelf is an equal way to use the product; reduced motion selects it and removes transitions. This documents the implemented local prototype, whose sample friends and device-local state are labeled in the interface.
 
+The admin surface translates the same materials into a quieter operations desk: a deep forest rail frames warm paper, walnut dividers give dense records structure, and serif headings preserve the product voice without decorative eyebrow kickers. Access and round readiness stay explicit in compact rows, badges, counts, and plain-language labels.
+
 **Key Characteristics:**
 
 - Warm paper and forest-green controls.
@@ -173,6 +206,7 @@ Physical depth belongs to the shared room, its walnut furniture, and its boxes. 
 - Tactile walnut shelves and modest box selection motion.
 - Small serif headings paired with practical sans labels.
 - Complete 2D, keyboard, touch, and reduced-motion paths.
+- A forest admin rail, warm operational ground, and compact text-labeled status rows.
 
 ## Colors
 
@@ -194,8 +228,13 @@ The palette is low-chroma and warm, with muted green marking actions and partici
 - **Paper divider** (`line`): quiet borders and separators.
 - **Chalk wall** (`room-wall`): room-shell background and Simple view shelf room.
 - **Walnut** (`walnut`) and **lit wood edge** (`wood-edge`): 2D shelf planks and their top edge.
+- **Admin operational ground** (`admin-ground`): the slightly deeper warm paper beneath the back-office cards.
+- **Admin rail** (`admin-rail`), **active rail** (`admin-rail-active`), and **rail text** (`admin-rail-text`): the persistent desktop navigation and its selected state; on narrow screens the same material becomes the top strip.
+- **Admin walnut** (`admin-walnut`) and **soft admin walnut** (`admin-walnut-soft`): structural section rules and softened row dividers.
 
 **The Cover Color Rule.** Let cover artwork provide visual variety; keep action and selection colors consistent with the warm green and paper UI.
+
+**The Operational Material Rule.** Keep the admin desk inside the established forest, paper, sage, and walnut family; density comes from dividers and hierarchy, not a new dashboard palette.
 
 Three.js uses its own sRGB material values rather than CSS variables: procedural wood begins with `#78563f`, is tinted by `#b99a77`, and receives warm lights. Preserve this material vocabulary inside the scene; it is not a second set of UI tokens. Cover fallback and index-dot colors belong to individual game data.
 
@@ -214,8 +253,11 @@ Fraunces gives the brand, page title, selected game, and monthly reveal a soft b
 - **Body:** 14px DM Sans is the base. Paragraph line height is 1.65; quotes use 1.8, and form textareas use 1.6. The draw explanation is limited to 55ch.
 - **Label:** enabled action text is 12px at weight 500. Form labels and supporting metadata use 10–12px; supporting quotes become 13px on phones.
 - **Navigation:** 13px by default, weight 600 when active; 11px below 800px, then 12px when the phone navigation takes its own row.
+- **Admin hierarchy:** the page title remains responsive Fraunces at 28–40px; card section titles use 21px Fraunces. Operational copy, metadata, field labels, statuses, counts, and actions render at a 12px minimum in the admin shell.
 
 **The Two Voices Rule.** Use Fraunces for named places, games, and ritual headings; use DM Sans for tasks, facts, and controls.
+
+**The Operational Type Floor Rule.** In the admin shell, do not render supporting or actionable text below 12px. Start sections directly with a serif heading; do not add eyebrow kickers above them.
 
 **Printed case type** is a separate projection-aware scale, not ordinary page typography: the physical back starts from 38px title, 24px facts/contributor/footer, and 26px recommendation/return control in its 390 × 564px HTML texture. Below 360px, facts use 28px and recommendation/control text uses 30px. Back facts render at least 16px in tested 390px and 320px monthly views. A single keyboard-focusable scrolling content area keeps long titles, platforms, and recommendations readable without squeezing or truncation; the return control stays outside it.
 
@@ -239,6 +281,8 @@ Case inspection fits within the remaining reading rectangle rather than the enti
 
 Login keeps the room setting behind a paper reading form up to 490px wide, with 30px inset (24px on phones) and internal overflow. No new raster imagery is required by these overlays.
 
+The operations desk uses a 236px sticky rail beside a fluid work area. The main area has 28–64px responsive horizontal padding; its overview starts with three equal metrics, then uses a 1.4fr/.8fr working grid with 20px gaps. The attention queue spans both columns, while access rows and readiness share the next line. At 900px the rail becomes a top strip, navigation becomes a horizontal row, content becomes one column, and the user control moves to the top-right. At 650px metrics stack, cards use 20px inset, status moves beneath member identity, and round actions take a full row.
+
 ## Elevation & Depth
 
 Depth is a hybrid: physically lit wood and cases in the room, flat cream reading surfaces in Simple view, and opaque paper overlays above the full-screen Canvas. Small shadows lift the selected view segment and tactile paper objects. Room overlays use a shared soft separation shadow so text remains legible over physical scenery; ordinary cream reading panels retain their flat treatment.
@@ -255,6 +299,7 @@ Depth is a hybrid: physically lit wood and cases in the room, flat cream reading
 - **Status message (Simple view):** `0 6px 25px oklch(25% .03 155 / .18)`.
 - **Room overlay:** `0 12px 32px oklch(25% .025 70 / .15)` for search, submission, and route panels.
 - **Room feedback:** `0 8px 24px oklch(25% .025 70 / .15)` for notification and removal recovery.
+- **Admin card:** `0 10px 28px oklch(40% .025 70 / .035)` gives operational cards only a trace of separation from the warm ground.
 
 **The Material Depth Rule.** Use shadows to ground physical objects, temporary feedback, and paper overlays above the room; keep ordinary Simple view reading panels flat.
 
@@ -265,6 +310,8 @@ The 3D room's warm directional light and shadow coverage stay fixed across all t
 ## Shapes
 
 Containers are gently curved, with 12px Simple view room and reading-panel corners; the full-screen Canvas itself is edge-to-edge. The paper room header and search overlay use 10px corners. Controls are tighter at 7px, fields at 6px, notes and status messages at 8px, and the monthly strip at 9px. Small 4px corners serve icon controls and participation badges. Avatars and status dots are circular.
+
+Admin cards reuse the 6px field radius, while rail items, inline edit surfaces, date tiles, and access notes use compact 5px corners. Status labels are short capsules and identity marks remain circular. Walnut rules, not extra containers, divide headings and rows.
 
 The 3D cases use the tall 135:190 proportion of DVD/PS2-style packaging, with a slim black plastic shell, tight corners, a molded hinge, a two-part closure seam, and a clear cover sleeve. The printed insert wraps around to a titled spine and an artwork-backed recommendation layout; there is no invented console branding. Game cases keep an asymmetric physical silhouette in 2D: 2px on left corners and 4px on right corners, with a dark right edge. Details artwork uses a slightly larger 5px right edge. The taped room note has square paper corners and a small rotation; the 2D plank has a thin highlighted top edge.
 
@@ -318,6 +365,14 @@ Draw feedback is inline so no notification covers Unwrap or Skip. Once revealed,
 
 In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. Keep the visible demo banner and contextual preview wording; visual documentation must not imply accounts, invitations, or shared persistence already exist.
 
+### Admin Operations Desk
+
+The desktop rail holds the brand, three persistent destinations, counts, signed-in administrator, and return action. Its active destination combines a deeper forest fill with a 3px warm-walnut inset marker; at 900px it becomes the mobile top navigation strip without changing the destinations.
+
+Operational cards use cream fill, a fine paper border, 24px inset, 6px corners, and a walnut heading rule. Access rows are compact, directly actionable records: circular initials, identity and verified-email text, a worded access state, and a visible Manage action. Member edit controls expand below their row rather than hiding behind hover.
+
+Readiness always names the measured condition and states the count in words alongside the progress bar. Participation, nominations, assignments, deadlines, link state, role, and restricted-session state remain visible text; color and icons reinforce those labels but never replace them.
+
 ## Do's and Don'ts
 
 ### Do:
@@ -328,6 +383,8 @@ In Simple view, device-local actions announce a fixed green status message near 
 - **Do** keep the complete semantic 2D shelf and visible keyboard focus available.
 - **Do** show state with words or shapes as well as color.
 - **Do** preserve honest sample-data and device-local preview labels.
+- **Do** keep admin access rows compact and directly actionable, with identity, link state, role, and action visible together.
+- **Do** label readiness and restricted access in words alongside color, icons, counts, or progress.
 
 ### Don't:
 
@@ -336,6 +393,8 @@ In Simple view, device-local actions announce a fixed green status message near 
 - **Don't** replace the personal shelf with a generic SaaS dashboard.
 - **Don't** sacrifice clarity or access for 3D spectacle or camera motion.
 - **Don't** add room-overlay separation shadows to ordinary Simple view cream panels.
+- **Don't** add eyebrow kickers above admin section headings or shrink operational/supporting admin text below 12px.
+- **Don't** collapse the mobile admin navigation into an undiscoverable menu; preserve the visible top strip and its three destinations.
 
 
 ## Home workflow refinements

@@ -7,4 +7,4 @@ export function proxy() {
   return response;
 }
 
-export const config = { matcher: ['/', '/collection', '/month', '/people', '/login', '/invite', '/api/((?!auth|health).*)'] };
+export const config = { matcher: ['/', '/collection', '/month', '/people', '/login', '/invite', '/admin', '/api/((?!auth|health).*)'] };

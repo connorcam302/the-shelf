@@ -13,7 +13,7 @@ import { ClubDataError, createRound } from './club-repository';
  */
 // Session tokens are query parameters here: surface only PostgreSQL's own error, never Drizzle's
 // wrapper, whose message repeats the parameters.
-async function sessionQuery<T>(operation: (transaction: ActorTransaction) => Promise<T>): Promise<T> {
+export async function sessionQuery<T>(operation: (transaction: ActorTransaction) => Promise<T>): Promise<T> {
   try { return await getDatabase().transaction(operation); }
   catch (error) {
     if (error instanceof DrizzleQueryError) throw error.cause instanceof Error ? error.cause : new Error('Database query failed.');

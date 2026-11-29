@@ -1,4 +1,4 @@
-const clubPaths = new Set(['/', '/collection', '/month', '/people', '/invite']);
+const clubPaths = new Set(['/', '/collection', '/month', '/people', '/invite', '/admin']);
 
 export function safeReturnPath(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x1f]/.test(value)) return '/';

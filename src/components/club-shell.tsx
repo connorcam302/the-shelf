@@ -16,7 +16,7 @@ const navigation = [
   { href: '/people', label: 'Our people' },
 ];
 
-export default function ClubShell({ children }: { children: ReactNode }) {
+export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, changeView, inspectedId, scenePresentation } = useClub();
@@ -40,7 +40,7 @@ export default function ClubShell({ children }: { children: ReactNode }) {
   }, [panelOpen, immersive, router, scenePresentation?.inspectedId]);
 
   // Sign-in, invitations and the not-a-member gate render their own page, with no club data.
-  if (pathname === '/invite' || mode === 'closed') return <>{children}</>;
+  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
   if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
 
   return <div className={`app-shell ${home ? 'home-shell' : ''} ${immersive ? 'room-shell' : ''} ${panelOpen ? 'has-room-panel' : ''} ${inspectedId || scenePresentation?.inspectedId ? 'has-inspection' : ''}`}>
@@ -51,7 +51,7 @@ export default function ClubShell({ children }: { children: ReactNode }) {
       <nav aria-label="Main navigation">
         {navigation.map(({ href, label }) => <Link key={href} href={href} className={pathname === href ? 'active' : ''} aria-current={pathname === href ? 'page' : undefined} onClick={() => setShowForm(false)}>{label}</Link>)}
       </nav>
-      <div className="header-profile"><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} /></div>
+      <div className="header-profile"><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
     </header>
 
     <main id="main">

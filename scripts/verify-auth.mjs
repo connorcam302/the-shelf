@@ -267,6 +267,45 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Jamie’s pick', exact: true }).waitFor();
   console.log('PASS: the organizer’s draw, reveal timing, progress and notes persist in PostgreSQL through the UI.');
+  // The admin desk exists only for owner-granted accounts, and every call is checked by PostgreSQL.
+  const adminPost = (data, headers = {}) => context.request.post('/api/admin', {
+    headers: { Origin: baseUrl, 'Content-Type': 'application/json', ...headers }, data: typeof data === 'string' ? data : JSON.stringify(data),
+  });
+  const { rows: [verificationClub] } = await owner.query('SELECT id FROM game_shelf.clubs');
+  assert.equal((await context.request.get('/admin', { maxRedirects: 0 })).status(), 404, 'Organizers are not administrators.');
+  assert.equal((await context.request.get('/api/admin')).status(), 403);
+  assert.equal((await adminPost({ action: 'create-member', clubId: verificationClub.id, displayName: 'Nope', initials: 'N', platforms: ['PC'], role: 'member' })).status(), 403);
+  await promisify(execFile)(process.execPath, ['scripts/database/grant-admin.mjs', '--email', 'member-one@example.test'], {
+    env: { ...process.env, NODE_ENV: 'test', MIGRATION_DATABASE_URL: ownerUrl.toString() },
+  });
+  await page.goto('/people');
+  await page.getByRole('link', { name: 'Admin', exact: true }).click();
+  await page.waitForURL('**/admin');
+  await page.getByRole('heading', { name: 'Verification club', exact: true }).waitFor();
+  await mkdir('.impeccable/review/admin', { recursive: true });
+  await page.screenshot({ path: '.impeccable/review/admin/desktop.png', fullPage: true });
+  await page.getByRole('button', { name: /People/ }).click();
+  await page.getByRole('heading', { name: 'People & access', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Create invitation link', exact: true }).click();
+  const deskLink = new URL(await page.getByLabel('New invitation link', { exact: true }).inputValue());
+  assert.equal(deskLink.pathname, '/invite');
+  assert.match(deskLink.hash, /^#[A-Za-z0-9_-]{43}$/);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: '.impeccable/review/admin/desktop-people.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: '.impeccable/review/admin/mobile-people.png', fullPage: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  assert.equal((await adminPost({ action: 'invite' }, { Origin: 'https://evil.example' })).status(), 403);
+  assert.equal((await adminPost(JSON.stringify({ action: 'create-invitation', clubId: verificationClub.id }), { 'Content-Type': 'text/plain' })).status(), 415);
+  const created = await adminPost({ action: 'create-member', clubId: verificationClub.id, displayName: 'Robin Late', initials: 'RL', platforms: ['PC', 'Xbox'], role: 'member', adminId: 'someone-else' });
+  assert.equal(created.status(), 200, await created.text());
+  const robin = (await created.json()).snapshot.members.find(member => member.displayName === 'Robin Late');
+  assert.equal((await adminPost({ action: 'link-member', memberId: robin.id, accountId: 'member-three' })).status(), 200);
+  assert.equal((await owner.query("SELECT user_id FROM game_shelf_private.identities WHERE subject = 'member-three'")).rows[0].user_id, robin.id);
+  assert.equal((await adminPost({ action: 'link-member', memberId: alex.id, accountId: 'member-three' })).status(), 409);
+  await page.goto('/people');
+  console.log('PASS: only owner-granted admins reach the desk; it issues invitations, adds and links members, and refuses cross-site requests.');
   const signedOutCookie = (await context.cookies()).find(cookie => cookie.name === cookieName);
   assert.ok(signedOutCookie);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();

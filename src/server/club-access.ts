@@ -5,6 +5,7 @@ import { isAuthRequired } from '@/lib/auth/config';
 import { getVerifiedSession } from '@/lib/auth/server';
 import type { AuthUser } from '@/lib/auth/user';
 import { getClubSnapshot, resolveSessionMember } from './club-membership';
+import { isAdminSession } from './admin-repository';
 
 export type ClubAccess =
   | { kind: 'preview' }
@@ -31,4 +32,16 @@ export const getClubAccess = cache(async (): Promise<ClubAccess> => {
 export const loadClubSnapshot = cache(async (memberId: string): Promise<ClubSnapshot | null> => {
   try { return await getClubSnapshot(memberId); }
   catch (error) { console.error('Club snapshot failed:', (error as { code?: string }).code || 'unavailable'); return null; }
+});
+
+/**
+ * The signed-in administrator's session, or null. Admin rights come only from the
+ * owner-managed allowlist and are re-checked by PostgreSQL on every admin call.
+ */
+export const getAdminAccess = cache(async (): Promise<{ user: AuthUser; sessionToken: string } | null> => {
+  if (!isAuthRequired()) return null;
+  const session = await getVerifiedSession();
+  if (!session) return null;
+  try { return await isAdminSession(session.sessionToken) ? session : null; }
+  catch (error) { console.error('Admin lookup failed:', (error as { code?: string }).code || 'unavailable'); return null; }
 });
