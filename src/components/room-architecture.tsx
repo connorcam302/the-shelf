@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import { useThree } from '@react-three/fiber';
+import type { Daylight } from '@/lib/daylight';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR, FLOOR_Y, HALL, ROOM, WALL_THICKNESS, WALL_Z, WINDOW } from '@/lib/room-layout';
@@ -80,16 +82,20 @@ function doorLeaf() {
   return leaf.rotateY(1.75).translate(DOOR.left + 0.05, FLOOR_Y, WALL_Z - WALL_THICKNESS - 0.2);
 }
 
-function skyTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 8; canvas.height = 256;
+/** The view through the window, redrawn in place when the time of day moves on. */
+function drawSky(canvas: HTMLCanvasElement, sky: Daylight['sky'], stars: number) {
   const context = canvas.getContext('2d')!;
-  const gradient = context.createLinearGradient(0, 0, 0, 256);
-  gradient.addColorStop(0, '#b9cfdc'); gradient.addColorStop(0.55, '#dfe5df'); gradient.addColorStop(1, '#f6ecd6');
-  context.fillStyle = gradient; context.fillRect(0, 0, 8, 256);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
+  gradient.addColorStop(0, sky[0]); gradient.addColorStop(0.55, sky[1]); gradient.addColorStop(1, sky[2]);
+  context.fillStyle = gradient; context.fillRect(0, 0, canvas.width, canvas.height);
+  if (stars <= 0.01) return;
+  let seed = 3;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let index = 0; index < 60; index++) {
+    const x = random() * canvas.width, y = random() * canvas.height * 0.7, size = random() > 0.85 ? 1.6 : 1;
+    context.fillStyle = `rgba(255, 248, 230, ${stars * (0.35 + random() * 0.6) * (1 - y / canvas.height)})`;
+    context.fillRect(x, y, size, size);
+  }
 }
 
 function makeArchitecture() {
@@ -211,19 +217,32 @@ export function floorTexture() {
 }
 
 /** Walls, window, doorway, hall and floor of the cutaway room. */
-export default function RoomArchitecture() {
+export default function RoomArchitecture({ daylight }: { daylight: Daylight }) {
   const geometry = useMemo(makeArchitecture, []);
+  const invalidate = useThree(state => state.invalidate);
   const textures = useMemo(() => {
     const plaster = plasterTexture();
     plaster.repeat.set(1, 1);
-    return { plaster, sky: skyTexture(), floor: floorTexture() };
+    const canvas = document.createElement('canvas');
+    canvas.width = 96; canvas.height = 256;
+    const sky = new THREE.CanvasTexture(canvas);
+    sky.colorSpace = THREE.SRGBColorSpace;
+    return { plaster, sky, floor: floorTexture() };
   }, []);
+  const skyKey = `${daylight.sky.join()}|${daylight.stars.toFixed(2)}`;
+  useEffect(() => {
+    drawSky(textures.sky.image as HTMLCanvasElement, daylight.sky, daylight.stars);
+    textures.sky.needsUpdate = true;
+    invalidate();
+    // skyKey captures every value drawSky reads, so the canvas redraws only on change.
+  }, [textures, skyKey, invalidate]);
   useEffect(() => () => {
     Object.values(geometry).forEach(part => part.dispose());
     Object.values(textures).forEach(texture => texture.dispose());
   }, [geometry, textures]);
   return <group name="room-architecture">
-    <mesh geometry={geometry.plaster} raycast={noRaycast}><meshBasicMaterial map={textures.plaster} vertexColors toneMapped={false} /></mesh>
+    {/* Painted walls keep their exact paper tone by day and fall into warm shade at night. */}
+    <mesh geometry={geometry.plaster} raycast={noRaycast}><meshBasicMaterial map={textures.plaster} color={daylight.wall} vertexColors toneMapped={false} /></mesh>
     <mesh geometry={geometry.catcher} receiveShadow raycast={noRaycast}><shadowMaterial transparent opacity={0.12} /></mesh>
     <mesh geometry={geometry.body} receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.95} /></mesh>
     <mesh geometry={geometry.trim} castShadow receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.62} /></mesh>

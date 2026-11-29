@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RoomAtmosphere } from './scene-atmosphere';
+import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
 import RoomArchitecture from './room-architecture';
 import { ARMCHAIR, CORNER_PLANT, DOOR, FLOOR_LAMP, FLOOR_Y, FURNITURE_SCALE, GUITAR, LAMP_RISE, ROOM, SIDE_TABLE, WINDOW } from '@/lib/room-layout';
 
@@ -232,12 +232,12 @@ function makeCorner(corner: Kind) {
   });
 }
 
-function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number }) {
+function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42 }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number }) {
   const parts = useMemo(() => makeCorner(kind), [kind]);
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
   return <group position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
-      side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? 0.42 : 0} />
+      side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? glow : 0} />
   </mesh>)}</group>;
 }
 
@@ -260,20 +260,21 @@ function rugTexture() {
 }
 
 export default function RoomFurnishings() {
+  const daylight = useDaylight();
   const rug = useMemo(rugTexture, []);
   useEffect(() => () => rug.dispose(), [rug]);
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
   const lamp: [number, number, number] = [FLOOR_LAMP.x, lampY, FLOOR_LAMP.z];
   return <group name="furnished-room">
-    <RoomArchitecture />
+    <RoomArchitecture daylight={daylight} />
     {/* A 120 × 95 cm rug: the armchair's front legs stand on it. */}
     <mesh position={[ARMCHAIR.x + 0.4, FLOOR_Y + 0.018, 6.4]} rotation={[-Math.PI / 2, 0, -0.06]} receiveShadow raycast={() => {}}><planeGeometry args={[10.4, 8.2]} /><meshStandardMaterial map={rug} roughness={1} /></mesh>
     <Corner kind="armchair" x={ARMCHAIR.x} z={ARMCHAIR.z} turn={ARMCHAIR.turn} />
-    <Corner kind="lamp" x={FLOOR_LAMP.x} z={FLOOR_LAMP.z} />
+    <Corner kind="lamp" x={FLOOR_LAMP.x} z={FLOOR_LAMP.z} glow={daylight.lamp.emissive} />
     <Corner kind="table" x={SIDE_TABLE.x} z={SIDE_TABLE.z} />
     <Corner kind="plant" x={CORNER_PLANT.x} z={CORNER_PLANT.z} />
     <Corner kind="guitar" x={GUITAR.x} z={GUITAR.z} turn={-0.2} scale={1} />
-    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 19, 38]} lamp={lamp}
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 19, 38]} lamp={lamp} daylight={daylight}
       wallSpans={[[ROOM.left, DOOR.left], [DOOR.right, ROOM.right]]}
       sun={{ position: [ROOM.left + 4.2, (WINDOW.front + WINDOW.back) / 2 + 1.5], size: [8.5, 10] }}
       contacts={[
@@ -284,6 +285,6 @@ export default function RoomFurnishings() {
         { position: [CORNER_PLANT.x, CORNER_PLANT.z], size: [2.8, 2.8], opacity: 0.5 },
         { position: [GUITAR.x, GUITAR.z - 0.6], size: [3.4, 2.4], opacity: 0.35 },
       ]} />
-    <pointLight position={[FLOOR_LAMP.x, FLOOR_Y + (2.52 + LAMP_RISE) * FURNITURE_SCALE, FLOOR_LAMP.z + 0.3]} color="#ffcf8d" intensity={3.2} distance={9} decay={2} />
+    <pointLight position={[FLOOR_LAMP.x, FLOOR_Y + (2.52 + LAMP_RISE) * FURNITURE_SCALE, FLOOR_LAMP.z + 0.3]} color="#ffcf8d" intensity={daylight.lamp.light} distance={9} decay={2} />
   </group>;
 }

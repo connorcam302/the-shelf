@@ -1,10 +1,40 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { daylightAt, type Daylight } from '@/lib/daylight';
 
 type Vector = [number, number, number];
 const noRaycast = () => {};
+
+/** Local time in hours; `?hour=19.5` previews another time of day. */
+function currentHours() {
+  const preview = Number(new URLSearchParams(window.location.search).get('hour'));
+  if (window.location.search.includes('hour=') && Number.isFinite(preview)) return preview;
+  const now = new Date();
+  return now.getHours() + now.getMinutes() / 60;
+}
+
+/**
+ * The room's light for the viewer's local time, re-read on each minute
+ * boundary like the wall clock: no frame loop, and nothing while hidden.
+ */
+export function useDaylight(): Daylight {
+  const [hours, setHours] = useState(currentHours);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      setHours(currentHours());
+      timer = setTimeout(update, 60_000 - (Date.now() % 60_000) + 5);
+    };
+    document.addEventListener('visibilitychange', update);
+    update();
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
+  }, []);
+  return useMemo(() => daylightAt(hours), [hours]);
+}
 
 /**
  * A procedural room probe gives metals, jewel-case plastic and the cover sleeve
@@ -159,7 +189,7 @@ export function CabinetOcclusion() {
 }
 
 /** Soft occlusion where furniture meets the floor, window light and the lamp's warm glow. */
-export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, sun }: {
+export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, sun, daylight }: {
   cabinets: number[];
   floorY: number;
   /** Centre of the lit lamp shade. */
@@ -169,6 +199,7 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, su
   wallSpans: [number, number][];
   /** Where daylight from the window falls on the floor. */
   sun?: { position: [number, number]; size: [number, number] };
+  daylight: Daylight;
 }) {
   const textures = useMemo(() => ({
     contact: softRectTexture(),
@@ -179,6 +210,8 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, su
   useEffect(() => () => Object.values(textures).forEach(texture => texture.dispose()), [textures]);
   const shadow = (opacity: number) => <meshBasicMaterial map={textures.contact} color="#1e140b" transparent opacity={opacity} depthWrite={false} toneMapped={false} />;
   const glow = (opacity: number) => <meshBasicMaterial map={textures.glow} transparent opacity={opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />;
+  // The lamp's pool is tuned at its daytime glow (0.25) and scales from there.
+  const lampGlow = daylight.lamp.glow / 0.25;
   return <group name="room-atmosphere">
     {/* Shade collects where the wall meets the skirting and floor. */}
     {wallSpans.map(([left, right]) => <mesh key={left} position={[(left + right) / 2, floorY + 1.2, -0.628]} raycast={noRaycast}>
@@ -191,13 +224,14 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, su
     {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0 }) => <mesh key={`${x}:${z}`} position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
       <planeGeometry args={size} />{shadow(opacity)}
     </mesh>)}
-    {sun && <mesh position={[sun.position[0], floorY + 0.006, sun.position[1]]} rotation={[-Math.PI / 2, 0, -0.35]} raycast={noRaycast}>
-      <planeGeometry args={sun.size} />
-      <meshBasicMaterial map={textures.patch} color="#ffe6bd" transparent opacity={0.16} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+    {/* Daylight on the floor stretches further into the room as the sun gets low. */}
+    {sun && daylight.sun.opacity > 0.005 && <mesh position={[sun.position[0] + sun.size[0] * (daylight.sun.reach - 1) / 2, floorY + 0.006, sun.position[1]]} rotation={[-Math.PI / 2, 0, -0.35]} raycast={noRaycast}>
+      <planeGeometry args={[sun.size[0] * daylight.sun.reach, sun.size[1]]} />
+      <meshBasicMaterial map={textures.patch} color={daylight.sun.color} transparent opacity={daylight.sun.opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
     </mesh>}
     {/* The lit shade throws a warm pool up the wall and down onto the floor. */}
-    <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(0.4)}</mesh>
-    <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(0.14)}</mesh>
+    <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(Math.min(1, 0.4 * lampGlow))}</mesh>
+    <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(Math.min(1, 0.14 * lampGlow))}</mesh>
   </group>;
 }
 

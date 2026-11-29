@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, Text } from "@react-three/drei";
 import * as THREE from "three";
@@ -14,7 +14,7 @@ import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
 import SceneLoading from './scene-loading';
 import { chooseWallArtwork, type WallArtwork } from '@/lib/shelf-details';
-import { CabinetOcclusion, SceneEnvironment } from './scene-atmosphere';
+import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
 import { HALL, ROOM, ROOM_BOUNDS, WALL_Z } from '@/lib/room-layout';
 
 type SceneAssetKind = 'cover' | 'spine';
@@ -385,6 +385,39 @@ const OVERVIEW_RIGHT = new THREE.Vector3(0, 1, 0).cross(OVERVIEW_BACK).normalize
 const OVERVIEW_UP = OVERVIEW_BACK.clone().cross(OVERVIEW_RIGHT);
 // Links sit just in front of the floor's cut edge, below each cabinet.
 const LABEL_FLOOR_Z = ROOM.front + 1.2;
+/** Seconds to swing from the home overview into a shelf close-up. */
+const ARRIVAL_SECONDS = 1.7;
+/**
+ * The zooms to and from home follow the clock, so a slow renderer finishes
+ * on time with fewer frames. Only a stalled frame (a hidden tab) is clamped.
+ */
+const ZOOM_STEP_LIMIT = 0.25;
+type CameraPose = { centre: THREE.Vector3; quaternion: THREE.Quaternion; zoom: number };
+const easeInOutQuad = (t: number) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+const arrivalTarget = new THREE.Vector3();
+const arrivalCentre = new THREE.Vector3();
+const arrivalBack = new THREE.Vector3();
+const arrivalRotation = new THREE.Quaternion();
+const ROOM_MIDDLE = new THREE.Vector3((ROOM.left + ROOM.right) / 2, 4, ROOM.front / 3);
+
+/**
+ * Put the camera part-way between two poses. Zoom moves in log space so it
+ * changes at an even rate, and the view centre is scaled with it so whichever
+ * pose is closer in (the shelf) slides steadily to or from the middle of the
+ * screen instead of swinging out of frame.
+ */
+function blendPose(camera: THREE.OrthographicCamera, start: CameraPose, end: CameraPose, eased: number, distance: number) {
+  const zoom = Math.exp(THREE.MathUtils.lerp(Math.log(start.zoom), Math.log(end.zoom), eased));
+  if (end.zoom >= start.zoom) arrivalCentre.copy(start.centre).sub(end.centre).multiplyScalar((1 - eased) * start.zoom / zoom).add(end.centre);
+  else arrivalCentre.copy(end.centre).sub(start.centre).multiplyScalar(eased * end.zoom / zoom).add(start.centre);
+  arrivalRotation.slerpQuaternions(start.quaternion, end.quaternion, eased);
+  camera.quaternion.copy(arrivalRotation);
+  camera.position.copy(arrivalCentre).add(arrivalBack.set(0, 0, 1).applyQuaternion(arrivalRotation).multiplyScalar(distance));
+  camera.zoom = zoom;
+  camera.updateProjectionMatrix();
+  return { centre: arrivalCentre.clone(), quaternion: arrivalRotation.clone(), zoom };
+}
 
 type OverviewFraming = { position: THREE.Vector3; target: THREE.Vector3; zoom: number; centre: [number, number]; size: [number, number] };
 
@@ -433,6 +466,13 @@ function anchorRoomLabels(canvas: HTMLCanvasElement, { zoom, centre, size }: Ove
 function clearRoomLabels() {
   anchoredLabels = '';
   delete document.documentElement.dataset.roomLabels;
+  delete document.documentElement.dataset.roomCamera;
+}
+/** Lets the home copy wait while the camera pulls back out of a shelf. */
+function markDeparture(departing: boolean) {
+  const root = document.documentElement;
+  if (departing) root.dataset.roomCamera = 'depart';
+  else if (root.dataset.roomCamera) delete root.dataset.roomCamera;
 }
 
 // Phones frame part of one cabinet at a readable scale and pan across it by touch.
@@ -449,6 +489,14 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   const canMove = useRef(false);
   const unitX = useRef(MEDIA_UNITS[activeMediaType].x as number);
   const journey = useRef<{ elapsed: number; from: number; to: number } | null>(null);
+  // The last overview pose, and the tween from it into the shelf after leaving home.
+  const overviewPose = useRef<CameraPose | null>(null);
+  const arrival = useRef<(CameraPose & { elapsed: number }) | null>(null);
+  const wasOverview = useRef(overview);
+  // The reverse: the last shelf pose, and the tween from it back out to the room.
+  const shelfPose = useRef<CameraPose | null>(null);
+  const departure = useRef<(CameraPose & { elapsed: number }) | null>(null);
+  const wasShelf = useRef(false);
   // Include both wall frames at every width, not just the cabinet itself.
   const wideZoom = Math.min(size.width / 10.8, size.height / 5.05);
   const closeUp = browse && size.width < NARROW_WIDTH;
@@ -468,6 +516,8 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   }, [activeMediaType, overview, invalidate, onTravelChange]);
 
   useEffect(() => () => onTravelChange?.(false), [onTravelChange]);
+
+  useEffect(() => { if (overview) arrival.current = null; else departure.current = null; }, [overview]);
   useEffect(() => { if (!overview) clearRoomLabels(); return clearRoomLabels; }, [overview]);
 
   useEffect(() => {
@@ -538,11 +588,40 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
       camera.position.copy(framing.position);
       camera.lookAt(framing.target);
       if (camera instanceof THREE.OrthographicCamera) { camera.zoom = framing.zoom; camera.updateProjectionMatrix(); }
+      // The view axis point nearest the room's middle, so turns pivot on the room.
+      const back = arrivalBack.set(0, 0, 1).applyQuaternion(camera.quaternion);
+      const centre = framing.position.clone().addScaledVector(back, ROOM_MIDDLE.clone().sub(framing.position).dot(back));
+      let pose: CameraPose = { centre, quaternion: camera.quaternion.clone(), zoom: framing.zoom };
+      let phase = 'overview';
+      // Returning home zooms back out of the shelf rather than cutting to the room.
+      if (wasShelf.current) {
+        wasShelf.current = false;
+        if (shelfPose.current && canMove.current) departure.current = { ...shelfPose.current, elapsed: 0 };
+      }
+      if (departure.current && camera instanceof THREE.OrthographicCamera) {
+        departure.current.elapsed += Math.min(delta, ZOOM_STEP_LIMIT);
+        const progress = Math.min(1, departure.current.elapsed / ARRIVAL_SECONDS);
+        pose = blendPose(camera, departure.current, pose, easeInOutQuad(progress), 40);
+        if (progress === 1) departure.current = null;
+        else { phase = 'depart'; invalidate(); }
+      }
+      markDeparture(!!departure.current);
       camera.updateMatrixWorld();
       anchorRoomLabels(gl.domElement, framing);
-      onCameraState('overview', (ROOM.left + ROOM.right) / 2, framing.zoom / baseZoom);
+      overviewPose.current = pose;
+      wasOverview.current = true;
+      onCameraState(phase, (ROOM.left + ROOM.right) / 2, framing.zoom / baseZoom);
       zoom.current = baseZoom;
       return;
+    }
+    // Leaving the home overview zooms into the chosen shelf instead of cutting
+    // to it. Start here, not in an effect, so no frame shows the shelf first.
+    if (wasOverview.current) {
+      wasOverview.current = false;
+      if (overviewPose.current && canMove.current) {
+        arrival.current = { ...overviewPose.current, elapsed: 0 };
+        onTravelChange?.(true);
+      }
     }
     let zoomFactor = 1;
     let phase = 'settled';
@@ -569,10 +648,23 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     // Lift the widened view to include the full-size lamp and higher gallery.
     const roomLift = (1 - zoomFactor) / (1 - 0.66) * 0.95;
     camera.position.set(SHELF_CAMERA_POSITION[0] + unitX.current + travel, SHELF_CAMERA_POSITION[1] + roomLift, SHELF_CAMERA_POSITION[2]);
-    camera.lookAt(SHELF_CAMERA_TARGET[0] + unitX.current + travel, SHELF_CAMERA_TARGET[1] + roomLift, SHELF_CAMERA_TARGET[2]);
+    const lookTarget = arrivalTarget.set(SHELF_CAMERA_TARGET[0] + unitX.current + travel, SHELF_CAMERA_TARGET[1] + roomLift, SHELF_CAMERA_TARGET[2]);
+    camera.lookAt(lookTarget);
     if (camera instanceof THREE.OrthographicCamera) {
       camera.zoom = zoom.current * zoomFactor; camera.updateProjectionMatrix();
     }
+    let pose: CameraPose = { centre: lookTarget.clone(), quaternion: camera.quaternion.clone(), zoom: camera.zoom };
+    if (arrival.current && camera instanceof THREE.OrthographicCamera) {
+      // Blend from the overview pose into this frame's shelf pose.
+      arrival.current.elapsed += Math.min(delta, ZOOM_STEP_LIMIT);
+      const progress = Math.min(1, arrival.current.elapsed / ARRIVAL_SECONDS);
+      pose = blendPose(camera, arrival.current, pose, easeInOutQuad(progress), camera.position.distanceTo(lookTarget));
+      phase = 'arrive';
+      if (progress === 1) { arrival.current = null; onTravelChange?.(false); }
+      else invalidate();
+    }
+    shelfPose.current = pose;
+    wasShelf.current = true;
     camera.updateMatrixWorld();
     onCameraState(phase, unitX.current, zoomFactor);
     if (!paused && offset.current !== target) invalidate();
@@ -626,22 +718,31 @@ function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
     return object;
   }, [center]);
   const { gl, invalidate } = useThree();
+  const daylight = useDaylight();
+  // The key light is the window: it drops and swings further from the left as
+  // the sun gets low, so shadows lengthen through the day.
+  const elevation = Math.round(daylight.key.elevation * 20) / 20;
+  const keyPosition: [number, number, number] = [center - 3 - (8 - elevation) * 0.6, elevation, 6];
   useEffect(() => {
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
     invalidate();
     return () => { gl.shadowMap.autoUpdate = true; };
-  }, [gl, invalidate, center, shadowWidth, shadowHeight]);
-  // The environment probe carries most of the soft fill now, so the flat
-  // ambient term is reduced and a cool, shadowless fill from the right
-  // separates the warm key side from the shaded side of each object.
+  }, [gl, invalidate, center, shadowWidth, shadowHeight, elevation]);
+  useEffect(() => {
+    gl.domElement.dataset.daylight = daylight.phase;
+    return () => { delete gl.domElement.dataset.daylight; };
+  }, [gl, daylight.phase]);
+  // The environment probe carries most of the soft fill, so the flat ambient
+  // term stays low and a cool, shadowless fill from the right separates the
+  // warm key side from the shaded side of each object.
   return <>
-    <SceneEnvironment intensity={0.3} />
-    <ambientLight intensity={0.42} color="#fff4e6" />
-    <hemisphereLight args={['#f5f1e6', '#a8957c', 0.5]} />
+    <SceneEnvironment intensity={daylight.environment} />
+    <ambientLight intensity={0.42 * daylight.fill} color="#fff4e6" />
+    <hemisphereLight args={['#f5f1e6', '#a8957c']} intensity={0.5 * daylight.fill} />
     <primitive object={target} />
-    <directionalLight target={target} position={[center + 8, 4, 5]} intensity={0.25} color="#dfe8f0" />
-    <directionalLight target={target} position={[center - 3, 7, 6]} intensity={1.85} color="#ffecd2" castShadow
+    <directionalLight target={target} position={[center + 8, 4, 5]} intensity={0.25 * daylight.fill} color="#dfe8f0" />
+    <directionalLight target={target} position={keyPosition} intensity={daylight.key.intensity} color={daylight.key.color} castShadow
       shadow-mapSize={[unitPositions.length > 1 ? 4096 : 2048, 2048]} shadow-bias={-0.00015} shadow-normalBias={0.025} shadow-radius={8}
       shadow-camera-near={0.5} shadow-camera-far={40} shadow-camera-left={-shadowWidth} shadow-camera-right={shadowWidth} shadow-camera-top={shadowHeight} shadow-camera-bottom={-shadowHeight} />
   </>;
@@ -706,6 +807,14 @@ export default function ShelfScene(props: ShelfProps) {
   const progress = (loaded + Number(renderedGames === props.games)) / (assetCount + 1) * 100;
   useEffect(() => { if (!loading) props.onReady?.(); }, [loading, props.onReady]);
   const sceneElement = useRef<HTMLDivElement>(null);
+  // Returning home from a shelf: hide the home copy before the route's first
+  // paint. The camera clears this once it has pulled back to the room.
+  const wasOverview = useRef(props.overview);
+  useLayoutEffect(() => {
+    const returning = props.overview && !wasOverview.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    wasOverview.current = props.overview;
+    if (returning) markDeparture(true);
+  }, [props.overview]);
   const cameraState = useCallback((phase: string, x: number, zoom: number) => {
     if (!sceneElement.current) return;
     sceneElement.current.dataset.cameraPhase = phase;

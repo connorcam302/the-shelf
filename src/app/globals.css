@@ -676,3 +676,6 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   :root[data-room-labels="anchored"] .home-shelves a { position: static; transform: none; min-height: 0; gap: 3px; padding: 6px 4px; }
   :root[data-room-labels="anchored"] .home-shelves a > span:first-child { font-size: 18px; gap: 6px; }
 }
+/* While the camera pulls back out of a shelf, the home copy waits, then fades in. */
+.home-intro, .home-shelves, .home-display { transition: opacity .45s var(--ease); }
+:root[data-room-camera="depart"] :is(.home-intro, .home-shelves, .home-display) { opacity: 0; pointer-events: none; transition-duration: 0s; }
