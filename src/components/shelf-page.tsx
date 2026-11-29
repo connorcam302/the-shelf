@@ -16,7 +16,7 @@ export default function ShelfPage() {
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
   const owner = members.find(member => member.id === roomOwnerId);
-  const shelfTitle = !roomOwnerId ? 'The communal shelf' : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
+  const shelfTitle = !roomOwnerId ? `${roundName}’s communal shelf` : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
   const mine = games.filter(game => game.contributorId === meId).length;
   const [searchOpen, setSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);

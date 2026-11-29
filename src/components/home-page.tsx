@@ -8,7 +8,9 @@ import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/med
 
 export default function HomePage() {
   const router = useRouter();
-  const { collection, joined, setJoined, isLocked, drawState, roundName, setShowForm, changeMediaType, view } = useClub();
+  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId } = useClub();
+  // The home page's swap is the games draw, whichever shelf was last browsed.
+  const games = draws.game, joined = games.participantIds.includes(meId), drawState = games.status, isLocked = drawState !== 'open';
 
   function openShelf(type: MediaType) {
     setShowForm(false);
@@ -16,7 +18,8 @@ export default function HomePage() {
   }
 
   function joinSwap() {
-    if (!isLocked && !joined) void setJoined(true);
+    changeMediaType('game');
+    if (!isLocked && !joined) void setJoined(true, 'game');
     router.push('/month');
   }
 

@@ -3,7 +3,8 @@ import { openTitleIndex } from './title-index';
 
 test('camera follows page-wide mouse input after the shelf has settled', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.goto('/collection');
+  // Your own room has Firewatch on its game shelf.
+  await page.goto('/room');
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   const transform = () => page.locator('.scene-wrap .box-back').first().evaluate(element =>
     (element.parentElement?.parentElement?.parentElement as HTMLElement)?.style.transform || '');

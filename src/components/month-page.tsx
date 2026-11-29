@@ -100,6 +100,8 @@ function DrawPanel({ draw }: { draw: DrawView }) {
     round, roundName, isOrganizer, busy, view, webgl, reducedMotion, shelves } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
+  // Joining changes the panel in place; announcing it here keeps a toast off the Run button.
+  const [joinNotice, setJoinNotice] = useState('');
   const assignmentHeading = useRef<HTMLHeadingElement>(null);
   const pendingRevealFocus = useRef(false);
   const type = draw.mediaType, noun = NOUN[type], unit = MEDIA_UNITS[type];
@@ -131,7 +133,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   }
   async function toggleJoin() {
     const next = !joined;
-    if (await setJoined(next, type)) setMessage(next ? `You’re in ${roundName}’s ${unit.label.toLowerCase()} draw. The communal shelf has been reshuffled.` : `You’ve left ${roundName}’s ${unit.label.toLowerCase()} draw. Your shelf is unchanged.`);
+    if (await setJoined(next, type)) setJoinNotice(next ? `You’re in ${roundName}’s ${unit.label.toLowerCase()} draw. The communal shelf has been reshuffled.` : `You’ve left ${roundName}’s ${unit.label.toLowerCase()} draw. Your shelf is unchanged.`);
   }
 
   const statusLabel = draw.status === 'drawn' ? 'Saved' : draw.status === 'none' ? 'No round yet' : draw.status === 'closed' ? 'Closed, not drawn' : 'Not drawn';
@@ -167,6 +169,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   }
 
   return <div className="round-main">
+    <p className="sr-only" role="status" aria-live="polite">{joinNotice}</p>
     <ul className="round-status" aria-label={`${roundName} ${unit.label.toLowerCase()} draw status`}>
       <li><strong>Participation</strong><span>{joined ? 'Joined' : 'Not joined'}</span><p>{joined
         ? `${draw.picks.filter(pick => pick.contributorId === meId).length} of yours on the communal shelf, picked at random.`

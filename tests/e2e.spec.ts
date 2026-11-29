@@ -1,131 +1,142 @@
 import { expect, test, type Page } from '@playwright/test';
-import { demoGames, DEMO_SEED_VERSION } from '../src/lib/club';
+import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { openTitleIndex } from './title-index';
 
-const seedCount = demoGames.length;
+// The preview's own shelves: the sample "you" member has two games (Outer Wilds, Firewatch).
+const myGames = demoGames.filter(game => game.contributorId === 'you');
 
 const storageKey = 'game-shelf-demo-v1';
-async function waitForSaved(page: Page, field: string, expected: unknown) {
-  await expect.poll(async () => page.evaluate(({ key, field }) => {
-    return JSON.parse(localStorage.getItem(key) || '{}')[field];
-  }, { key: storageKey, field })).toEqual(expected);
+/** Reads a path such as 'draws.game.assignments' from the saved preview state. */
+async function saved(page: Page, path: string) {
+  return page.evaluate(({ key, path }) => path.split('.').reduce<unknown>((value, part) => (value as Record<string, unknown> | undefined)?.[part],
+    JSON.parse(localStorage.getItem(key) || '{}')), { key: storageKey, path });
+}
+async function waitForSaved(page: Page, path: string, expected: unknown) {
+  await expect.poll(() => saved(page, path)).toEqual(expected);
 }
 
-test('existing shelves receive the larger collection once and retain saved activity', async ({ page }) => {
+async function joinAndRunGamesDraw(page: Page) {
+  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Leave the games draw', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+}
+
+test('shelves saved before rooms upgrade once and keep game-draw participation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const customGame = { ...demoGames[0], id: 'custom-recommendation', title: 'My own recommendation', cover: '' };
-  const saved = {
-    games: [...demoGames.slice(1, 8), customGame], joined: true,
-    assignments: [{ recipientId: 'you', contributorId: 'maya', gameId: 'a-short-hike' }],
-    revealed: true, progress: 'Playing', reflections: ['Keeping my old note.'],
-  };
-  await page.addInitScript(({ key, saved }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(saved));
-  }, { key: storageKey, saved });
-  await page.goto('/collection');
+  const legacy = { games: [...demoGames.slice(1, 8), customGame], joined: true, assignments: [], revealed: false, progress: 'Not started', reflections: [] };
+  await page.addInitScript(({ key, legacy }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(legacy));
+  }, { key: storageKey, legacy });
+  await page.goto('/room');
   await openTitleIndex(page);
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount);
+  // Outer Wilds was removed before the upgrade; the custom game is still on the shelf.
   await expect(page.locator('.game-index').getByRole('button', { name: 'Outer Wilds', exact: true })).toHaveCount(0);
   await expect(page.locator('.game-index').getByRole('button', { name: customGame.title, exact: true })).toBeVisible();
-  await waitForSaved(page, 'seedVersion', DEMO_SEED_VERSION);
-  await waitForSaved(page, 'assignments', saved.assignments);
-  await waitForSaved(page, 'progress', saved.progress);
-  await waitForSaved(page, 'reflections', saved.reflections);
+  await waitForSaved(page, 'roomsVersion', 1);
+  await expect.poll(() => saved(page, 'draws.game.participantIds')).toContain('you');
   await page.reload();
-  await openTitleIndex(page);
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount);
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page.locator('.assignment-reveal h3')).toHaveText('A Short Hike');
-  await expect(page.getByLabel('How’s it going?')).toHaveValue('Playing');
-  await expect(page.locator('.reflection')).toContainText(saved.reflections[0]);
+  await expect(page.getByRole('button', { name: 'Leave the games draw', exact: true })).toBeVisible();
 });
 
-test('nominations, monthly reveal, progress and notes survive reload', async ({ page }) => {
+test('your shelf, a games draw, the reveal, progress and notes survive reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
+  await page.goto('/room');
   await openTitleIndex(page);
-  await expect(page.getByRole('heading', { name: 'The shelf' })).toBeVisible();
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount);
+  await expect(page.getByRole('heading', { name: 'Your room' })).toBeVisible();
+  await expect(page.locator('.game-index button')).toHaveCount(myGames.length);
   await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'Firewatch', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('The Test Adventure');
   await expect(page.getByRole('checkbox', { name: 'PC', exact: true })).toBeChecked();
   await page.getByLabel('Approximate playtime (hours)').fill('7');
   await page.getByLabel('Why you love it').fill('An evening adventure with lovely little discoveries.');
   await page.getByRole('button', { name: 'Put it on the shelf', exact: true }).click();
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
+  await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
   await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'The Test Adventure' })).toBeVisible();
-  await waitForSaved(page, 'joined', true);
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.filter((item: { mediaType?: string }) => !item.mediaType || item.mediaType === 'game').length, storageKey)).toBe(seedCount + 1);
   await page.reload();
   await openTitleIndex(page);
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
-  await expect(page.getByRole('button', { name: 'You’re in for October', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
+  await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
 
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+  await joinAndRunGamesDraw(page);
+  await waitForSaved(page, 'draws.game.status', 'drawn');
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const assignedTitle = await page.locator('.assignment-reveal h3').innerText();
-  expect(assignedTitle.length).toBeGreaterThan(0);
   expect(['Outer Wilds', 'Firewatch', 'The Test Adventure']).not.toContain(assignedTitle);
   await page.getByLabel('How’s it going?').selectOption('Playing');
-  await page.getByLabel('Your playthrough note').fill('Found my first favourite moment.');
+  await page.getByLabel('Your note').fill('Found my first favourite moment.');
   await page.getByRole('button', { name: 'Save a note', exact: true }).click();
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
-  await waitForSaved(page, 'progress', 'Playing');
-  await waitForSaved(page, 'reflections', ['Found my first favourite moment.']);
+  await waitForSaved(page, 'progress.game', 'Playing');
+  await waitForSaved(page, 'notes.game', ['Found my first favourite moment.']);
   await page.reload();
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(assignedTitle);
   await expect(page.getByLabel('How’s it going?')).toHaveValue('Playing');
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
-  await page.getByRole('button', { name: 'Reset demo draw', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run October’s draw', exact: true })).toBeEnabled();
-  await waitForSaved(page, 'assignments', []);
-  await page.getByRole('navigation').getByRole('link', { name: 'The shelves', exact: true }).click();
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
-  await openTitleIndex(page);
-  await expect(page.locator('.game-index').getByRole('button', { name: 'The Test Adventure', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset demo games draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Run the games draw', exact: true })).toBeEnabled();
+  await waitForSaved(page, 'draws.game.assignments', []);
 });
 
-test('joining with no nominations prevents the draw', async ({ page }) => {
+test('an already-played assignment swaps for another game from the same person', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
+  await page.goto('/month');
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
+  const first = await page.locator('.assignment-reveal h3').innerText();
+  const from = /From (.+?)’s shelf/.exec(await page.locator('.assignment-reveal p').first().innerText())![1];
+  await page.getByText('Already played it?', { exact: true }).click();
+  const swap = page.getByRole('button', { name: /^Swap for another from / });
+  await expect(swap).toBeDisabled();
+  await page.getByLabel(`I’ve already played ${first}`).check();
+  await swap.click();
+  await expect(page.locator('.assignment-reveal h3')).not.toHaveText(first);
+  await expect(page.locator('.assignment-reveal p').first()).toContainText(`From ${from}’s shelf`);
+  await expect(page.getByText(`Swapped. Here’s another game from ${from}.`, { exact: true })).toBeVisible();
+  await expect.poll(() => saved(page, 'consumed.game')).toHaveLength(1);
+});
+
+test('an empty shelf can’t join that draw', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/room');
   await openTitleIndex(page);
   for (const title of ['Outer Wilds', 'Firewatch']) {
     await page.locator('.game-index').getByRole('button', { name: title, exact: true }).click();
-    await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   }
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount - 2);
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
+  await expect(page.locator('.game-index button')).toHaveCount(0);
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run October’s draw', exact: true })).toBeDisabled();
-  await expect(page.getByText('Add at least one recommendation before the draw.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Join the games draw', exact: true })).toBeDisabled();
+  await expect(page.getByText('to join this draw.')).toBeVisible();
 });
 
 test('game index supports keyboard selection and wrapping', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
+  await page.goto('/room/maya');
   await openTitleIndex(page);
   const index = page.locator('.game-index');
-  const outerWilds = index.getByRole('button', { name: 'Outer Wilds', exact: true });
-  const firewatch = index.getByRole('button', { name: 'Firewatch', exact: true });
-  const lastGame = index.getByRole('button', { name: demoGames.at(-1)!.title, exact: true });
-  await outerWilds.focus();
+  const mayas = demoGames.filter(game => game.contributorId === 'maya');
+  const [first, second] = [index.getByRole('button', { name: mayas[0].title, exact: true }), index.getByRole('button', { name: mayas[1].title, exact: true })];
+  const last = index.getByRole('button', { name: mayas.at(-1)!.title, exact: true });
+  await first.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(firewatch).toBeFocused();
-  await expect(firewatch).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'Firewatch', exact: true })).toBeVisible();
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: mayas[1].title, exact: true })).toBeVisible();
   await page.keyboard.press('End');
-  await expect(lastGame).toBeFocused();
+  await expect(last).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(outerWilds).toBeFocused();
-  await expect(outerWilds).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  // A friend's room is for browsing: nothing can be taken off it.
+  await expect(page.getByRole('button', { name: 'Take off shelf', exact: true })).toHaveCount(0);
 });
 
 test('reduced motion automatically uses the accessible shelf', async ({ page }) => {
@@ -146,11 +157,11 @@ test('reduced motion automatically uses the accessible shelf', async ({ page }) 
 
 test('3D boxes come forward, show details on the back, flip, and return', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto('/collection');
+  await page.goto('/room');
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.details-panel')).toHaveCount(0);
   // Every back is mounted before selection, rather than appearing after the spin.
-  await expect(page.locator('.box-back.media-game')).toHaveCount(seedCount);
+  await expect(page.locator('.box-back.media-game')).toHaveCount(myGames.length);
   const back = page.locator('.box-back[data-game-id="firewatch"]');
   const preloadedBack = await back.elementHandle();
   await expect(back).toContainText('A long walk in the woods');
@@ -158,7 +169,7 @@ test('3D boxes come forward, show details on the back, flip, and return', async 
   await expect(back).toHaveAttribute('inert', '');
   await expect(page.locator('.scene-loading-overlay')).toBeHidden({ timeout: 30_000 });
   // The title index stays closed here: its panel covers the left of the shelf.
-  await clickCaseSpine(page, { type: 'game', count: seedCount });
+  await clickCaseSpine(page, { type: 'game', count: myGames.length });
   await expect(page.getByRole('article', { name: 'Outer Wilds box details' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('article')).toHaveCount(0);
@@ -170,7 +181,7 @@ test('3D boxes come forward, show details on the back, flip, and return', async 
   await expect(back).toHaveAttribute('aria-hidden', 'false');
   await expect(back.getByRole('heading', { name: 'Firewatch' })).toBeVisible();
   await expect(back).toContainText('About 5 hours');
-  await expect(back).toContainText('A long walk in the woods');
+  await expect(back).toContainText('On your shelf');
   await page.getByRole('button', { name: 'Show cover', exact: true }).click();
   await expect(back).toBeHidden();
   expect(await preloadedBack?.evaluate(element => element.isConnected)).toBe(true);
@@ -190,27 +201,27 @@ test('3D boxes come forward, show details on the back, flip, and return', async 
   await openTitleIndex(page);
   await index.getByRole('button', { name: 'Outer Wilds', exact: true }).click();
   await expect(next).toBeVisible();
-  await next.getByRole('button', { name: 'Remove nomination', exact: true }).click();
+  await next.getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await openTitleIndex(page);
   await expect(index.getByRole('button', { name: 'Outer Wilds', exact: true })).toHaveCount(0);
-  await expect(page.locator('.box-back.media-game')).toHaveCount(seedCount - 1);
+  await expect(page.locator('.box-back.media-game')).toHaveCount(myGames.length - 1);
   await expect(page.getByRole('article')).toHaveCount(0);
 });
 
 test.describe('mobile', () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test('shelf and monthly draw fit without document overflow', async ({ page }) => {
+  test('shelf, your room and the monthly draws fit without document overflow', async ({ page }) => {
     await page.goto('/collection');
-  await openTitleIndex(page);
+    await openTitleIndex(page);
     await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
-    await expect(page.locator('.game-index button')).toHaveCount(seedCount);
     const hasOverflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     await expect.poll(hasOverflow).toBe(false);
     await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
+    await expect(page).toHaveURL(/\/room$/, { timeout: 15_000 });
     await expect(page.getByLabel('Game title', { exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
     await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'October’s game swap', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'October’s draws', exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
   });
 });
@@ -218,23 +229,21 @@ test.describe('mobile', () => {
 async function prepareAnimatedDraw(page: Page) {
   test.setTimeout(60_000);
   await page.goto('/collection');
-  await openTitleIndex(page);
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+  await joinAndRunGamesDraw(page);
   // The reveal is staged in the room's one scene; its controls stay in the month panel.
   await expect(page.locator('.monthly-reveal')).toBeVisible();
   await expect(page.locator('.room-world canvas')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.room-world .box-back.media-game')).toHaveCount(seedCount);
+  const picks = await saved(page, 'draws.game.pickIds') as string[];
+  await expect(page.locator('.room-world .box-back.media-game')).toHaveCount(picks.length);
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toBeEnabled({ timeout: 60_000 });
-  const assignments = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').assignments, storageKey);
+  const assignments = await saved(page, 'draws.game.assignments') as { recipientId: string; gameId: string }[];
   expect(assignments).toHaveLength(4);
   return assignments;
 }
 
 test('monthly reveal teases spine-out cases and reveals the saved assignment', async ({ page }) => {
   const assignments = await prepareAnimatedDraw(page);
-  const winnerId = assignments.find((assignment: { recipientId: string }) => assignment.recipientId === 'you').gameId;
+  const winnerId = assignments.find(assignment => assignment.recipientId === 'you')!.gameId;
   const shelf = page.locator('.monthly-reveal');
   const scene = page.locator('.room-world [data-shelf-layout]');
   await expect(shelf).toHaveAttribute('data-reveal-phase', 'idle');
@@ -248,8 +257,8 @@ test('monthly reveal teases spine-out cases and reveals the saved assignment', a
   await expect(shelf).toHaveAttribute('data-reveal-phase', 'complete', { timeout: 7000 });
   await expect(page.locator('.assignment-reveal h3')).toBeFocused();
   await expect(page.locator('.assignment-reveal h3')).toBeVisible();
-  await waitForSaved(page, 'assignments', assignments);
-  await waitForSaved(page, 'revealed', true);
+  await waitForSaved(page, 'draws.game.assignments', assignments);
+  await waitForSaved(page, 'unwrapped.game', true);
   await shelf.getByRole('button', { name: 'Show back', exact: true }).click();
   await expect(page.locator(`.room-world .box-back[data-game-id="${winnerId}"]`)).toBeVisible();
   await shelf.getByRole('button', { name: 'Show cover', exact: true }).click();
@@ -261,7 +270,7 @@ test('monthly reveal teases spine-out cases and reveals the saved assignment', a
 test('skipping and leaving a reveal never rerolls the draw', async ({ page }) => {
   const assignments = await prepareAnimatedDraw(page);
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'The shelves', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Communal shelf', exact: true }).click();
   await expect(page.locator('.monthly-reveal')).toBeHidden();
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   // Leaving mid-sequence normally returns to an unopened reveal, but a slow route
@@ -274,8 +283,8 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
   }
   await expect(reveal).toHaveAttribute('data-reveal-phase', 'complete');
   const title = await page.locator('.assignment-reveal h3').innerText();
-  await waitForSaved(page, 'assignments', assignments);
-  await waitForSaved(page, 'revealed', true);
+  await waitForSaved(page, 'draws.game.assignments', assignments);
+  await waitForSaved(page, 'unwrapped.game', true);
   await page.reload();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(title);
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toHaveCount(0);
@@ -284,10 +293,7 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
 test('reduced-motion monthly draw reveals directly without the 3D sequence', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
-  await openTitleIndex(page);
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+  await joinAndRunGamesDraw(page);
   await expect(page.locator('.monthly-reveal')).toHaveCount(0);
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toBeVisible();
@@ -321,7 +327,7 @@ for (const [width, height] of [[390, 844], [320, 844], [375, 667]]) {
 test('IGDB selection fills cover and platforms and persists the catalog ID', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/games?*', route => route.fulfill({ json: { games: [{ id: 123, title: 'Catalog Adventure', cover: '/covers/celeste.jpg', year: 2020, platforms: ['Switch'], platformNames: ['Nintendo Switch'] }] } }));
-  await page.goto('/collection');
+  await page.goto('/room');
   await openTitleIndex(page);
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Catalog');
@@ -337,12 +343,12 @@ test('IGDB selection fills cover and platforms and persists the catalog ID', asy
 test('unavailable IGDB search still allows manual entry', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/games?*', route => route.fulfill({ status: 503, json: { error: 'Game search is not connected yet. You can still enter a game manually.' } }));
-  await page.goto('/collection');
+  await page.goto('/room');
   await openTitleIndex(page);
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Manual Adventure');
   await expect(page.locator('#game-search-status')).toContainText('not connected');
   await page.getByLabel('Why you love it').fill('Made by a friend.');
   await page.getByRole('button', { name: 'Put it on the shelf', exact: true }).click();
-  await expect(page.locator('.game-index button')).toHaveCount(seedCount + 1);
+  await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
 });

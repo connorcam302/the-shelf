@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('one full-screen room persists through panels and the monthly reveal', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/collection');
+  await page.goto('/room');
   await expect(page.getByRole('heading', { name: 'The shelf', exact: true })).toHaveCount(1);
   const scene = page.locator('.room-world [data-shelf-layout]');
   await expect(scene).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
@@ -13,6 +13,9 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL('/collection');
+  // Firewatch is on your own shelf, in your room.
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Your room', exact: true }).click();
+  await expect(page).toHaveURL('/room');
   await page.getByRole('button', { name: 'Find a title', exact: true }).click();
   await expect(page.getByLabel('Find a game', { exact: true })).toBeFocused();
   await page.getByLabel('Find a game', { exact: true }).fill('Firewatch');
@@ -20,9 +23,9 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await expect(page.getByRole('article', { name: 'Firewatch box details', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Find a title', exact: true })).toBeFocused();
-  await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
   const unwrap = page.getByRole('button', { name: 'Unwrap your game', exact: true });
   await expect(unwrap).toBeEnabled({ timeout: 60_000 });
   await unwrap.click();

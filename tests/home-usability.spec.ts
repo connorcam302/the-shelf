@@ -1,16 +1,21 @@
 import { expect, test } from '@playwright/test';
-import { demoGames, DEMO_SEED_VERSION } from '../src/lib/club';
+import { demoGames } from '../src/lib/club';
 import { openTitleIndex } from './title-index';
 
 const key = 'game-shelf-demo-v1';
+// Your own room: two games, Outer Wilds and Firewatch.
+const myGames = demoGames.filter(game => game.contributorId === 'you');
+const mayasGames = demoGames.filter(game => game.contributorId === 'maya');
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
-  await expect(page.locator('.game-case')).toHaveCount(demoGames.length);
+  await page.goto('/room');
+  await expect(page.locator('.game-case')).toHaveCount(myGames.length);
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
 });
 
 test('collection search and contributor filter narrow a collapsed keyboard index', async ({ page }) => {
+  await page.goto('/room/maya');
+  await expect(page.locator('.game-case')).toHaveCount(mayasGames.length);
   await expect(page.locator('.collection-browse details')).not.toHaveAttribute('open');
   await expect(page.locator('.game-case[tabindex="0"]')).toHaveCount(1);
   await page.getByLabel('Find a game', { exact: true }).fill('hike');
@@ -18,14 +23,14 @@ test('collection search and contributor filter narrow a collapsed keyboard index
   await page.getByLabel('Recommended by').selectOption('sam');
   await expect(page.getByText('No titles match. Try another title or clear the filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await expect(page.locator('.game-index button')).toHaveCount(demoGames.length);
+  await expect(page.locator('.game-index button')).toHaveCount(mayasGames.length);
   await expect(page.locator('.game-index button[tabindex="0"]')).toHaveCount(1);
   const first = page.locator('.game-index button[tabindex="0"]');
   await first.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.game-index button[tabindex="0"]')).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Firewatch', exact: true })).toBeVisible();
-  await expect(page.locator('.sr-only[role="status"][aria-atomic="true"]')).toContainText('Firewatch selected');
+  await expect(page.getByRole('heading', { name: mayasGames[1].title, exact: true })).toBeVisible();
+  await expect(page.locator('.sr-only[role="status"][aria-atomic="true"]')).toContainText(`${mayasGames[1].title} selected`);
 });
 
 test('draft fields survive browsing, Escape, and route changes; explicit discard clears them', async ({ page }) => {
@@ -63,26 +68,28 @@ test('retained uploaded artwork is submitted after the form is closed and reopen
 });
 
 test('Undo restores a full nomination after reload and can recover multiple removals', async ({ page }) => {
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.locator('.game-case')).toHaveCount(demoGames.length - 1);
+  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await expect(page.locator('.game-case')).toHaveCount(myGames.length - 1);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').removedNominations?.length, key)).toBe(1);
   await page.reload();
   await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Outer Wilds', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.find((g: { id: string }) => g.id === 'outer-wilds'), key)).toEqual(demoGames[0]);
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Remove', exact: true }).click();
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
   await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
-  await expect(page.locator('.game-case')).toHaveCount(demoGames.length);
+  await expect(page.locator('.game-case')).toHaveCount(myGames.length);
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
 });
 
-test('completed draw explains the lock and links directly to the saved game', async ({ page }) => {
-  await page.evaluate(({ key, games, version }) => localStorage.setItem(key, JSON.stringify({ games, seedVersion: version, joined: true, assignments: [{ recipientId: 'you', contributorId: 'maya', gameId: 'a-short-hike' }], revealed: false, progress: 'Not started', reflections: [] })), { key, games: demoGames, version: DEMO_SEED_VERSION });
-  await page.reload();
-  await expect(page.getByText('October’s draw is complete.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toBeDisabled();
+test('a completed draw locks joining, keeps your shelf editable and links to the saved game', async ({ page }) => {
+  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await expect(page.getByText('October’s games draw is complete.', { exact: true })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toBeEnabled();
   await page.getByRole('link', { name: 'See your game', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toBeVisible();
 });
@@ -100,7 +107,7 @@ test('phone recommendation link directs focus to details and controls meet touch
 });
 
 test('Undo does not create a duplicate when a removed title has been nominated again', async ({ page }) => {
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Add a game', exact: true }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Outer Wilds');
   await page.getByLabel('Why you love it').fill('A replacement recommendation.');

@@ -149,7 +149,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const nominationLimit = SHELF_CAPACITY;
   const roundName = preview ? 'October' : round ? roundMonthName(round) : 'This month';
   const roundTitle = preview ? 'October 2026' : round?.title ?? 'No round yet';
-  const labels = useMemo<ShelfLabels>(() => ({ meId, roundName, names: Object.fromEntries(members.map(member => [member.id, member.name])) }), [meId, roundName, members]);
+  const ownerName = members.find(member => member.id === roomOwnerId)?.name;
+  const place = !roomOwnerId ? `On ${roundName}’s communal shelf` : ownRoom ? 'On your shelf' : `On ${ownerName ?? 'a friend'}’s shelf`;
+  const labels = useMemo<ShelfLabels>(() => ({ meId, roundName, place, names: Object.fromEntries(members.map(member => [member.id, member.name])) }), [meId, roundName, place, members]);
 
   useEffect(() => {
     if (!selectedId || !collection.some(item => item.id === selectedId)) setSelectedId(collection.find(item => mediaTypeOf(item) === mediaType)?.id ?? '');
@@ -335,8 +337,17 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       setMessage(`Your ${kind === 'music' ? 'album' : kind} shelf is full. Take something off before restoring this one.`);
       return false;
     }
-    const { id: _id, contributorId: _contributor, ...input } = removed.game;
-    const saved = await addRecommendation(input);
+    let saved: Game | null;
+    if (preview) {
+      // The preview puts back the very same item, where it was.
+      const restored = [...localCollection]; restored.splice(Math.min(removed.index, restored.length), 0, removed.game);
+      setLocalCollection(restored);
+      if (localDraws[kind].participantIds.includes(PREVIEW_ID)) reselectLocal(kind, restored);
+      saved = removed.game;
+    } else {
+      const { id: _id, contributorId: _contributor, ...input } = removed.game;
+      saved = await addRecommendation(input);
+    }
     if (!saved) return false;
     setRemovedNominations(previous => previous.slice(0, -1));
     setSelectedId(saved.id);

@@ -1,13 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
-import { MEDIA_UNITS } from '../src/lib/media';
+import { MEDIA_UNITS, mediaTypeOf, upgradeMediaCollection } from '../src/lib/media';
+
+// Maya's room: her shelves start with Arrival (films) and Dummy (albums).
+const mayas = (type: string) => upgradeMediaCollection(demoGames).filter(item => item.contributorId === 'maya' && mediaTypeOf(item) === type).length;
 
 test('one scene travels through all three units and inspects film and album backs', async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/collection');
+  await page.goto('/room/maya');
   const scene = page.locator('.scene-wrap [data-unit-count="3"]');
   await expect(scene).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   const canvas = await page.locator('.scene-wrap canvas').elementHandle();
@@ -29,8 +32,8 @@ test('one scene travels through all three units and inspects film and album back
   await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-in', phase);
   expect(Number(await scene.getAttribute('data-camera-x'))).toBe(MEDIA_UNITS.film.x);
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
-  await expect(page.locator('.game-index button')).toHaveCount(demoGames.length);
-  await clickCaseSpine(page, { type: 'film', count: demoGames.length, unitX: MEDIA_UNITS.film.x });
+  await expect(page.locator('.game-index button')).toHaveCount(mayas('film'));
+  await clickCaseSpine(page, { type: 'film', count: mayas('film'), unitX: MEDIA_UNITS.film.x });
   const film = page.getByRole('article', { name: 'Arrival box details', exact: true });
   await expect(film).toBeVisible();
   await expect(film).toContainText('Denis Villeneuve');
@@ -38,7 +41,7 @@ test('one scene travels through all three units and inspects film and album back
   await page.getByRole('button', { name: 'Next: Music', exact: true }).click();
   await expect(scene).toHaveAttribute('data-camera-x', String(MEDIA_UNITS.music.x), { timeout: 15_000 });
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
-  await clickCaseSpine(page, { type: 'music', count: demoGames.length, unitX: MEDIA_UNITS.music.x });
+  await clickCaseSpine(page, { type: 'music', count: mayas('music'), unitX: MEDIA_UNITS.music.x });
   const album = page.getByRole('article', { name: 'Dummy box details', exact: true });
   await expect(album).toBeVisible();
   await expect(album).toContainText('Portishead');
@@ -53,7 +56,7 @@ test('one scene travels through all three units and inspects film and album back
 
 test('film and music drafts stay separate, save correctly, and survive a reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
+  await page.goto('/room');
   const units = page.getByRole('navigation', { name: 'Shelving units' });
   await units.getByRole('button', { name: /^Films/ }).click();
   await page.getByRole('button', { name: 'Add a film', exact: true }).click();
@@ -81,7 +84,7 @@ test('film and music drafts stay separate, save correctly, and survive a reload'
   await expect(page.getByRole('button', { name: 'Select My album', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Select My album', exact: true }).click();
   await expect(page.locator('.game-meta')).toContainText('43 min');
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'My album', exact: true })).toBeVisible();
   await units.getByRole('button', { name: /^Films/ }).click();

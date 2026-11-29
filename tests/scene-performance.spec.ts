@@ -25,9 +25,10 @@ test('the dressed shelf stays inside its render budget and stops drawing when se
   const read = () => page.evaluate(() => (window as unknown as { sceneRenderBudget: {
     draws: number; triangles: number; frames: Record<number, number>;
   } }).sceneRenderBudget);
-  await page.goto('/collection');
+  // The fullest shelf in the preview: Maya's room (no route shows all 64 sample games any more).
+  await page.goto('/room/maya');
   await expect(page.locator('[data-shelf-layout]')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
-  await expect(page.locator('.game-index button')).toHaveCount(64);
+  await expect(page.locator('.game-index button')).toHaveCount(21);
   await page.mouse.move(720, 20);
   const settled = async () => {
     const before = (await read()).draws;
