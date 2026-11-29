@@ -71,7 +71,10 @@ export const PALETTE_SWATCHES: Record<keyof RoomPalette, { name: string; colour:
     { name: 'Sage', colour: '#9aa58b' }, { name: 'Sand', colour: '#c9a27e' }, { name: 'Dusk', colour: '#8a9bb0' }, { name: 'Terracotta', colour: '#b27a6a' },
   ],
 };
-export const FURNITURE_SWATCHES = ['#65765d', '#a76f57', '#5f7285', '#c6b58b', '#8a5531', '#e9d9b7', '#7b6a86', '#4f5b4c'];
+export const FURNITURE_SWATCHES: { name: string; colour: string }[] = [
+  { name: 'Moss', colour: '#65765d' }, { name: 'Terracotta', colour: '#a76f57' }, { name: 'Slate blue', colour: '#5f7285' }, { name: 'Straw', colour: '#c6b58b' },
+  { name: 'Chestnut', colour: '#8a5531' }, { name: 'Linen', colour: '#e9d9b7' }, { name: 'Heather', colour: '#7b6a86' }, { name: 'Forest', colour: '#4f5b4c' },
+];
 
 /** Furniture stands inside the walls and in front of the open edge. */
 export const PLACEABLE = { left: ROOM.left, right: ROOM.right, back: WALL_Z, front: ROOM.front - 1 } as const;

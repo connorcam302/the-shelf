@@ -11,7 +11,8 @@ import { MEDIA_UNITS } from '@/lib/media';
 
 const navigation = [
   { href: '/', label: 'The room' },
-  { href: '/collection', label: 'The shelves' },
+  { href: '/collection', label: 'Communal shelf' },
+  { href: '/room', label: 'Your room' },
   { href: '/month', label: 'This month' },
   { href: '/people', label: 'Our people' },
 ];
@@ -19,11 +20,15 @@ const navigation = [
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, scenePresentation } = useClub();
-  const lockNotice = drawState === 'drawn' ? <><strong>{roundName}’s draw is complete.</strong> Recommendations and participation are locked for this draw.</>
-    : drawState === 'closed' ? <><strong>Submissions for {roundName} have closed.</strong> The organizer will run the draw.</>
-    : <><strong>No round is open yet.</strong> Recommendations open when the organizer starts this month’s round.</>;
-  const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${MEDIA_UNITS[mediaType].singular}`;
+  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, scenePresentation, ownRoom, roomOwnerId, members, editingDesign } = useClub();
+  const unit = MEDIA_UNITS[mediaType];
+  const drawName = `${roundName}’s ${unit.label.toLowerCase()} draw`;
+  const lockNotice = drawState === 'drawn' ? <><strong>{drawName} is complete.</strong> Joining is closed. Your shelves are always yours to change.</>
+    : drawState === 'closed' ? <><strong>Joining {drawName} has closed.</strong> The organizer will run the draw.</>
+    : <><strong>No round is open yet.</strong> Draws open when the organizer starts this month’s round. You can still fill your shelves.</>;
+  const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${unit.singular}`;
+  const roomOwner = members.find(member => member.id === roomOwnerId);
+  const pageTitle = pathname === '/people' ? 'Our people' : pathname === '/month' ? 'This month' : roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The communal shelf';
 
   const home = pathname === '/';
   const immersive = view === '3d';
@@ -49,21 +54,21 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     <header className="site-header">
       <Link className="brand" onClick={() => setShowForm(false)} href="/" aria-label="The Shelf home"><span>the shelf<span className="brand-dot">.</span></span></Link>
       <nav aria-label="Main navigation">
-        {navigation.map(({ href, label }) => <Link key={href} href={href} className={pathname === href ? 'active' : ''} aria-current={pathname === href ? 'page' : undefined} onClick={() => setShowForm(false)}>{label}</Link>)}
+        {navigation.map(({ href, label }) => { const active = href === '/room' ? ownRoom : pathname === href; return <Link key={href} href={href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => setShowForm(false)}>{label}</Link>; })}
       </nav>
       <div className="header-profile"><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
     </header>
 
     <main id="main">
       {immersive && !panelOpen && !home && <h1 className="sr-only">The shelf</h1>}
-      {!home && <section className="welcome">
-        {!immersive && <div><h1>{pathname === '/people' ? 'Our people' : pathname === '/month' ? 'This month' : 'The shelf'}</h1></div>}
-        <div className="welcome-actions"><button id="add-game-button" aria-describedby={isLocked ? 'draw-state' : undefined} className="button secondary" disabled={isLocked} onClick={() => { setShowForm(true); router.push('/collection'); }}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>
-          {isLocked ? <Link className="button primary" href="/month">{myAssignment ? 'See your game' : drawState === 'none' ? 'See this month' : `See ${roundName}’s draw`}</Link> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${roundName}’s draw.` : `You’ve left ${roundName}’s draw. Your games stay on the shelf.`); }}>
-            {joined ? `You’re in for ${roundName}` : `Join ${roundName}’s draw`}</button>}</div>
+      {!home && !editingDesign && <section className="welcome">
+        {!immersive && <div><h1>{pageTitle}</h1></div>}
+        <div className="welcome-actions"><button id="add-game-button" className="button secondary" onClick={() => { setShowForm(true); if (!ownRoom) router.push('/room'); }}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>
+          {isLocked ? <Link className="button primary" href="/month">{myAssignment ? `See your ${unit.singular}` : drawState === 'none' ? 'See this month' : `See ${drawName}`}</Link> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
+            {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>
       </section>}
 
-      {!home && isLocked && <p className="draw-state" id="draw-state">{lockNotice}</p>}
+      {!home && !editingDesign && isLocked && pathname === '/month' && <p className="draw-state" id="draw-state">{lockNotice}</p>}
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
 
@@ -72,7 +77,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
         {children}
       </section> : children}
 
-      {removedNominations.length > 0 && <div className="removal-recovery"><p><strong>{removedNominations.at(-1)!.game.title}</strong> was removed from your recommendations.{isLocked && preview && ' Undo is available after the demo draw is reset.'}</p><button id="undo-removal-button" className="button secondary" disabled={isLocked || busy} onClick={async () => { if (await undoRemoval()) requestAnimationFrame(() => document.querySelector<HTMLElement>('.game-case[tabindex="0"], #add-game-button')?.focus({ preventScroll: true })); }}>Undo removal</button></div>}
+      {removedNominations.length > 0 && <div className="removal-recovery"><p><strong>{removedNominations.at(-1)!.game.title}</strong> was taken off your shelf.</p><button id="undo-removal-button" className="button secondary" disabled={busy} onClick={async () => { if (await undoRemoval()) requestAnimationFrame(() => document.querySelector<HTMLElement>('.game-case[tabindex="0"], #add-game-button')?.focus({ preventScroll: true })); }}>Undo removal</button></div>}
 
       <div className={`notification ${message ? 'visible' : ''}`} role="status" aria-live="polite">{message && <><span>{message}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setMessage('')}><X size={17} /></button></>}</div>
     </main>

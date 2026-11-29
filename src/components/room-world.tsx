@@ -15,7 +15,8 @@ export default function RoomWorld() {
     update(); screen.addEventListener('change', update);
     return () => screen.removeEventListener('change', update);
   }, []);
-  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, isLocked, removeNomination, scenePresentation, changeView, labels } = useClub();
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign } = useClub();
+  const shelfRoute = pathname === '/collection' || pathname === '/room' || pathname.startsWith('/room/');
   const dismiss = useCallback(() => {
     setInspectedId(null);
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.collection-toggle')?.focus({ preventScroll: true }));
@@ -28,7 +29,7 @@ export default function RoomWorld() {
     requestAnimationFrame(() => document.getElementById('undo-removal-button')?.focus({ preventScroll: true }));
   }, [removeNomination, setInspectedId]);
 
-  useEffect(() => { setInspectedId(null); }, [pathname, showForm, setInspectedId]);
+  useEffect(() => { setInspectedId(null); }, [pathname, showForm, !!editingDesign, setInspectedId]);
 
   // While a reveal's back is being read on a phone, the month panel shrinks to its
   // controls (see .is-reading-back), so the case can use the height it frees.
@@ -37,13 +38,13 @@ export default function RoomWorld() {
     ? [128, 12, scenePresentation ? (readingBack ? 160 : 330) : 148, 12]
     : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation, readingBack]);
 
-  return <div className="room-world" aria-label="The shared collection room">
+  return <div className="room-world" aria-label={shelfRoute && pathname !== '/collection' ? 'A member’s room' : 'The communal room'}>
     <div className="scene-wrap">
       <SceneBoundary onError={() => changeView('2d')} fallback={<p className="scene-fallback-message">The room couldn’t load. Your recommendations are still available in the accessible shelf.</p>}>
-        <ShelfScene labels={labels} {...(scenePresentation ?? {
+        <ShelfScene labels={labels} design={roomDesign} {...(scenePresentation ?? {
           games: collection, activeMediaType: mediaType, selectedId, inspectedId, face: boxFace,
-          onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: !isLocked,
-          overview: pathname === '/', interactive: pathname === '/collection' && !showForm, onTravelChange: setTravelling,
+          onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
+          overview: pathname === '/' || !!editingDesign, interactive: shelfRoute && !showForm && !editingDesign, onTravelChange: setTravelling,
         })} inspectionInsets={inspectionInsets} />
       </SceneBoundary>
     </div>

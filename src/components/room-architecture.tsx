@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR, FLOOR_Y, HALL, ROOM, WALL_THICKNESS, WALL_Z, WINDOW } from '@/lib/room-layout';
 import { plasterTexture } from './scene-atmosphere';
+import { DEFAULT_ROOM_DESIGN, type RoomPalette } from '@/lib/room-design';
 
 type Facing = '+x' | '-x' | '+z';
 type Batch = 'plaster' | 'catcher' | 'body' | 'trim' | 'glass' | 'curtain' | 'floor';
@@ -13,11 +14,29 @@ const noRaycast = () => {};
 const PLASTER_TILE = 4;
 const FLOOR_TILE: [number, number] = [24, 20.8];
 
-const PALETTE = {
+const BASE = {
   wall: '#daccb7', sideWall: '#d2c3ab', hall: '#c8b79c', hallSide: '#bfad91',
   cut: '#efe7da', slab: '#b19877', trim: '#e7ddcb', skirting: '#e0d4bf', door: '#e2d7c4', brass: '#b59a69',
   curtain: '#9aa58b', frame: '#ece4d4',
 };
+type Palette = typeof BASE;
+
+/** `original` scaled by how `colour` differs from `base`, channel by channel; equal to `original` for the base colour. */
+function relative(colour: string, base: string, original: string) {
+  const c = new THREE.Color(colour), b = new THREE.Color(base), o = new THREE.Color(original);
+  const channel = (value: number, from: number, to: number) => THREE.MathUtils.clamp(from ? value * to / from : to, 0, 1);
+  return `#${new THREE.Color(channel(c.r, b.r, o.r), channel(c.g, b.g, o.g), channel(c.b, b.b, o.b)).getHexString()}`;
+}
+
+/** The chosen wall, trim and curtain colours, with the hall, side wall, skirting, door and casings shaded to match. */
+function paletteFor(room: RoomPalette): Palette {
+  if (room.wall === BASE.wall && room.trim === BASE.trim && room.curtain === BASE.curtain) return BASE;
+  return {
+    ...BASE, wall: room.wall, trim: room.trim, curtain: room.curtain,
+    sideWall: relative(room.wall, BASE.wall, BASE.sideWall), hall: relative(room.wall, BASE.wall, BASE.hall), hallSide: relative(room.wall, BASE.wall, BASE.hallSide),
+    skirting: relative(room.trim, BASE.trim, BASE.skirting), door: relative(room.trim, BASE.trim, BASE.door), frame: relative(room.trim, BASE.trim, BASE.frame),
+  };
+}
 
 function tinted(geometry: THREE.BufferGeometry, color: string) {
   const tint = new THREE.Color(color);
@@ -70,7 +89,7 @@ function curtain(z: [number, number], top: number, bottom: number) {
 }
 
 /** A door leaf, opened about 100° into the hall from its left jamb. */
-function doorLeaf() {
+function doorLeaf(PALETTE: Palette) {
   const width = DOOR.right - DOOR.left - 0.1, height = DOOR.height - 0.1;
   const parts = [tinted(block([0, width], [0, height], [-0.16, 0.16]), PALETTE.door)];
   for (const side of [-1, 1]) for (const [y0, y1] of [[1.4, 8.0], [9.4, 16.0]]) {
@@ -98,7 +117,7 @@ function drawSky(canvas: HTMLCanvasElement, sky: Daylight['sky'], stars: number)
   }
 }
 
-function makeArchitecture() {
+function makeArchitecture(PALETTE: Palette) {
   const batches: Record<Batch, THREE.BufferGeometry[]> = { plaster: [], catcher: [], body: [], trim: [], glass: [], curtain: [], floor: [] };
   const top = ROOM.height, base = FLOOR_Y - 0.9, back = WALL_Z - WALL_THICKNESS;
   const wall = (facing: Facing, along: [number, number], y: [number, number], at: number, color: string, shadows = true) => {
@@ -146,7 +165,7 @@ function makeArchitecture() {
   // Architrave round the doorway.
   for (const [x0, x1] of [[DOOR.left - 0.6, DOOR.left], [DOOR.right, DOOR.right + 0.6]] as const) trim([x0, x1], [FLOOR_Y, DOOR.height + 0.6], [WALL_Z, WALL_Z + 0.14]);
   trim([DOOR.left - 0.6, DOOR.right + 0.6], [DOOR.height, DOOR.height + 0.6], [WALL_Z, WALL_Z + 0.14]);
-  batches.trim.push(doorLeaf());
+  batches.trim.push(doorLeaf(PALETTE));
 
   // Window: casing, mullion and transom, a deep sill, a rod and two curtains.
   const glass: [number, number] = [WINDOW.front, WINDOW.back];
@@ -172,7 +191,10 @@ function makeArchitecture() {
   })) as Record<Batch, THREE.BufferGeometry>;
 }
 
-export function floorTexture() {
+/** Oak boards whose tones vary around `tone`. The default floor keeps its exact original tones. */
+export function floorTexture(tone = DEFAULT_ROOM_DESIGN.palette.floor) {
+  const hslTone = new THREE.Color(tone).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  const base = tone === DEFAULT_ROOM_DESIGN.palette.floor ? { h: 35, s: 32.5, l: 66 } : { h: hslTone.h * 360, s: hslTone.s * 100, l: hslTone.l * 100 };
   const width = 2048, height = 1024, rows = 16, rowHeight = height / rows;
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
   const context = canvas.getContext('2d')!;
@@ -186,7 +208,7 @@ export function floorTexture() {
       const start = joints[index];
       // The last length wraps round the tile edge, keeping the repeat seamless.
       const end = index + 1 < joints.length ? joints[index + 1] : joints[0] + width;
-      const tone = `hsl(${32 + random() * 6}, ${28 + random() * 9}%, ${62 + random() * 8}%)`;
+      const tone = `hsl(${base.h - 3 + random() * 6}, ${base.s - 4.5 + random() * 9}%, ${base.l - 4 + random() * 8}%)`;
       const phase = random() * 10, sway = 1.5 + random() * 3;
       for (const shift of [0, -width]) {
         const left = start + shift, right = end + shift;
@@ -217,8 +239,9 @@ export function floorTexture() {
 }
 
 /** Walls, window, doorway, hall and floor of the cutaway room. */
-export default function RoomArchitecture({ daylight }: { daylight: Daylight }) {
-  const geometry = useMemo(makeArchitecture, []);
+export default function RoomArchitecture({ daylight, palette = DEFAULT_ROOM_DESIGN.palette }: { daylight: Daylight; palette?: RoomPalette }) {
+  const colours = useMemo(() => paletteFor(palette), [palette.wall, palette.trim, palette.curtain]);
+  const geometry = useMemo(() => makeArchitecture(colours), [colours]);
   const invalidate = useThree(state => state.invalidate);
   const textures = useMemo(() => {
     const plaster = plasterTexture();
@@ -227,8 +250,10 @@ export default function RoomArchitecture({ daylight }: { daylight: Daylight }) {
     canvas.width = 96; canvas.height = 256;
     const sky = new THREE.CanvasTexture(canvas);
     sky.colorSpace = THREE.SRGBColorSpace;
-    return { plaster, sky, floor: floorTexture() };
+    return { plaster, sky };
   }, []);
+  const floor = useMemo(() => floorTexture(palette.floor), [palette.floor]);
+  useEffect(() => () => floor.dispose(), [floor]);
   const skyKey = `${daylight.sky.join()}|${daylight.stars.toFixed(2)}`;
   useEffect(() => {
     drawSky(textures.sky.image as HTMLCanvasElement, daylight.sky, daylight.stars);
@@ -236,10 +261,9 @@ export default function RoomArchitecture({ daylight }: { daylight: Daylight }) {
     invalidate();
     // skyKey captures every value drawSky reads, so the canvas redraws only on change.
   }, [textures, skyKey, invalidate]);
-  useEffect(() => () => {
-    Object.values(geometry).forEach(part => part.dispose());
-    Object.values(textures).forEach(texture => texture.dispose());
-  }, [geometry, textures]);
+  // A palette change rebuilds only the tinted geometry; the textures live as long as the room.
+  useEffect(() => () => Object.values(geometry).forEach(part => part.dispose()), [geometry]);
+  useEffect(() => () => Object.values(textures).forEach(texture => texture.dispose()), [textures]);
   return <group name="room-architecture">
     {/* Painted walls keep their exact paper tone by day and fall into warm shade at night. */}
     <mesh geometry={geometry.plaster} raycast={noRaycast}><meshBasicMaterial map={textures.plaster} color={daylight.wall} vertexColors toneMapped={false} /></mesh>
@@ -249,6 +273,6 @@ export default function RoomArchitecture({ daylight }: { daylight: Daylight }) {
     <mesh geometry={geometry.glass} raycast={noRaycast}><meshBasicMaterial map={textures.sky} toneMapped={false} /></mesh>
     <mesh geometry={geometry.curtain} castShadow receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.95} side={THREE.DoubleSide} /></mesh>
     {/* A satin finish: the environment adds a faint sheen without mirroring. */}
-    <mesh geometry={geometry.floor} receiveShadow raycast={noRaycast}><meshStandardMaterial map={textures.floor} roughness={0.86} /></mesh>
+    <mesh geometry={geometry.floor} receiveShadow raycast={noRaycast}><meshStandardMaterial map={floor} roughness={0.86} /></mesh>
   </group>;
 }

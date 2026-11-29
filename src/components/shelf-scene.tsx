@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import MediaDressing from "./media-dressing";
 import RoomFurnishings from "./room-furnishings";
+import type { RoomDesign } from "@/lib/room-design";
 import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
 import ShelfDressing from "./shelf-dressing";
@@ -73,6 +74,8 @@ export type ShelfProps = {
   interactive?: boolean;
   onReady?: () => void;
   labels?: ShelfLabels;
+  /** The room's paint and furniture; the default room when absent. */
+  design?: RoomDesign;
 };
 
 function useCover(url: string, onReady: () => void) {
@@ -763,7 +766,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} />
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? MEDIA_UNITS[type].x : 0)} />
     {props.activeMediaType && <>
-      <RoomFurnishings />
+      <RoomFurnishings design={props.design} />
       {roomArtwork(props.games).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} size={frame.size} framed tilt={frame.index % 2 ? -0.025 : 0.018} />)}
     </>}
     {/* The furnished room has its own walls; a single unit needs a shadow catcher. */}

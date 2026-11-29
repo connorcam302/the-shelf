@@ -189,12 +189,13 @@ export function CabinetOcclusion() {
 }
 
 /** Soft occlusion where furniture meets the floor, window light and the lamp's warm glow. */
-export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, sun, daylight }: {
+export function RoomAtmosphere({ cabinets, floorY, lamps, contacts, wallSpans, sun, daylight }: {
   cabinets: number[];
   floorY: number;
-  /** Centre of the lit lamp shade. */
-  lamp: Vector;
-  contacts: { position: [number, number]; size: [number, number]; opacity?: number; lift?: number }[];
+  /** Centres of the lit lamp shades; a room may have none. */
+  lamps: Vector[];
+  /** Turned with their piece, about the vertical axis. */
+  contacts: { position: [number, number]; size: [number, number]; opacity?: number; lift?: number; turn?: number }[];
   /** Stretches of back wall (x ranges) that meet the floor; the doorway is left out. */
   wallSpans: [number, number][];
   /** Where daylight from the window falls on the floor. */
@@ -221,7 +222,7 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, su
     {cabinets.map(x => <mesh key={x} position={[x, floorY + 0.004, 0.15]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
       <planeGeometry args={[7.3, 1.7]} />{shadow(0.5)}
     </mesh>)}
-    {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0 }) => <mesh key={`${x}:${z}`} position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
+    {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0, turn = 0 }, index) => <mesh key={index} position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, turn]} raycast={noRaycast}>
       <planeGeometry args={size} />{shadow(opacity)}
     </mesh>)}
     {/* Daylight on the floor stretches further into the room as the sun gets low. */}
@@ -230,8 +231,11 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, su
       <meshBasicMaterial map={textures.patch} color={daylight.sun.color} transparent opacity={daylight.sun.opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
     </mesh>}
     {/* The lit shade throws a warm pool up the wall and down onto the floor. */}
-    <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(Math.min(1, 0.4 * lampGlow))}</mesh>
-    <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(Math.min(1, 0.14 * lampGlow))}</mesh>
+    {lamps.map((lamp, index) => <group key={index}>
+      {/* Only a lamp near the back wall lights it. */}
+      {lamp[2] < 4 && <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(Math.min(1, 0.4 * lampGlow))}</mesh>}
+      <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(Math.min(1, 0.14 * lampGlow))}</mesh>
+    </group>)}
   </group>;
 }
 
