@@ -146,6 +146,16 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [mode, refresh]);
 
+  // A drawn round's assignment becomes readable at reveal_at; fetch it then without a reload.
+  const revealAt = revealPending ? round?.revealAt : undefined;
+  useEffect(() => {
+    if (!revealAt) return;
+    const delay = Date.parse(revealAt) - Date.now();
+    if (delay > 2_147_000_000) return;
+    const timer = window.setTimeout(() => void refresh(), Math.max(0, delay) + 500);
+    return () => window.clearTimeout(timer);
+  }, [revealAt, refresh]);
+
   const pending = useRef(0);
   async function send(action: ClubAction): Promise<ClubResponse | null> {
     if (mode !== 'club') { setMessage('The shared club is unavailable.'); return null; }
