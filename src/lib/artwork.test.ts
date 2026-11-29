@@ -57,9 +57,26 @@ test('unauthenticated requests cannot upload or read artwork', async () => {
   assert.equal(response.headers.get('content-type')?.startsWith('image/'), false);
 });
 
-test('cross-site uploads are refused before reading the body', async () => {
-  const response = await handleArtworkUpload(upload(jpeg, { origin: 'https://evil.example' }), deps());
-  assert.equal(response.status, 403);
+test('cross-site or origin-less uploads are refused before reading the body', async () => {
+  assert.equal((await handleArtworkUpload(upload(jpeg, { origin: 'https://evil.example' }), deps())).status, 403);
+  assert.equal((await handleArtworkUpload(upload(jpeg, { 'sec-fetch-site': 'cross-site' }), deps())).status, 403);
+  const noOrigin = new Request(`${ORIGIN}/api/artwork`, { method: 'POST', body: new Uint8Array(jpeg), headers: { 'content-type': 'image/jpeg' } });
+  assert.equal((await handleArtworkUpload(noOrigin, deps())).status, 403);
+  assert.equal((await handleArtworkUpload(upload(jpeg, { 'sec-fetch-site': 'same-origin' }), deps())).status, 201);
+});
+
+test('images that would decode to more than 25 megapixels are refused', async () => {
+  // A flat 6000×5000 PNG compresses to a few KB but would decode to ~120 MB.
+  const huge = await sharp({ create: { width: 6000, height: 5000, channels: 3, background: '#000' } }).png().toBuffer();
+  assert.ok(huge.byteLength < ARTWORK_MAX_BYTES);
+  const response = await handleArtworkUpload(upload(huge, { 'content-type': 'image/png' }), deps());
+  assert.equal(response.status, 422);
+});
+
+test('concurrent uploads all complete through the bounded processing queue', async () => {
+  const images = await Promise.all([1, 2, 3, 4, 5].map(shade => sharp({ create: { width: 300 + shade, height: 400, channels: 3, background: `#${shade}${shade}${shade}` } }).jpeg().toBuffer()));
+  const responses = await Promise.all(images.map(image => handleArtworkUpload(upload(image), deps())));
+  assert.deepEqual(responses.map(response => response.status), [201, 201, 201, 201, 201]);
 });
 
 test('wrong file types are rejected by content, whatever the declared type', async () => {

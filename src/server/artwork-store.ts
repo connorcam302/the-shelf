@@ -15,10 +15,25 @@ const VARIANT_SIZES: Record<ArtworkVariant, { size: number; quality: number }> =
   thumb: { size: 160, quality: 72 },
 };
 const SHARP_FORMAT: Record<ArtworkType, string> = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
-// 2 MB of compressed input can still decode to an enormous bitmap.
-const MAX_INPUT_PIXELS = 40_000_000;
+// 2 MB of compressed input can still decode to an enormous bitmap: 25 MP of
+// RGBA is ~100 MB. Box art never needs more, and at most two images decode at once.
+const MAX_INPUT_PIXELS = 25_000_000;
+const MAX_CONCURRENT_JOBS = 2;
 
 sharp.cache(false);
+
+let activeJobs = 0;
+const waitingJobs: (() => void)[] = [];
+async function withProcessingSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeJobs < MAX_CONCURRENT_JOBS) activeJobs += 1;
+  else await new Promise<void>(resolve => waitingJobs.push(resolve));
+  try { return await task(); }
+  finally {
+    // Hand the slot straight to the next job so the limit is never exceeded.
+    const next = waitingJobs.shift();
+    if (next) next(); else activeJobs -= 1;
+  }
+}
 
 /** ARTWORK_STORAGE_DIR, or ./.data/artwork outside production. null means uploads are unavailable. */
 export function artworkStorageDir(): string | null {
@@ -34,7 +49,11 @@ export function artworkKey(bytes: Uint8Array): string {
 export type ProcessedArtwork = { width: number; height: number; variants: Record<ArtworkVariant, Buffer> };
 
 /** Decode, auto-orient and re-encode as WebP. Re-encoding drops EXIF, XMP, ICC and comments. */
-export async function processArtwork(bytes: Uint8Array, type: ArtworkType): Promise<ProcessedArtwork> {
+export function processArtwork(bytes: Uint8Array, type: ArtworkType): Promise<ProcessedArtwork> {
+  return withProcessingSlot(() => decodeAndEncode(bytes, type));
+}
+
+async function decodeAndEncode(bytes: Uint8Array, type: ArtworkType): Promise<ProcessedArtwork> {
   const source = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error', animated: false });
   let metadata: Metadata;
   try { metadata = await source.metadata(); }
@@ -44,18 +63,17 @@ export async function processArtwork(bytes: Uint8Array, type: ArtworkType): Prom
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_INPUT_PIXELS) {
     throw new ArtworkError('That image is too large to process. Choose a smaller image.', 422);
   }
-  const oriented = source.autoOrient();
   try {
-    const entries = await Promise.all(ARTWORK_VARIANTS.map(async variant => {
+    // Decode the full-size source once, down to display size; smaller variants start from that bitmap.
+    const fit = (size: number) => ({ width: size, height: size, fit: 'inside' as const, withoutEnlargement: true });
+    const { data: pixels, info } = await source.autoOrient().resize(fit(VARIANT_SIZES.display.size)).raw().toBuffer({ resolveWithObject: true });
+    const variants = {} as Record<ArtworkVariant, Buffer>;
+    for (const variant of ARTWORK_VARIANTS) {
       const { size, quality } = VARIANT_SIZES[variant];
-      const { data, info } = await oriented.clone()
-        .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality, effort: 4, smartSubsample: true })
-        .toBuffer({ resolveWithObject: true });
-      return [variant, data, info] as const;
-    }));
-    const display = entries.find(([variant]) => variant === 'display')![2];
-    return { width: display.width, height: display.height, variants: Object.fromEntries(entries.map(([variant, data]) => [variant, data])) as Record<ArtworkVariant, Buffer> };
+      variants[variant] = await sharp(pixels, { raw: { width: info.width, height: info.height, channels: info.channels } })
+        .resize(fit(size)).webp({ quality, effort: 4, smartSubsample: true }).toBuffer();
+    }
+    return { width: info.width, height: info.height, variants };
   } catch {
     throw new ArtworkError('The image could not be read. Choose another image and try again.', 422);
   }

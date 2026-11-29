@@ -77,8 +77,12 @@ export type ArtworkHandlerDeps = {
  * cap is enforced while streaming and nothing is buffered beyond 2 MB.
  */
 export async function handleArtworkUpload(request: Request, deps: ArtworkHandlerDeps): Promise<Response> {
+  // Browsers always send Origin on POST; a missing or foreign one is not our upload form.
   const origin = request.headers.get('origin');
-  if (origin && origin !== deps.siteOrigin()) return json({ error: 'This upload came from another site.' }, 403);
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if (!origin || origin !== deps.siteOrigin() || (fetchSite && fetchSite !== 'same-origin')) {
+    return json({ error: 'This upload came from another site.' }, 403);
+  }
   if (!await deps.isSignedIn()) return json({ error: 'Sign in to upload cover art.' }, 401);
   const store = deps.getStore();
   if (!store) return json({ error: 'Cover art uploads are not configured on this server.' }, 503);

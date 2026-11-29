@@ -155,11 +155,11 @@ A database restore without the matching artwork leaves asset records whose image
 
 Members' cover art is uploaded to the app server and stored on a local volume. There is no hosted storage service.
 
-- **Upload:** `POST /api/artwork` with the raw image file as the request body (not multipart). It requires a verified session, rejects cross-site `Origin` headers, and accepts at most 2 MB. The limit is enforced from `Content-Length` and again while streaming. The type is detected from the file's signature (JPEG, PNG or WebP), never from the file name or declared MIME type, and must match what the decoder finds.
-- **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 40 megapixels.
+- **Upload:** `POST /api/artwork` with the raw image file as the request body (not multipart). It requires a verified session and an `Origin` header matching `AUTH_URL`, and accepts at most 2 MB. The limit is enforced from `Content-Length` and again while streaming. The type is detected from the file's signature (JPEG, PNG or WebP), never from the file name or declared MIME type, and must match what the decoder finds.
+- **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 25 megapixels; each upload decodes once, and at most two uploads are processed at a time.
 - **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
 - **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
-- **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club.
+- **Records:** `007_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club.
 
 ### Configuration
 
@@ -172,7 +172,8 @@ Like `postgres_data`, the volume survives container replacement but is not a bac
 
 ### Current access boundary
 
-Until verified sessions are mapped to member UUIDs, uploads are not yet recorded against a club and **any signed-in account can read a stored image if it knows the key**. Keys are unguessable hashes, but this is not yet membership-scoped. The club integration should wire `recordArtworkAsset` and `canActorReadArtwork` from `src/server/artwork-repository.ts` into `src/app/api/artwork/deps.ts`, after which images without a record visible to the member return 404. `setNominationArtwork` attaches a recorded asset to the member's own open-round nomination and keeps `cover` set to the display URL.
+Until verified sessions are mapped to member UUIDs, uploads are not yet recorded against a club. **Any signed-in Google account, member or not, can upload images and can read a stored image if it knows the key.** Uploads are size-capped but not rate-limited. Keys are unguessable hashes, but this is not yet membership-scoped. The club integration should wire `recordArtworkAsset` and `canActorReadArtwork` from `src/server/artwork-repository.ts` into `src/app/api/artwork/deps.ts`, after which images without a record visible to the member return 404. Uploads should then also require a member, not just a session.
+Only record keys returned by the store's `save()` for bytes the member uploaded. Never record a key taken from a request body or cover URL: that would let a member grant their club access to another club's image. `setNominationArtwork` attaches a recorded asset to the member's own open-round nomination and keeps `cover` set to the display URL.
 
 Without Google sign-in configured, the local preview keeps uploads in browser storage as data URLs and never calls these endpoints.
 
