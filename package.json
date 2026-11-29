@@ -16,6 +16,7 @@
     "db:migrate": "node scripts/database/migrate.mjs",
     "db:role": "node scripts/database/create-runtime-role.mjs",
     "db:seed": "tsx scripts/database/seed.ts",
+    "db:invite-organizer": "node scripts/database/invite-organizer.mjs",
     "test:database": "node --conditions=react-server --import tsx --test tests/database/*.test.ts"
   },
   "dependencies": {

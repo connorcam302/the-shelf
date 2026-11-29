@@ -21,11 +21,11 @@ export class SceneBoundary extends Component<{ children: ReactNode; fallback: Re
 
 /** Route-owned choreography drives the shell's existing room instead of a second canvas. */
 export function RoomPresentation(props: ShelfProps) {
-  const { setScenePresentation, collection } = useClub();
+  const { setScenePresentation, collection, labels } = useClub();
   const { games, selectedId, inspectedId, face, teasedId, interactive, onSelect, onDismiss, onRemove, canRemove, onReady } = props;
   useLayoutEffect(() => {
-    setScenePresentation({ games: collection, activeMediaType: 'game', selectedId, inspectedId, face, teasedId, interactive, onSelect, onDismiss, onRemove, canRemove, onReady });
+    setScenePresentation({ games: collection, activeMediaType: 'game', selectedId, inspectedId, face, teasedId, interactive, onSelect, onDismiss, onRemove, canRemove, onReady, labels });
     return () => setScenePresentation(null);
-  }, [setScenePresentation, collection, games, selectedId, inspectedId, face, teasedId, interactive, onSelect, onDismiss, onRemove, canRemove, onReady]);
+  }, [setScenePresentation, collection, games, selectedId, inspectedId, face, teasedId, interactive, onSelect, onDismiss, onRemove, canRemove, onReady, labels]);
   return null;
 }

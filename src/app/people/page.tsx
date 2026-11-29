@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import PeoplePage from '@/components/people-page';
-import { requireAuth } from '@/lib/auth/server';
+import { requireMember } from '@/server/require-member';
 
 export const metadata: Metadata = { title: 'Our people | The Shelf' };
 
 export default async function Page() {
-  await requireAuth('/people');
+  const gate = await requireMember('/people');
+  if (gate) return gate;
   return <PeoplePage />;
 }

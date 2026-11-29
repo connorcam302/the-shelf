@@ -663,3 +663,13 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .home-shelves svg { transition: none; }
   .home-shelves a:hover svg { transform: none; }
 }
+
+/* Membership: invitation and not-a-member pages reuse the sign-in layout. */
+.invite-shell .login-main, .club-gate .login-main { grid-template-columns: minmax(0, 560px); }
+.invite-shell .login-content > p, .club-gate .login-content > p { margin-top: 16px; color: var(--muted); font-size: 16px; }
+.invite-form { margin-top: 24px; display: grid; gap: 20px; justify-items: start; }
+.invite-form > p { color: var(--muted); }
+.invite-platforms { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.invite-platforms legend { font-weight: 600; margin-bottom: 8px; }
+.invite-platforms label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.gate-retry { margin-top: 28px; }

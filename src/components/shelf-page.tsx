@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Disc3, Film, Gamepad2, Search, X } from 'lucide-react';
 import { type Game } from '@/lib/club';
+import type { NominationInput } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from '@/lib/media';
 import GameSearch from './game-search';
 import Cover from './cover';
 import { useClub } from './club-provider';
 
 export default function ShelfPage() {
-  const { members, collection, setCollection, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
+  const { members, meId, busy, nominationLimit, roundName, drawState, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
   const [searchOpen, setSearchOpen] = useState(false);
@@ -79,16 +80,16 @@ export default function ShelfPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    if (isLocked) { setMessage('October’s draw is complete. Recommendations are locked for this draw.'); return; }
+    if (isLocked) { setMessage(drawState === 'none' ? 'The organizer hasn’t opened a round yet.' : drawState === 'closed' ? `Submissions for ${roundName} have closed.` : `${roundName}’s draw is complete. Recommendations are locked for this draw.`); return; }
     const title = draft.title.trim();
     if (!title || !draft.note.trim()) { setMessage('Add a title and a personal recommendation before saving.'); return; }
     const platforms = mediaType === 'game' ? data.getAll('platform').map(String) : [];
     if (mediaType !== 'game' && !draft.creator.trim()) { setMessage(mediaType === 'film' ? 'Add the director’s name before saving.' : 'Add the artist’s name before saving.'); return; }
     if (mediaType === 'game' && !platforms.length) { setMessage('Choose at least one platform for your game.'); return; }
-    if (games.some(g => g.contributorId === 'you' && g.title.trim().toLowerCase() === title.toLowerCase())) {
+    if (games.some(g => g.contributorId === meId && g.title.trim().toLowerCase() === title.toLowerCase())) {
       setMessage('You already have that title on this shelf. Try a different recommendation.'); return;
     }
-    if (games.filter(g => g.contributorId === 'you').length >= 3) { setMessage(`Your three ${mediaType === 'game' ? 'nominations' : 'recommendations'} are on the shelf. Remove one from this unit to make room for another.`); return; }
+    if (games.filter(g => g.contributorId === meId).length >= nominationLimit) { setMessage(`Your ${nominationLimit === 3 ? 'three' : nominationLimit} ${mediaType === 'game' ? 'nominations' : 'recommendations'} are on the shelf. Remove one from this unit to make room for another.`); return; }
     const file = draft.coverFile;
     if (file && file.size > 2 * 1024 * 1024) { setMessage('Choose an image smaller than 2 MB.'); return; }
     if (file?.size && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setMessage('Use a JPG, PNG, or WebP image.'); return; }
@@ -97,10 +98,13 @@ export default function ShelfPage() {
       const cover = file?.size ? await new Promise<string>((resolve, reject) => {
         const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file);
       }) : catalogGame?.cover || '';
-      const game: Game = { id: crypto.randomUUID(), title, mediaType, ...(mediaType !== 'game' ? { creator: draft.creator.trim() } : {}), contributorId: 'you', cover, platforms,
+      const nomination: NominationInput = { title, mediaType, ...(mediaType !== 'game' ? { creator: draft.creator.trim() } : {}), cover, platforms,
         ...(mediaType === 'game' && catalogGame ? { igdbId: catalogGame.id } : {}),
         hours: mediaType === 'game' ? Number(data.get('hours')) : Number(data.get('minutes')) / 60, note: String(data.get('note') || '').trim(), color: '#405b4e' };
-      setCollection(previous => [...previous, game]); setSelectedId(game.id); setQuery(''); setContributor(''); clearDraft(); closeForm();
+      // Club mode saves through the member API; the server assigns the contributor from the session.
+      const game = await addRecommendation(nomination);
+      if (!game) return;
+      setSelectedId(game.id); setQuery(''); setContributor(''); clearDraft(); closeForm();
       setMessage(`${title} is on your shelf.`);
     } catch { setMessage('The image could not be read. Choose another image and try again.'); }
     finally { setSaving(false); }
@@ -123,7 +127,7 @@ export default function ShelfPage() {
     });
   }, []);
   const removeGame = (id: string) => {
-    removeNomination(id); setInspectedId(null);
+    void removeNomination(id); setInspectedId(null);
     requestAnimationFrame(() => document.getElementById('undo-removal-button')?.focus());
   };
 
@@ -158,7 +162,7 @@ export default function ShelfPage() {
         <p className="sr-only" role="status">{travelling ? `Moving to ${unit.label.toLowerCase()}` : `Viewing ${unit.label.toLowerCase()}`}</p>
         <section id="collection-search-panel" className="collection-browse" hidden={view === '3d' && !searchOpen} aria-label={`Find ${unit.singular} in the collection`}>
           {view === '3d' && <div className="search-panel-heading"><h2>Find a recommendation</h2><button className="icon-button" aria-label="Close collection search" onClick={() => setSearchOpen(false)}><X size={18} /></button></div>}
-          <div className="collection-search"><label>Find {mediaType === 'game' ? 'a game' : mediaType === 'film' ? 'a film' : 'an album'}<input type="search" value={query} onChange={event => { setQuery(event.target.value); setBrowseOpen(true); }} placeholder="Search the collection…" /></label><label>Recommended by<select value={contributor} onChange={event => { setContributor(event.target.value); setBrowseOpen(true); }}><option value="">Everyone</option>{members.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === 'you' ? ' (you)' : ''}</option>)}</select></label>{(query || contributor) && <button className="text-button" onClick={() => { setQuery(''); setContributor(''); }}>Clear filters</button>}</div>
+          <div className="collection-search"><label>Find {mediaType === 'game' ? 'a game' : mediaType === 'film' ? 'a film' : 'an album'}<input type="search" value={query} onChange={event => { setQuery(event.target.value); setBrowseOpen(true); }} placeholder="Search the collection…" /></label><label>Recommended by<select value={contributor} onChange={event => { setContributor(event.target.value); setBrowseOpen(true); }}><option value="">Everyone</option>{members.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === meId ? ' (you)' : ''}</option>)}</select></label>{(query || contributor) && <button className="text-button" onClick={() => { setQuery(''); setContributor(''); }}>Clear filters</button>}</div>
           <details open={browseOpen} onToggle={event => setBrowseOpen(event.currentTarget.open)}><summary>Browse {mediaType === 'music' ? 'album' : unit.singular} titles ({filteredGames.length})</summary>
             <p className="browse-help" role="status">{filteredGames.length ? 'Use arrow keys to browse titles.' : 'No titles match. Try another title or clear the filters.'}</p>
             <div className="game-index" role="toolbar" aria-label={`Choose ${unit.singular}`} aria-describedby="shelf-keyboard-help" onKeyDown={event => navigateGames(event, filteredGames)}>{filteredGames.map(game => <button key={game.id} data-game-id={game.id} tabIndex={indexEntry === game.id ? 0 : -1} onClick={() => selectGame(game.id)} aria-pressed={selectedId === game.id}>{game.title}</button>)}</div>
@@ -190,19 +194,19 @@ export default function ShelfPage() {
                 {mediaType === 'game' && <fieldset><legend>Available on</legend><div className="platform-options">{['PC', 'Switch', 'PlayStation', 'Xbox'].map(platform => <label key={platform}><input type="checkbox" name="platform" value={platform} checked={draft.platforms.includes(platform)} onChange={event => setDraft(previous => ({ ...previous, platforms: event.target.checked ? [...previous.platforms, platform] : previous.platforms.filter(value => value !== platform) }))} />{platform}</label>)}</div></fieldset>}
                 {mediaType === 'game' ? <label>Approximate playtime (hours)<input type="number" name="hours" min="1" max="300" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label> : <label>{mediaType === 'film' ? 'Runtime (minutes)' : 'Album length (minutes)'}<input type="number" name="minutes" min="1" max="1500" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label>}
                 <label>Why you love it<textarea name="note" value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} required rows={3} maxLength={600} /></label>
-                <button className="button primary full-width" disabled={saving || isLocked || games.filter(g => g.contributorId === 'you').length >= 3}>{saving ? `Adding your ${unit.singular}…` : 'Put it on the shelf'}</button>
-                {games.filter(g => g.contributorId === 'you').length >= 3 && <p className="form-limit">Your three {mediaType === 'game' ? 'nomination' : 'recommendation'} slots are full.</p>}
+                <button className="button primary full-width" disabled={saving || busy || isLocked || games.filter(g => g.contributorId === meId).length >= nominationLimit}>{saving ? `Adding your ${unit.singular}…` : 'Put it on the shelf'}</button>
+                {games.filter(g => g.contributorId === meId).length >= nominationLimit && <p className="form-limit">Your {nominationLimit === 3 ? 'three' : nominationLimit} {mediaType === 'game' ? 'nomination' : 'recommendation'} slots are full.</p>}
                 <button type="button" className="text-button discard-draft" disabled={saving} onClick={() => { clearDraft(); closeForm(); }}>Discard draft</button>
               </form></> : selected && <>
               
               <div className={`detail-cover media-${mediaType}`}><Cover key={selected.id} game={selected} /></div>
               <h2 id="selected-game-details" ref={detailHeading} tabIndex={-1}>{selected.title}</h2>
               <div className="game-meta"><span>{mediaFacts(selected)}</span><span>{mediaDuration(selected)}</span></div>
-              <div className="recommendation"><div className="recommender"><span className="mini-avatar">{members.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === 'you' ? 'your' : `${members.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
-              <div className="detail-bottom"><span>{mediaType === 'game' ? 'Nominated for October' : 'Shared with the club'}</span>{selected.contributorId === 'you' && !isLocked && <button className="text-button" onClick={() => removeGame(selected.id)}>Remove</button>}</div>
+              <div className="recommendation"><div className="recommender"><span className="mini-avatar">{members.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === meId ? 'your' : `${members.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
+              <div className="detail-bottom"><span>{mediaType === 'game' ? `Nominated for ${roundName}` : 'Shared with the club'}</span>{selected.contributorId === meId && !isLocked && <button className="text-button" onClick={() => removeGame(selected.id)}>Remove</button>}</div>
             </>}
           </aside>}
         </div>
-        <section className="month-strip"><div><h2>October’s game swap</h2></div><Link className="text-button" href="/month">See October’s draw</Link></section>
+        <section className="month-strip"><div><h2>{drawState === 'none' ? 'This month’s game swap' : `${roundName}’s game swap`}</h2></div><Link className="text-button" href="/month">{drawState === 'none' ? 'See this month' : `See ${roundName}’s draw`}</Link></section>
       </div>;
 }

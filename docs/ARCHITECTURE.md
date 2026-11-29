@@ -7,15 +7,17 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript. This Next.js version differs from older releases — e.g. request interception lives in `src/proxy.ts` (not `middleware.ts`). Check `node_modules/next/dist/docs/` before relying on remembered APIs.
 - **3D:** Three.js via React Three Fiber and Drei, loaded client-side only.
 - **Auth:** Better Auth with Google sign-in; sessions stored in PostgreSQL (`game_shelf_auth` schema).
-- **Data:** PostgreSQL via Drizzle ORM (`pg` driver), server-only, with row-level security. **The UI does not use it yet** — club data in the UI is still browser-local (see [The integration boundary](#the-integration-boundary)).
+- **Data:** PostgreSQL via Drizzle ORM (`pg` driver), server-only, with row-level security. Signed-in members read and write it through the member API; the unconfigured dev preview keeps fictional demo data in the browser (see [Membership and member APIs](#membership-and-member-apis)).
 - **Hosting:** self-hosted on Dokploy (Docker Compose). No Vercel or Supabase assumptions.
 
 ## Directory map
 
 | Path | What lives there |
 | --- | --- |
-| `src/app/` | Routes. Each `page.tsx` is a thin server component that calls `requireAuth()` and renders a client component from `src/components/`. |
+| `src/app/` | Routes. Each club `page.tsx` is a thin server component that calls `requireMember()` and renders a client component from `src/components/`. |
 | `src/app/api/auth/[...all]/` | Better Auth handler (OAuth redirects, callback, session, sign-out). |
+| `src/app/api/club/` | Member API. `GET` returns the actor's club snapshot; `POST {action}` joins/leaves, nominates/removes, draws, saves progress/notes, opens rounds and manages invitations. Actor from the session only. |
+| `src/app/api/invitations/accept/` | `POST {token, platforms}`: accepts an invitation for the signed-in Google account. |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
 | `src/app/api/health/` | Database readiness probe used by the Dokploy healthcheck. |
 | `src/app/auth/actions.ts` | Server actions for sign-in / sign-out. |
@@ -23,11 +25,11 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/auth.ts` | Better Auth instance factory (`getAuth()`), bound to the shared `pg` pool. |
 | `src/lib/auth/` | Auth config from env (`config.ts`), session helpers (`server.ts`), safe redirect handling (`redirect.ts`), user shaping and storage keys (`user.ts`). |
 | `src/components/` | All client UI: shell, provider, pages, 3D scene parts. |
-| `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
-| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`). |
+| `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), member API types and request validation (`club-api.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
+| `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`), membership, invitations and snapshots (`club-membership.ts`), per-request access resolution (`club-access.ts`), page guard (`require-member.tsx`), API helpers (`member-api.ts`). |
 | `src/db/schema.ts` | Drizzle table mappings (types for queries only — not the source of truth for schema). |
 | `db/migrations/` | Numbered, checksummed SQL migrations. **Authoritative** schema, RLS, grants, triggers. |
-| `scripts/database/` | Local setup, migrate, runtime-role provisioning, demo seed. |
+| `scripts/database/` | Local setup, migrate, runtime-role provisioning, demo seed, owner-run organizer invitation (`invite-organizer.mjs`). |
 | `scripts/capture*.mjs`, `profile-shelf.mjs` | Playwright screenshot/profiling helpers that write to `.impeccable/review/`. |
 | `scripts/verify-auth.mjs` | End-to-end auth verification against an isolated database (`bun run test:auth`). |
 | `tests/*.spec.ts` | Playwright browser tests (need a running server). |
@@ -44,15 +46,16 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `/month` | `month-page.tsx` + `monthly-reveal.tsx` | Join the draw, run it, unwrap the assignment, track progress and notes. Opens as a panel over the room in 3D. |
 | `/people` | `people-page.tsx` | Members directory. Also a panel over the room. |
 | `/login` | `app/login/page.tsx` | Google sign-in. |
+| `/invite` | `app/invite/page.tsx` + `invite-accept.tsx` | Accept an invitation. The token is in the URL fragment (`/invite#<token>`), moved into `sessionStorage` so it survives Google sign-in and never reaches the server until the accept request. |
 
-`requireAuth(returnTo)` redirects to `/login?next=…` only when auth is required; `safeReturnPath` limits return destinations to the club pages.
+`requireMember(returnTo)` redirects anonymous visitors to `/login?next=…` when auth is required, and returns the “You’re not a member yet” gate (`club-gate.tsx`) for signed-in accounts without a membership or when the club can’t load. `safeReturnPath` limits return destinations to the club pages and `/invite`.
 
 ## Rendering and the persistent room
 
 ```
-RootLayout (server)          getAuthUser() once per request
+RootLayout (server)          getClubAccess() + loadClubSnapshot() once per request (React cache)
 └─ AuthSession (client)      renews the session cookie via /get-session
-└─ ClubProvider (client)     all club state + localStorage persistence  (keyed by user id)
+└─ ClubProvider (client)     mode preview | club | closed; club state via /api/club or localStorage
    └─ ClubShell (client)     header, nav, account control, panels
       ├─ RoomWorld           the ONE <Canvas>, kept mounted across navigation
       │  └─ ShelfScene       dynamic(import, { ssr: false }); wrapped in SceneBoundary
@@ -68,19 +71,19 @@ Key points:
 
 ## Client state and persistence
 
-`ClubProvider` (`src/components/club-provider.tsx`) holds everything the UI shows: collection, selection/inspection, drafts per media type, opt-in, assignments, reveal, progress, notes, removed nominations, view mode.
+`ClubProvider` (`src/components/club-provider.tsx`) holds everything the UI shows: collection, selection/inspection, drafts per media type, opt-in, the actor's assignment, reveal, progress, notes, removed nominations, view mode. The layout chooses its **mode**:
 
-Persisted to `localStorage` under:
+| Mode | When | Club data |
+| --- | --- | --- |
+| `preview` | Auth not configured and not production (`!isAuthRequired()`) | Fictional `demoMembers`/demo catalogue, the viewer is the `you` id, saved in `localStorage['game-shelf-demo-v1']`. |
+| `club` | A verified session that resolves to a club member | A `ClubSnapshot` rendered by the layout, replaced by the snapshot every `/api/club` response returns. Re-fetched when the tab becomes visible. No club data in `localStorage`. |
+| `closed` | Signed out, not a member, or the club failed to load | None. The shell renders only the page (sign-in, invite or gate). Production never falls back to `preview`. |
 
-| Key | Contents |
-| --- | --- |
-| `game-shelf-demo-v1` | Guest/preview state (no signed-in user). |
-| `game-shelf-account-v1:<google subject>` | State for a signed-in account. Keyed by the verified Google subject, **not** a database member UUID. |
-| `game-shelf-view` | `'3d'` or `'2d'`. |
+Components call provider actions (`setJoined`, `addRecommendation`, `removeNomination`, `undoRemoval`, `runDraw`, `reveal`, `setProgress`, `addNote`, `createInvitation`, `revokeInvitation`, `openRound`) rather than setting state directly; each does the local thing in preview and calls the member API in club mode. Use `meId` (never `'you'`) to recognise the viewer, and `roundName`/`roundTitle` for month copy. The 3D scene receives contributor names and the viewer through the `labels` prop.
 
-Guest and account data are never merged. `ClubProvider` is keyed by user id in the layout, so signing in/out remounts it with the right key.
+Other `localStorage` keys: `game-shelf-view` (`'3d'`/`'2d'`) and `game-shelf-unwrapped:<assignment id>` (whether this device has played the unwrap presentation; the assignment itself lives in PostgreSQL).
 
-**Seed versioning.** Saved state records `seedVersion` and `collectionSeedVersion`. On load, `upgradeDemoGames()` (`src/lib/club.ts`) and `upgradeMediaCollection()` (`src/lib/media.ts`) add newly shipped demo items exactly once, preserving custom nominations, edits and removals. If you add demo items to a catalogue, add them to the "additional" list and bump the matching constant (`DEMO_SEED_VERSION` / `COLLECTION_SEED_VERSION`), or existing browsers won't see them. `tests/e2e.spec.ts` covers this upgrade path.
+**Seed versioning (preview only).** Saved state records `seedVersion` and `collectionSeedVersion`. On load, `upgradeDemoGames()` (`src/lib/club.ts`) and `upgradeMediaCollection()` (`src/lib/media.ts`) add newly shipped demo items exactly once, preserving custom nominations, edits and removals. If you add demo items to a catalogue, add them to the "additional" list and bump the matching constant (`DEMO_SEED_VERSION` / `COLLECTION_SEED_VERSION`), or existing browsers won't see them. `tests/e2e.spec.ts` covers this upgrade path.
 
 ## The draw
 
@@ -91,9 +94,10 @@ Guest and account data are never merged. `ClubProvider` is keyed by user id in t
 1. `getGoogleAuthConfig()` returns config only when `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_SECRET` (≥32 chars) and a valid `AUTH_URL` are set (HTTPS required in production).
 2. `isAuthRequired()` is true if auth is configured **or** `NODE_ENV=production`. Production therefore fails closed: misconfigured auth means nobody gets in, never everyone.
 3. `getAuthUser()` (React `cache`d per request) reads the Better Auth session from the database with refresh disabled (RSCs can't set cookies), requires a verified email, then maps it to the Google `accountId`. Any error returns `null` — outages never bypass auth.
-4. Unconfigured `bun run dev` with no `DATABASE_URL` is an open local preview with the demo user.
+4. Unconfigured `bun run dev` (no Google credentials) is an open local preview with the demo user.
+5. `getClubAccess()` (`src/server/club-access.ts`, cached per request) passes the verified session's database token to `game_shelf_private.session_member()`, which checks the session, verified email and Google account **inside PostgreSQL** and returns the linked club user only if they hold a membership. The result is `preview`, `anonymous`, `outsider`, `unavailable` or `member` (with `memberId`).
 
-The signed-in user is an **identity only**. It grants no club membership.
+The signed-in user is an identity. Club membership comes only from accepting an invitation.
 
 ## Server data layer
 
@@ -103,14 +107,18 @@ The signed-in user is an **identity only**. It grants no club membership.
 
 Schema changes: add a new numbered SQL file in `db/migrations/` and update `src/db/schema.ts` in the same change. Never edit an applied migration (its checksum is verified). There is no Drizzle Kit `push`/generate workflow.
 
-## The integration boundary
+## Membership and member APIs
 
-The biggest open seam in the codebase:
+- **Identities.** `game_shelf_private.identities` links a Google subject to a `game_shelf.users` row. The runtime role cannot read or write it, or create users or memberships, directly.
+- **Invitations** (`game_shelf.invitations`, migration 004) store only a SHA-256 hash of a random 32-byte token, an expiry (at most 30 days; links from the app and the bootstrap script default to 7) and single-use acceptance. Organizers can list and revoke their club's invitations (never the hashes) and create **member** invitations only. Organizer invitations come only from the owner-run `bun run db:invite-organizer`, which also creates the first club.
+- **Accepting** calls `game_shelf_private.accept_invitation(session_token, token_hash, platforms)`: it re-verifies the live session, locks the invitation row (concurrent accepts admit one account), refuses expired/revoked/used tokens, creates the user and identity on first use, and adds the membership. An existing member accepting again is a no-op.
+- **Actor resolution.** Pages, the layout and `/api/club` get the actor only from `getClubAccess()`. `parseClubAction()` (`src/lib/club-api.ts`) discards any other fields, so a request cannot name an actor, contributor, club or round; the server uses the actor's current round (latest by month). Every query then runs in `withActor()` under RLS.
+- **Organizer checks.** `draw`, `open-round`, `invite` and `revoke-invitation` are refused with 403 by the route for members, and RLS/repository checks enforce the same rule independently.
+- **Rounds.** An organizer opens a round with a month, nomination deadline and reveal time (one open round at a time). Saved draws stay immutable (existing database rule), so the preview's “Reset demo draw” has no shared equivalent; the organizer opens the next round instead. Assignments are hidden until `reveal_at`, including from the organizer's ordinary view.
+- **CSRF.** Cookie-authenticated POSTs require a same-origin `Origin` header, reject any `Sec-Fetch-Site` other than `same-origin`, and require a JSON content type (`sameOriginJson()`); sessions are also `SameSite=Lax`.
+- **Errors.** `errorResponse()` maps repository/PostgreSQL errors to fixed messages and logs only error codes. Session tokens and invitation tokens are never logged.
 
-- The **UI** runs entirely on browser-local state in `ClubProvider` with fictional demo members (`demoMembers`, the current user is the `you` id).
-- The **database and repository** are implemented and tested but **no member-data API is exposed yet**.
-
-Connecting them requires (in order): mapping a verified Better Auth user to a `game_shelf` user and club membership (provisioned by the owner, not self-service), then adding server actions/route handlers that resolve the actor from the verified server session and call the repository. Never take the actor from the request body, an email, a browser-supplied UUID, or the demo `you` id. See [DATABASE.md](DATABASE.md#migrations-and-member-access) and `PROJECT_PLAN.md` for the remaining milestones (invitations, scheduled reveal, pairing history, shared discussion, artwork storage).
+Not yet built: removing members or changing roles from the UI (owner SQL only), editing platforms after joining, multiple clubs per account (the oldest membership is used), shared discussion, scheduled automation and history of past rounds (the UI shows the latest round only).
 
 ## Security headers
 

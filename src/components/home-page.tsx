@@ -8,7 +8,7 @@ import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/med
 
 export default function HomePage() {
   const router = useRouter();
-  const { collection, joined, setJoined, isLocked, setShowForm, changeMediaType, view, changeView, webgl, reducedMotion } = useClub();
+  const { collection, joined, setJoined, isLocked, drawState, roundName, setShowForm, changeMediaType, view, changeView, webgl, reducedMotion } = useClub();
 
   function openShelf(type: MediaType) {
     setShowForm(false);
@@ -16,7 +16,7 @@ export default function HomePage() {
   }
 
   function joinSwap() {
-    if (!isLocked) setJoined(true);
+    if (!isLocked && !joined) void setJoined(true);
     router.push('/month');
   }
 
@@ -24,7 +24,7 @@ export default function HomePage() {
     <div className="home-intro">
       <h1>Our games, films & music.<br />On the same shelf.</h1>
       <button className="button primary home-swap" onClick={joinSwap}>
-        {isLocked ? 'See October’s game swap' : joined ? 'You’re in. See October’s swap' : 'Join October’s game swap'}<ArrowRight size={17} aria-hidden="true" />
+        {drawState === 'none' ? 'See this month’s game swap' : isLocked ? `See ${roundName}’s game swap` : joined ? `You’re in. See ${roundName}’s swap` : `Join ${roundName}’s game swap`}<ArrowRight size={17} aria-hidden="true" />
       </button>
     </div>
 

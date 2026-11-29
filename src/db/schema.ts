@@ -86,3 +86,17 @@ export const playthroughNotes = gameShelf.table('playthrough_notes', {
   spoiler: boolean('spoiler').notNull().default(false),
   createdAt: createdAt(),
 });
+
+// 004: invitation hashes are never selectable by the runtime role; list only the granted columns.
+export const invitations = gameShelf.table('invitations', {
+  id: id(),
+  clubId: uuid('club_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  role: text('role', { enum: ['organizer', 'member'] }).notNull().default('member'),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedBy: uuid('accepted_by'),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+});
