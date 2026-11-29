@@ -31,7 +31,7 @@ function usePanelWidth() {
 
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view } = useClub();
+  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
@@ -60,6 +60,7 @@ export default function RoomPage() {
           else if (event.key === 'End') { event.preventDefault(); setWidth(maxWidth()); }
         }} />}
       <RoomEditor value={editingDesign} onChange={setEditingDesign} saving={busy} dirty={JSON.stringify(editingDesign) !== JSON.stringify(saved)} frameControls={frameControls}
+        pictures={shelves.filter(item => item.contributorId === meId && item.cover)}
         onDiscard={() => { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); }}
         onSave={async () => {
           if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage('Your room is saved. Friends see it when they visit.'); }

@@ -21,12 +21,9 @@ async function hoverProp(page: Page, position: [number, number, number]) {
   await page.mouse.move(bounds.x + (point.x + 1) * bounds.width / 2, bounds.y + (1 - point.y) * bounds.height / 2);
 }
 
-test('random artwork survives scene remounts and each shelf prop responds to hover', async ({ page }) => {
+test('each shelf prop responds to hover, and the scene survives remounts', async ({ page }) => {
   await openShelf(page);
   const shelf = page.locator('[data-shelf-layout]');
-  const artwork = await shelf.getAttribute('data-wall-art');
-  expect(artwork).toBeTruthy();
-  expect(await shelf.getAttribute('data-wall-art-cover')).toMatch(/^\/covers\/.+\.jpg$/);
   const canvas = page.locator('.scene-wrap canvas');
   for (const [name, position] of [
     ['controller', [2.63, 2.635, 0.23]],
@@ -45,7 +42,6 @@ test('random artwork survives scene remounts and each shelf prop responds to hov
   await expect(shelf).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(shelf).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
-  await expect(shelf).toHaveAttribute('data-wall-art', artwork!);
 });
 
 test('wall clock rolls into the next local hour without reloading', async ({ page }) => {

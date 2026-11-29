@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { DOOR, ROOM, WALL_Z, WINDOW } from '@/lib/room-layout';
-import { MEDIA_TYPES, MEDIA_UNITS, type MediaType } from '@/lib/media';
+import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
+import type { Game } from '@/lib/club';
 import {
   DECOR_CATALOGUE, DECOR_KINDS, DEFAULT_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
@@ -35,6 +36,8 @@ type Props = {
   dirty: boolean;
   /** Controls for the panel itself (expand, resize), shown in the heading. */
   frameControls?: ReactNode;
+  /** Covers from the owner's own shelves, to choose pictures for frames and posters. */
+  pictures?: Game[];
 };
 
 type Selection = { type: 'piece'; id: string } | { type: 'shelf'; media: MediaType } | { type: 'decor'; id: string } | { type: 'door' } | { type: 'window' } | null;
@@ -55,7 +58,7 @@ function toSvg(svg: SVGSVGElement | null, event: React.PointerEvent): [number, n
  * moved with the arrow keys. Snapping lines pieces up as they are dragged. Changes show in the
  * 3D room straight away; nothing is saved until Save.
  */
-export default function RoomEditor({ value, onChange, onSave, onDiscard, saving, dirty, frameControls }: Props) {
+export default function RoomEditor({ value, onChange, onSave, onDiscard, saving, dirty, frameControls, pictures = [] }: Props) {
   const [tab, setTab] = useState<'floor' | 'walls'>('floor');
   const [wall, setWall] = useState<WallId>('back');
   const [selection, setSelection] = useState<Selection>(null);
@@ -95,7 +98,7 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
 
     {tab === 'floor'
       ? <FloorTab value={value} onChange={onChange} apply={apply} selection={selection} setSelection={setSelection} snap={snap} guides={guides} setGuides={setGuides} setAnnouncement={setAnnouncement} />
-      : <WallsTab value={value} onChange={onChange} apply={apply} wall={wall} setWall={setWall} selection={selection} setSelection={setSelection} snap={snap} guides={guides} setGuides={setGuides} setAnnouncement={setAnnouncement} />}
+      : <WallsTab value={value} onChange={onChange} apply={apply} wall={wall} setWall={setWall} selection={selection} setSelection={setSelection} snap={snap} guides={guides} setGuides={setGuides} setAnnouncement={setAnnouncement} pictures={pictures} />}
 
     <div className="room-editor-actions">
       <button className="button primary" disabled={!dirty || saving} onClick={onSave}>{saving ? 'Saving…' : 'Save your room'}</button>
@@ -282,7 +285,7 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
 
 // Walls ------------------------------------------------------------------------------------
 
-function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelection, snap, guides, setGuides, setAnnouncement }: TabProps & { wall: WallId; setWall: (wall: WallId) => void }) {
+function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelection, snap, guides, setGuides, setAnnouncement, pictures }: TabProps & { wall: WallId; setWall: (wall: WallId) => void; pictures: Game[] }) {
   const view = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const span = WALL_SPAN[wall];
@@ -392,7 +395,7 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
           {MEDIA_TYPES.map(media => {
             const x = value.shelves[media];
             return <g key={media} className="wall-fixed" aria-hidden="true">
-              <rect className="wall-dressing" {...rect([x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], [3.8, SHELF_DRESSING_TOP])} />
+              <rect className="wall-dressing" {...rect([x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], [3.8, SHELF_DRESSING_TOP[media]])} />
               <rect {...rect([x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], [0, 3.8])} />
               <text className="plan-label" x={sx(x)} y={sy(2)}>{MEDIA_UNITS[media].label}</text>
             </g>;
@@ -434,7 +437,11 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
             onKeyDown={event => decorKeys(event, piece)} onFocus={() => setSelection({ type: 'decor', id: piece.id })}>
             <rect {...rect(bounds.u, bounds.v)} rx={piece.kind === 'shelf' ? 0.15 : 0.08} style={{ fill: piece.kind === 'shelf' ? 'transparent' : decorColour(piece), stroke: decorColour(piece) }} />
             {piece.kind === 'shelf' ? <rect {...rect(bounds.u, [bounds.v[0], bounds.v[0] + 0.3])} style={{ fill: decorColour(piece) }} />
-              : <rect className="wall-art" {...rect([bounds.u[0] + 0.5, bounds.u[1] - 0.5], [bounds.v[0] + 0.5, bounds.v[1] - 0.5])} />}
+              : (() => {
+                const inner = rect([bounds.u[0] + 0.5, bounds.u[1] - 0.5], [bounds.v[0] + 0.5, bounds.v[1] - 0.5]);
+                const chosen = pictures.find(picture => picture.id === piece.art);
+                return chosen ? <image href={chosen.cover} {...inner} preserveAspectRatio="xMidYMid slice" /> : <rect className="wall-art" {...inner} />;
+              })()}
             <text className="plan-label plan-piece-label" x={sx(piece.u)} y={sy(piece.v) + 0.3}>{DECOR_SHORT[piece.kind]}</text>
           </g>;
         })}
@@ -448,6 +455,11 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
     {selectedDecor && <fieldset className="room-editor-piece">
       <legend>{DECOR_CATALOGUE[selectedDecor.kind].label}</legend>
       <div className="room-editor-row"><button className="button secondary" onClick={() => remove(selectedDecor)}><Trash2 size={16} aria-hidden="true" />Take down</button></div>
+      {selectedDecor.kind !== 'shelf' && <PicturePicker key={selectedDecor.id} piece={selectedDecor} pictures={pictures} onChoose={art => {
+        const { art: _previous, ...rest } = selectedDecor;
+        const chosen = pictures.find(picture => picture.id === art);
+        if (placeOn(art ? { ...rest, art } : rest, false)) setAnnouncement(chosen ? `${chosen.title} is in the ${DECOR_CATALOGUE[selectedDecor.kind].label.toLowerCase()}.` : 'A picture will be chosen for you.');
+      }} />}
       <Swatches label={`${DECOR_CATALOGUE[selectedDecor.kind].part} colour`} value={decorColour(selectedDecor)}
         options={[{ name: 'Original', colour: DECOR_CATALOGUE[selectedDecor.kind].colour }, ...FURNITURE_SWATCHES]}
         named={selectedDecor.colour ? swatchName(FURNITURE_SWATCHES, selectedDecor.colour) : 'Original'}
@@ -471,6 +483,35 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
       <div className="room-editor-row"><button className="text-button" onClick={() => onChange({ ...value, walls: Object.fromEntries(WALL_IDS.map(id => [id, { ...finish }])) as RoomDesign['walls'] })}>Use this finish on both walls</button></div>
     </fieldset>
   </div>;
+}
+
+/** Which shelf a frame's picker opens on: album covers suit square frames, film posters suit posters. */
+const PICTURE_TYPE: Record<Exclude<DecorKind, 'shelf'>, MediaType> = { print: 'game', square: 'music', poster: 'film' };
+
+/** Choose the cover a frame or poster shows, from the owner's own shelves. */
+function PicturePicker({ piece, pictures, onChoose }: { piece: DecorPiece; pictures: Game[]; onChoose: (art: string | undefined) => void }) {
+  const chosen = pictures.find(picture => picture.id === piece.art);
+  const [type, setType] = useState<MediaType>(chosen ? mediaTypeOf(chosen) : PICTURE_TYPE[piece.kind as Exclude<DecorKind, 'shelf'>]);
+  const [query, setQuery] = useState('');
+  const shown = pictures.filter(picture => mediaTypeOf(picture) === type && picture.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  return <fieldset className="picture-picker">
+    <legend>Picture <span className="legend-note">· {chosen ? chosen.title : 'chosen for you'}</span></legend>
+    {pictures.length ? <>
+      <div className="picture-filters">
+        <div className="picture-types" role="radiogroup" aria-label="Covers from">
+          {MEDIA_TYPES.map(media => <button key={media} type="button" role="radio" aria-checked={type === media} onClick={() => setType(media)}>
+            {MEDIA_UNITS[media].label} <span className="unit-count">{pictures.filter(picture => mediaTypeOf(picture) === media).length}</span></button>)}
+        </div>
+        <label className="picture-search">Find a picture<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search your shelves…" /></label>
+      </div>
+      <div className="picture-grid" role="group" aria-label={`${MEDIA_UNITS[type].label} covers`}>
+        {shown.map(picture => <button key={picture.id} type="button" className="picture-choice" aria-pressed={piece.art === picture.id} aria-label={picture.title} title={picture.title} onClick={() => onChoose(picture.id)}>
+          <img src={picture.cover} alt="" loading="lazy" /></button>)}
+      </div>
+      {!shown.length && <p className="room-editor-hint">{query ? 'No covers match. Try another title.' : `There are no ${MEDIA_UNITS[type].countLabel} with covers on your shelves.`}</p>}
+      {piece.art && <button type="button" className="text-button" onClick={() => onChoose(undefined)}>Choose one for me instead</button>}
+    </> : <p className="room-editor-hint">Put something with a cover on your shelves to choose a picture. Until then, one is chosen for you.</p>}
+  </fieldset>;
 }
 
 function Swatches({ label, value, options, onChange, named }: { label: string; value: string; options: { name: string; colour: string }[]; onChange: (colour: string) => void; named?: string }) {

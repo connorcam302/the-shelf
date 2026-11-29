@@ -84,6 +84,32 @@ test('shelves slide along the back wall, and the door and window move along thei
   expect((await savedDesign(page)).shelves.music).toBeLessThan(38);
 });
 
+test('you choose each frame’s picture from your own shelves', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/room');
+  await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  await page.getByRole('button', { name: /^Framed print\. / }).first().click();
+  const picker = page.locator('.picture-picker');
+  await expect(picker.locator('legend')).toContainText('chosen for you');
+  // Your own covers only: the preview's "you" has two games, two films and an album.
+  await expect(picker.getByRole('button', { name: 'Firewatch', exact: true })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'A Short Hike', exact: true })).toHaveCount(0);
+  await picker.getByRole('radio', { name: /^Films/ }).click();
+  await picker.getByLabel('Find a picture').fill('moon');
+  await picker.getByRole('button', { name: 'Moonlight', exact: true }).click();
+  await expect(picker.locator('legend')).toContainText('Moonlight');
+  await expect(picker.getByRole('button', { name: 'Moonlight', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Save your room', exact: true }).click();
+  await expect.poll(async () => (await savedDesign(page))?.decor.find((piece: { kind: string }) => piece.kind === 'print')?.art).toBe('film-moonlight');
+  // Back to an automatic choice.
+  await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  await page.getByRole('button', { name: /^Framed print\. / }).first().click();
+  await page.getByRole('button', { name: 'Choose one for me instead', exact: true }).click();
+  await expect(page.locator('.picture-picker legend')).toContainText('chosen for you');
+});
+
 test('snapping can be turned off', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');

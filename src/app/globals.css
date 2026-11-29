@@ -945,6 +945,18 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .pattern-check .pattern-sample { background-image: linear-gradient(90deg, rgb(60 45 30 / .1) 50%, transparent 50%), linear-gradient(rgb(60 45 30 / .1) 50%, transparent 50%); }
 .pattern-floral .pattern-sample { background-image: radial-gradient(circle, rgb(70 50 35 / .28) 2px, transparent 2.5px); background-size: 8px 8px; }
 .pattern-panelling .pattern-sample { background-image: linear-gradient(transparent 55%, rgb(60 45 30 / .25) 55% 60%, transparent 60%), repeating-linear-gradient(90deg, transparent 0 8px, rgb(60 45 30 / .14) 8px 9px); background-size: auto; }
+.picture-picker { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.picture-filters { display: grid; gap: 10px; }
+.picture-types { display: flex; flex-wrap: wrap; gap: 6px; }
+.picture-types button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); font-size: 12px; }
+.picture-types button[aria-checked='true'] { border-color: var(--green); background: var(--sage); color: var(--green); font-weight: 600; }
+.picture-search { font-size: 12px; }
+.picture-search input { min-height: 44px; }
+.picture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; max-height: 300px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.picture-choice { aspect-ratio: 3 / 4; min-height: 44px; padding: 0; border: 2px solid transparent; border-radius: 4px; background: var(--surface); overflow: hidden; }
+.picture-choice img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture-choice:hover { border-color: var(--line); }
+.picture-choice[aria-pressed='true'] { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
 @media (max-width: 700px) {
   .share-options { grid-template-columns: 1fr; }
   .room-shell .room-bar { top: auto; bottom: 140px; }

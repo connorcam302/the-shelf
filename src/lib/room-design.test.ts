@@ -121,3 +121,17 @@ test('placePiece and freeSpot keep adding valid furniture', () => {
   }
   assert.equal(DEFAULT_ROOM_DESIGN.furniture.length, 6, 'the default is never mutated');
 });
+
+test('a frame keeps the picture its owner chose; shelves can’t have one', () => {
+  const withArt = { ...DEFAULT_ROOM_DESIGN, decor: [{ ...DEFAULT_ROOM_DESIGN.decor[0], art: 'outer-wilds' }] };
+  const parsed = parseRoomDesign(JSON.parse(JSON.stringify(withArt)));
+  assert.ok(typeof parsed !== 'string', String(parsed));
+  assert.equal(parsed.decor[0].art, 'outer-wilds');
+  assert.equal(typeof parseRoomDesign({ ...withArt, decor: [{ ...withArt.decor[0], art: 'not allowed!' }] }), 'string');
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, decor: [{ id: 'shelf', kind: 'shelf', wall: 'back', u: 19, v: 14, art: 'outer-wilds' }] }), 'string');
+});
+
+test('film and music units leave the wall above them free lower down than the games unit with its clock', () => {
+  assert.equal(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.film, v: 8 }), null);
+  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.game, v: 8 }) ?? '', /games shelves/);
+});

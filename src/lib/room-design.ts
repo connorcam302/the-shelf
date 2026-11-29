@@ -37,6 +37,11 @@ export type DecorPiece = {
   u: number; v: number;
   /** Frame or shelf colour; the catalogue default when absent. */
   colour?: string;
+  /**
+   * The shelf item whose cover is shown, chosen by the room's owner. Absent, or no longer on
+   * their shelves, and a cover is chosen automatically. Floating shelves have no picture.
+   */
+  art?: string;
 };
 
 export type RoomDesign = {
@@ -93,8 +98,8 @@ export const WINDOW_CURTAIN = 2.95;
 /** Half a shelving unit's width, and its depth from the back wall. */
 export const SHELF_HALF_WIDTH = 3.5;
 export const SHELF_FRONT = 1.45;
-/** A unit's dressing (prints and clock above it) reaches about this high on the wall. */
-export const SHELF_DRESSING_TOP = 10;
+/** How high each unit and what stands on it reach up the wall: the games unit's clock hangs above it. */
+export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 9.2, film: 5.6, music: 5.6 };
 /** The hall behind the doorway extends this far either side of the door's centre. */
 const HALL_REACH = 6.5;
 /** How each unit is named in messages. */
@@ -270,7 +275,7 @@ export function shelfProblem(design: RoomDesign, type: MediaType, x: number): st
   const bounds = shelfBounds(x);
   const piece = design.furniture.find(item => !FURNITURE_CATALOGUE[item.kind].flat && overlaps(bounds.x, pieceBounds(item).x) && overlaps(bounds.z, pieceBounds(item).z));
   if (piece) return `The ${FURNITURE_CATALOGUE[piece.kind].label.toLowerCase()} is in the way.`;
-  const decor = design.decor.find(item => item.wall === 'back' && overlaps(decorBounds(item).u, bounds.x) && decorBounds(item).v[0] < SHELF_DRESSING_TOP);
+  const decor = design.decor.find(item => item.wall === 'back' && overlaps(decorBounds(item).u, bounds.x) && decorBounds(item).v[0] < SHELF_DRESSING_TOP[type]);
   if (decor) return `The ${DECOR_CATALOGUE[decor.kind].label.toLowerCase()} on the wall is in the way.`;
   return null;
 }
@@ -321,7 +326,7 @@ export function decorBounds(piece: Pick<DecorPiece, 'kind' | 'u' | 'v'>): { u: R
 export function wallBlockedAreas(design: RoomDesign, wall: WallId): { label: string; u: Range; v: Range }[] {
   if (wall === 'left') return [{ label: 'Window', ...windowBounds(design.openings.window) }];
   return [
-    ...MEDIA_TYPES.map(type => ({ label: SHELF_NAMES[type], u: shelfBounds(design.shelves[type]).x, v: [0, SHELF_DRESSING_TOP] as Range })),
+    ...MEDIA_TYPES.map(type => ({ label: SHELF_NAMES[type], u: shelfBounds(design.shelves[type]).x, v: [0, SHELF_DRESSING_TOP[type]] as Range })),
     { label: 'Doorway', u: doorBounds(design.openings.door).x, v: [0, DOOR.height + DOOR_CASING] as Range },
   ];
 }
@@ -415,6 +420,8 @@ export function wallSnapTargets(design: RoomDesign, wall: WallId, movingId?: str
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+/** Shelf item IDs: UUIDs in the club, short slugs in the preview. */
+const ART_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const finite = (...values: unknown[]) => values.every(value => typeof value === 'number' && Number.isFinite(value));
 const hex = (value: unknown) => typeof value === 'string' && HEX.test(value);
@@ -452,11 +459,13 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
   const ids = new Set<string>();
   for (const item of decor) {
     if (!isRecord(item)) return 'That wall decor isn’t valid.';
-    const { id, kind, wall, u, v, colour } = item;
+    const { id, kind, wall, u, v, colour, art } = item;
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each thing on the walls needs its own ID.';
     if (typeof kind !== 'string' || !(kind in DECOR_CATALOGUE) || !(WALL_IDS as unknown[]).includes(wall) || !finite(u, v)) return 'That wall decor isn’t valid.';
     if (colour !== undefined && !hex(colour)) return 'Choose a valid frame colour.';
-    const piece: DecorPiece = { id, kind: kind as DecorKind, wall: wall as WallId, u: u as number, v: v as number, ...(colour ? { colour: lower(colour) } : {}) };
+    if (art !== undefined && (typeof art !== 'string' || !ART_ID.test(art) || kind === 'shelf')) return 'That picture isn’t available.';
+    const piece: DecorPiece = { id, kind: kind as DecorKind, wall: wall as WallId, u: u as number, v: v as number,
+      ...(colour ? { colour: lower(colour) } : {}), ...(art ? { art } : {}) };
     const problem = decorProblem(design, piece);
     if (problem) return `${DECOR_CATALOGUE[piece.kind].label}: ${problem}`;
     ids.add(id); design = { ...design, decor: [...design.decor, piece] };

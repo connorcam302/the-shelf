@@ -1,17 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseWallArtwork, clockHandAngles } from './shelf-details';
-
-test('wall artwork samples the whole collection and skips empty covers', () => {
-  const games = [
-    { id: 'empty', title: 'Empty', cover: ' ' },
-    { id: 'first', title: 'First', cover: '/first.jpg' },
-    { id: 'last', title: 'Last', cover: '/last.jpg' },
-  ];
-  assert.equal(chooseWallArtwork(games, () => 0).id, 'first');
-  assert.equal(chooseWallArtwork(games, () => 0.999).id, 'last');
-  assert.equal(chooseWallArtwork([]).cover, '/covers/journey.jpg');
-});
+import { clockHandAngles } from './shelf-details';
 
 test('clock hands use local time, interpolate the hour, and wrap at noon', () => {
   const halfPastThree = clockHandAngles(new Date(2026, 9, 6, 15, 30));
