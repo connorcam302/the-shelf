@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { OrthographicCamera, Vector3 } from 'three';
 import { demoGames } from '../src/lib/club';
 import { shelfLayout } from '../src/lib/shelf-layout';
+import { MEDIA_UNITS } from '../src/lib/media';
 
 test('one scene travels through all three units and inspects film and album backs', async ({ page }) => {
   test.setTimeout(90_000);
@@ -40,18 +41,18 @@ test('one scene travels through all three units and inspects film and album back
   await expect(scene).toHaveAttribute('data-camera-phase', 'pan');
   expect(Number(await scene.getAttribute('data-camera-zoom'))).toBeCloseTo(0.66);
   await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-in');
-  expect(Number(await scene.getAttribute('data-camera-x'))).toBe(12);
+  expect(Number(await scene.getAttribute('data-camera-x'))).toBe(MEDIA_UNITS.film.x);
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled');
   await expect(page.locator('.game-index button')).toHaveCount(demoGames.length);
-  await selectFirstSpine(12, 1.47);
+  await selectFirstSpine(MEDIA_UNITS.film.x, 1.47);
   const film = page.getByRole('article', { name: 'Arrival box details', exact: true });
   await expect(film).toBeVisible();
   await expect(film).toContainText('Denis Villeneuve');
   await expect(film).toContainText('116 min');
   await page.getByRole('button', { name: 'Next: Music', exact: true }).click();
-  await expect(scene).toHaveAttribute('data-camera-x', '24', { timeout: 15_000 });
+  await expect(scene).toHaveAttribute('data-camera-x', String(MEDIA_UNITS.music.x), { timeout: 15_000 });
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled');
-  await selectFirstSpine(24, 1.04);
+  await selectFirstSpine(MEDIA_UNITS.music.x, 1.04);
   const album = page.getByRole('article', { name: 'Dummy box details', exact: true });
   await expect(album).toBeVisible();
   await expect(album).toContainText('Portishead');

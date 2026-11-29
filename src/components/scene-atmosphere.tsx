@@ -49,7 +49,7 @@ const smoothstep = (edge0: number, edge1: number, x: number) => {
 };
 
 /** A soft rounded-rectangle falloff; per-pixel, so no reliance on canvas filters. */
-function softRectTexture(feather = 0.42) {
+function softRectTexture(feather = 0.42, light = false) {
   const size = 128;
   return canvasTexture(size, size, context => {
     const image = context.createImageData(size, size);
@@ -58,7 +58,10 @@ function softRectTexture(feather = 0.42) {
       const v = Math.abs(py / (size - 1) * 2 - 1) - (1 - feather);
       const distance = Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(Math.max(u, v), 0);
       const alpha = 1 - smoothstep(-feather, feather, distance);
-      image.data[(py * size + px) * 4 + 3] = Math.round(alpha * alpha * 255);
+      const index = (py * size + px) * 4;
+      // Light patches need white texels to tint; shadows only use the alpha.
+      if (light) image.data[index] = image.data[index + 1] = image.data[index + 2] = 255;
+      image.data[index + 3] = Math.round(alpha * alpha * 255);
     }
     context.putImageData(image, 0, 0);
   });
@@ -155,15 +158,21 @@ export function CabinetOcclusion() {
   </group>;
 }
 
-/** Soft occlusion where furniture meets the floor, and the lamp's warm light. */
-export function RoomAtmosphere({ cabinets, floorY, lamp, contacts }: {
+/** Soft occlusion where furniture meets the floor, window light and the lamp's warm glow. */
+export function RoomAtmosphere({ cabinets, floorY, lamp, contacts, wallSpans, sun }: {
   cabinets: number[];
   floorY: number;
+  /** Centre of the lit lamp shade. */
   lamp: Vector;
   contacts: { position: [number, number]; size: [number, number]; opacity?: number; lift?: number }[];
+  /** Stretches of back wall (x ranges) that meet the floor; the doorway is left out. */
+  wallSpans: [number, number][];
+  /** Where daylight from the window falls on the floor. */
+  sun?: { position: [number, number]; size: [number, number] };
 }) {
   const textures = useMemo(() => ({
     contact: softRectTexture(),
+    patch: softRectTexture(0.5, true),
     glow: radialTexture([[0, 'rgba(255,214,150,1)'], [0.25, 'rgba(255,200,130,0.55)'], [0.6, 'rgba(255,190,120,0.14)'], [1, 'rgba(255,190,120,0)']]),
     base: verticalFadeTexture(),
   }), []);
@@ -172,19 +181,23 @@ export function RoomAtmosphere({ cabinets, floorY, lamp, contacts }: {
   const glow = (opacity: number) => <meshBasicMaterial map={textures.glow} transparent opacity={opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />;
   return <group name="room-atmosphere">
     {/* Shade collects where the wall meets the skirting and floor. */}
-    <mesh position={[12, floorY + 0.75, -0.63]} raycast={noRaycast}>
-      <planeGeometry args={[64, 1.5]} />
-      <meshBasicMaterial map={textures.base} color="#3a2a1a" transparent opacity={0.16} depthWrite={false} toneMapped={false} />
-    </mesh>
+    {wallSpans.map(([left, right]) => <mesh key={left} position={[(left + right) / 2, floorY + 1.2, -0.628]} raycast={noRaycast}>
+      <planeGeometry args={[right - left, 2.4]} />
+      <meshBasicMaterial map={textures.base} color="#3a2a1a" transparent opacity={0.14} depthWrite={false} toneMapped={false} />
+    </mesh>)}
     {cabinets.map(x => <mesh key={x} position={[x, floorY + 0.004, 0.15]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
       <planeGeometry args={[7.3, 1.7]} />{shadow(0.5)}
     </mesh>)}
     {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0 }) => <mesh key={`${x}:${z}`} position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
       <planeGeometry args={size} />{shadow(opacity)}
     </mesh>)}
+    {sun && <mesh position={[sun.position[0], floorY + 0.006, sun.position[1]]} rotation={[-Math.PI / 2, 0, -0.35]} raycast={noRaycast}>
+      <planeGeometry args={sun.size} />
+      <meshBasicMaterial map={textures.patch} color="#ffe6bd" transparent opacity={0.16} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+    </mesh>}
     {/* The lit shade throws a warm pool up the wall and down onto the floor. */}
-    <mesh position={[lamp[0], lamp[1], -0.628]} raycast={noRaycast}><planeGeometry args={[5.4, 6.2]} />{glow(0.42)}</mesh>
-    <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 0.5]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[4.2, 2.6]} />{glow(0.18)}</mesh>
+    <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(0.4)}</mesh>
+    <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(0.14)}</mesh>
   </group>;
 }
 

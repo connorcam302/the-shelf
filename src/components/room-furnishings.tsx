@@ -2,17 +2,19 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { plasterTexture, RoomAtmosphere } from './scene-atmosphere';
+import { RoomAtmosphere } from './scene-atmosphere';
+import RoomArchitecture from './room-architecture';
+import { ARMCHAIR, CORNER_PLANT, DOOR, FLOOR_LAMP, FLOOR_Y, FURNITURE_SCALE, GUITAR, LAMP_RISE, ROOM, SIDE_TABLE, WINDOW } from '@/lib/room-layout';
 
 type Vector = [number, number, number];
 type Finish = 'fabric' | 'wood' | 'metal' | 'ceramic' | 'leaf' | 'shade';
-const FLOOR_Y = -0.055;
-const CORNER_SCALE = 2.1;
-const SEATING_X = 5.80;
-const TABLE_X = 17.6;
-/** Corner-local x/z to room coordinates. */
-const roomPoint = (cornerX: number, x: number, z: number): [number, number] => [cornerX + x * CORNER_SCALE, z * CORNER_SCALE];
-const LAMP = roomPoint(SEATING_X, 0.99, 0.13);
+type Kind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar';
+
+/** Corner-local x/z to room coordinates, for a corner at (x, z) turned by `turn`. */
+function roomPoint(origin: { x: number; z: number; turn?: number }, x: number, z: number, scale = FURNITURE_SCALE): [number, number] {
+  const turn = origin.turn ?? 0;
+  return [origin.x + (x * Math.cos(turn) + z * Math.sin(turn)) * scale, origin.z + (-x * Math.sin(turn) + z * Math.cos(turn)) * scale];
+}
 
 // The blade starts at its petiole, rather than at the centre of an ellipsoid.
 // Its folded surface and midrib share the same curve all the way from the base.
@@ -86,8 +88,52 @@ function drapedThrow() {
   return geometry;
 }
 
+type Add = (geometry: THREE.BufferGeometry, color: string, position: Vector, finish?: Finish, rotation?: Vector, scale?: Vector) => void;
+
+/**
+ * A full-size acoustic guitar (about 1 m) leaning back in a floor stand, in
+ * room units. Built facing +z with its base at the origin.
+ */
+function addGuitar(add: Add) {
+  const outline = new THREE.Shape();
+  outline.moveTo(0, 0);
+  outline.bezierCurveTo(0.95, 0, 1.68, 0.45, 1.66, 1.25);
+  outline.bezierCurveTo(1.64, 1.95, 1.0, 2.15, 1.02, 2.6);
+  outline.bezierCurveTo(1.04, 2.95, 1.3, 3.2, 1.25, 3.6);
+  outline.bezierCurveTo(1.2, 4.05, 0.7, 4.3, 0, 4.3);
+  outline.bezierCurveTo(-0.7, 4.3, -1.2, 4.05, -1.25, 3.6);
+  outline.bezierCurveTo(-1.3, 3.2, -1.04, 2.95, -1.02, 2.6);
+  outline.bezierCurveTo(-1.0, 2.15, -1.64, 1.95, -1.66, 1.25);
+  outline.bezierCurveTo(-1.68, 0.45, -0.95, 0, 0, 0);
+  const lean: Vector = [-0.17, 0, 0];
+  const lift = 0.75;
+  // Everything on the instrument shares one lean about its base.
+  const part = (geometry: THREE.BufferGeometry, color: string, position: Vector, finish: Finish = 'wood') => {
+    geometry.translate(...position).rotateX(lean[0]).translate(0, lift, 0);
+    add(geometry, color, [0, 0, 0], finish);
+  };
+  part(new THREE.ExtrudeGeometry(outline, { depth: 0.8, curveSegments: 16, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }), '#8a5531', [0, 0, -0.85]);
+  part(new THREE.ShapeGeometry(outline, 24), '#d8b277', [0, 0, 0.004]);
+  part(new THREE.RingGeometry(0.43, 0.55, 32), '#6b4528', [0, 2.75, 0.01]);
+  part(new THREE.CircleGeometry(0.42, 28), '#24180f', [0, 2.75, 0.008]);
+  part(new THREE.BoxGeometry(1.0, 0.18, 0.07), '#3a2617', [0, 1.05, 0.04]);
+  part(new THREE.BoxGeometry(0.45, 4.0, 0.32), '#7a4a2a', [0, 6.25, -0.14]);
+  part(new THREE.BoxGeometry(0.44, 4.95, 0.06), '#2e2118', [0, 5.72, 0.05]);
+  part(new THREE.BoxGeometry(0.62, 1.5, 0.14), '#7a4a2a', [0, 9.0, -0.06]);
+  for (let string = 0; string < 6; string++) {
+    part(new THREE.BoxGeometry(0.014, 7.2, 0.014), '#ddd6c6', [-0.14 + string * 0.056, 4.67, 0.09], 'metal');
+    part(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8).rotateZ(Math.PI / 2), '#c9c1ad', [string < 3 ? -0.4 : 0.4, 8.55 + (string % 3) * 0.42, -0.06], 'metal');
+  }
+  // A low A-frame stand: a padded cradle under the body and a yoke at the neck.
+  const stand = '#2d2f2e';
+  add(new THREE.BoxGeometry(2.2, 0.16, 0.5), stand, [0, lift - 0.05, 0.05], 'metal');
+  for (const side of [-1, 1]) add(new THREE.CylinderGeometry(0.06, 0.06, 1.25, 8), stand, [side * 0.85, 0.36, 0.35], 'metal', [0.35, 0, side * 0.35]);
+  add(new THREE.CylinderGeometry(0.06, 0.06, 6.6, 8), stand, [0, 3.3, -0.95], 'metal', [0.15, 0, 0]);
+  add(new THREE.BoxGeometry(0.7, 0.16, 0.3), stand, [0, 6.55, -0.75], 'metal');
+}
+
 /** Keep each corner in small material batches, with its own culling bounds. */
-function makeCorner(corner: 'seating' | 'table') {
+function makeCorner(corner: Kind) {
   const batches = new Map<Finish, THREE.BufferGeometry[]>();
   const transform = new THREE.Object3D();
   function add(geometry: THREE.BufferGeometry, color: string, position: Vector, finish: Finish = 'wood', rotation: Vector = [0, 0, 0], scale: Vector = [1, 1, 1]) {
@@ -106,7 +152,7 @@ function makeCorner(corner: 'seating' | 'table') {
   const cylinder = (top: number, bottom: number, height: number, color: string, position: Vector, finish: Finish = 'wood', rotation: Vector = [0, 0, 0]) => add(new THREE.CylinderGeometry(top, bottom, height, 28), color, position, finish, rotation);
   const tube = (points: Vector[], radius: number, color: string, finish: Finish = 'wood') => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point))), 8, radius, 6, false), color, [0, 0, 0], finish);
 
-  if (corner === 'seating') {
+  if (corner === 'armchair') {
     // A low upholstered armchair with a timber frame, separate cushions and pillow.
     for (const x of [-0.59, 0.59]) for (const z of [0.29, 1.28]) cylinder(0.065, 0.043, 0.44, '#68513d', [x, 0.165, z], 'wood', [z > 1 ? 0.07 : -0.07, 0, x > 0 ? -0.09 : 0.09]);
     box([1.51, 0.15, 1.44], '#72573f', [0, 0.43, 0.79], 'wood', 0.045);
@@ -117,42 +163,41 @@ function makeCorner(corner: 'seating' | 'table') {
     box([0.52, 0.47, 0.17], '#b47f61', [0.30, 1.17, 0.57], 'fabric', 0.095, [0.20, -0.04, -0.22]);
     // Woven throw draped over one arm, with folds and an uneven hem.
     add(drapedThrow(), '#c6b58b', [0, 0, 0], 'fabric');
-
-    // A lit linen shade on a slender brass floor lamp beside the chair.
-    cylinder(0.26, 0.29, 0.07, '#706551', [0.99, FLOOR_Y + 0.035, 0.13], 'metal');
-    cylinder(0.022, 0.025, 2.48, '#9a8764', [0.99, 1.22, 0.13], 'metal');
-    cylinder(0.06, 0.06, 0.17, '#877553', [0.99, 2.46, 0.13], 'metal');
-    add(new THREE.CylinderGeometry(0.27, 0.48, 0.62, 40, 1, true), '#e9d9b7', [0.99, 2.76, 0.13], 'shade');
-    for (const [y, radius] of [[2.45, 0.48], [3.07, 0.27]]) add(new THREE.TorusGeometry(radius, 0.012, 6, 40), '#c8b592', [0.99, y, 0.13], 'fabric', [Math.PI / 2, 0, 0]);
-    add(new THREE.SphereGeometry(0.075, 12, 8), '#ffedc2', [0.99, 2.52, 0.13], 'shade');
-  } else {
-    // A round walnut side table with splayed legs, a book stack and a ceramic mug.
+  } else if (corner === 'lamp') {
+    // A lit linen shade on a slender brass floor lamp; the pole is lengthened
+    // so the shade sits at about 1.5 m, above a seated reader's head.
+    cylinder(0.26, 0.29, 0.07, '#706551', [0, FLOOR_Y + 0.035, 0], 'metal');
+    cylinder(0.022, 0.025, 2.48 + LAMP_RISE, '#9a8764', [0, 1.22 + LAMP_RISE / 2, 0], 'metal');
+    cylinder(0.06, 0.06, 0.17, '#877553', [0, 2.46 + LAMP_RISE, 0], 'metal');
+    add(new THREE.CylinderGeometry(0.27, 0.48, 0.62, 40, 1, true), '#e9d9b7', [0, 2.76 + LAMP_RISE, 0], 'shade');
+    for (const [y, radius] of [[2.45, 0.48], [3.07, 0.27]]) add(new THREE.TorusGeometry(radius, 0.012, 6, 40), '#c8b592', [0, y + LAMP_RISE, 0], 'fabric', [Math.PI / 2, 0, 0]);
+    add(new THREE.SphereGeometry(0.075, 12, 8), '#ffedc2', [0, 2.52 + LAMP_RISE, 0], 'shade');
+  } else if (corner === 'table') {
+    // A round walnut side table at sofa-arm height, with a book stack and a mug.
+    const rise = 0.36;
     for (let index = 0; index < 3; index++) {
       const angle = index * Math.PI * 2 / 3;
-      const x = 0.80 + Math.cos(angle) * 0.35;
-      const z = 0.72 + Math.sin(angle) * 0.35;
-      cylinder(0.045, 0.031, 0.91, '#725a42', [x, 0.39, z], 'wood', [Math.sin(angle) * 0.13, 0, -Math.cos(angle) * 0.13]);
+      cylinder(0.045, 0.031, 0.91 + rise, '#725a42', [Math.cos(angle) * 0.35, 0.39 + rise / 2, Math.sin(angle) * 0.35], 'wood', [Math.sin(angle) * 0.13, 0, -Math.cos(angle) * 0.13]);
     }
-    cylinder(0.56, 0.54, 0.11, '#907050', [0.80, 0.88, 0.72]);
+    cylinder(0.56, 0.54, 0.11, '#907050', [0, 0.88 + rise, 0]);
     for (const [index, y] of [0.972, 1.045].entries()) {
       const rotation: Vector = [0, index ? -0.12 : 0.08, 0];
-      box([0.46, 0.066, 0.37], index ? '#65766b' : '#b18765', [0.63, y, 0.68], 'wood', 0.005, rotation);
-      box([0.425, 0.041, 0.34], '#ded2b5', [0.63, y + 0.004, 0.69], 'fabric', 0.004, rotation);
+      box([0.46, 0.066, 0.37], index ? '#65766b' : '#b18765', [-0.17, y + rise, -0.04], 'wood', 0.005, rotation);
+      box([0.425, 0.041, 0.34], '#ded2b5', [-0.17, y + rise + 0.004, -0.03], 'fabric', 0.004, rotation);
     }
-    cylinder(0.105, 0.083, 0.19, '#c6b995', [1.06, 1.03, 0.78], 'ceramic');
-    cylinder(0.088, 0.088, 0.007, '#5b4433', [1.06, 1.129, 0.78], 'fabric');
-    add(new THREE.TorusGeometry(0.074, 0.020, 8, 20), '#c6b995', [1.177, 1.03, 0.78], 'ceramic');
-
-    // An upright plant gives the second gap a different, organic silhouette.
-    const plantX = -0.55;
-    cylinder(0.30, 0.23, 0.51, '#b18566', [plantX, 0.20, 0.35], 'ceramic');
-    cylinder(0.313, 0.305, 0.065, '#bd9272', [plantX, 0.48, 0.35], 'ceramic');
-    cylinder(0.281, 0.281, 0.008, '#4b4232', [plantX, 0.515, 0.35]);
+    cylinder(0.125, 0.1, 0.24, '#c6b995', [0.26, 1.055 + rise, 0.06], 'ceramic');
+    cylinder(0.106, 0.106, 0.007, '#5b4433', [0.26, 1.172 + rise, 0.06], 'fabric');
+    add(new THREE.TorusGeometry(0.088, 0.023, 8, 20), '#c6b995', [0.4, 1.055 + rise, 0.06], 'ceramic');
+  } else if (corner === 'plant') {
+    // A tall fiddle-leaf fig fills the corner beside the window.
+    cylinder(0.30, 0.23, 0.51, '#b18566', [0, 0.20, 0], 'ceramic');
+    cylinder(0.313, 0.305, 0.065, '#bd9272', [0, 0.48, 0], 'ceramic');
+    cylinder(0.281, 0.281, 0.008, '#4b4232', [0, 0.515, 0]);
     const stem = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(plantX, 0.508, 0.35),
-      new THREE.Vector3(plantX + 0.055, 1.08, 0.34),
-      new THREE.Vector3(plantX - 0.025, 1.56, 0.37),
-      new THREE.Vector3(plantX + 0.025, 1.91, 0.35),
+      new THREE.Vector3(0, 0.508, 0),
+      new THREE.Vector3(0.055, 1.08, -0.01),
+      new THREE.Vector3(-0.025, 1.56, 0.02),
+      new THREE.Vector3(0.025, 1.91, 0),
     ]);
     add(new THREE.TubeGeometry(stem, 24, 0.019, 8, false), '#667151', [0, 0, 0], 'leaf');
     function blade(base: THREE.Vector3, direction: THREE.Vector3, length: number, width: number, index: number) {
@@ -176,6 +221,8 @@ function makeCorner(corner: 'seating' | 'table') {
         0.52 - index * 0.012, 0.125 - index * 0.002, index);
     }
     blade(stem.getPoint(1), new THREE.Vector3(0.15, 0.96, -0.2), 0.32, 0.083, 10);
+  } else {
+    addGuitar(add);
   }
 
   return [...batches.entries()].map(([finish, geometries]) => {
@@ -185,63 +232,13 @@ function makeCorner(corner: 'seating' | 'table') {
   });
 }
 
-function Corner({ kind, x, scale }: { kind: 'seating' | 'table'; x: number; scale: number }) {
+function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number }) {
   const parts = useMemo(() => makeCorner(kind), [kind]);
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
-  return <group position={[x, FLOOR_Y * (1 - scale), 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
+  return <group position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
       side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? 0.42 : 0} />
   </mesh>)}</group>;
-}
-
-/**
- * Sixteen boards per tile, each cut into lengths at seeded joints with its own
- * tone and grain, so the floor reads as laid planks rather than repeating stripes.
- */
-function floorTexture() {
-  const size = 1024, rows = 16, rowHeight = size / rows;
-  const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size;
-  const context = canvas.getContext('2d')!;
-  let seed = 41;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let row = 0; row < rows; row++) {
-    const top = row * rowHeight;
-    const joints = Array.from({ length: 2 + Math.floor(random() * 2) }, () => random() * size).sort((a, b) => a - b);
-    for (let index = 0; index < joints.length; index++) {
-      const start = joints[index];
-      // The last length wraps round the tile edge, keeping the repeat seamless.
-      const end = index + 1 < joints.length ? joints[index + 1] : joints[0] + size;
-      const tone = `hsl(${32 + random() * 6}, ${28 + random() * 9}%, ${62 + random() * 8}%)`;
-      const phase = random() * 10, sway = 1.5 + random() * 3;
-      for (const shift of [0, -size]) {
-        const x0 = start + shift, x1 = end + shift;
-        if (x1 < 0 || x0 > size) continue;
-        context.save();
-        context.beginPath(); context.rect(x0, top, x1 - x0, rowHeight); context.clip();
-        context.fillStyle = tone; context.fillRect(x0, top, x1 - x0, rowHeight);
-        for (let line = 0; line < 22; line++) {
-          const y = top + 3 + line * 2.75;
-          context.strokeStyle = (line + Math.floor(phase)) % 3 ? 'rgba(113, 86, 54, .05)' : 'rgba(248, 229, 189, .11)';
-          context.lineWidth = random() > 0.8 ? 1.4 : 0.8;
-          context.beginPath(); context.moveTo(x0, y);
-          context.bezierCurveTo(x0 + (x1 - x0) * 0.3, y + Math.sin(line * 0.7 + phase) * sway, x0 + (x1 - x0) * 0.65, y - Math.cos(line * 0.5 + phase) * sway, x1, y + Math.sin(phase + line) * 1.2);
-          context.stroke();
-        }
-        context.restore();
-        // A darker end-grain joint with a sliver of highlight beside it.
-        context.fillStyle = 'rgba(110, 84, 56, .75)'; context.fillRect(x0, top, 1.5, rowHeight);
-        context.fillStyle = 'rgba(255, 240, 214, .18)'; context.fillRect(x0 + 1.5, top, 1, rowHeight);
-      }
-    }
-    // Eased board edges: a dark seam and a faint lit bevel under it.
-    context.fillStyle = 'rgba(122, 96, 66, .85)'; context.fillRect(0, top, size, 1.5);
-    context.fillStyle = 'rgba(255, 242, 220, .16)'; context.fillRect(0, top + 1.5, size, 1);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  // Boards stay 0.89 units wide, as before; lengths now vary from tile to tile.
-  texture.repeat.set(24, 28); texture.anisotropy = 8;
-  return texture;
 }
 
 function rugTexture() {
@@ -263,28 +260,30 @@ function rugTexture() {
 }
 
 export default function RoomFurnishings() {
-  const floor = useMemo(floorTexture, []);
   const rug = useMemo(rugTexture, []);
-  const plaster = useMemo(plasterTexture, []);
-  useEffect(() => () => { floor.dispose(); rug.dispose(); plaster.dispose(); }, [floor, rug, plaster]);
+  useEffect(() => () => rug.dispose(), [rug]);
+  const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
+  const lamp: [number, number, number] = [FLOOR_LAMP.x, lampY, FLOOR_LAMP.z];
   return <group name="furnished-room">
-    <mesh position={[12, 31.95, -0.635]} raycast={() => {}}><planeGeometry args={[64, 64]} /><meshBasicMaterial map={plaster} color="#daccb7" toneMapped={false} /></mesh>
-    {/* A satin finish: the environment adds a faint sheen without mirroring. */}
-    <mesh position={[12, FLOOR_Y, 199.7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={() => {}}><planeGeometry args={[256, 400.6]} /><meshStandardMaterial map={floor} roughness={0.86} /></mesh>
-    <mesh position={[12, 0.055, -0.535]} castShadow receiveShadow raycast={() => {}}><boxGeometry args={[64, 0.22, 0.085]} /><meshStandardMaterial color="#e0d4bf" roughness={0.83} /></mesh>
-    <mesh position={[12, -0.025, -0.485]} receiveShadow raycast={() => {}}><boxGeometry args={[64, 0.06, 0.13]} /><meshStandardMaterial color="#cabba2" roughness={0.83} /></mesh>
-    <mesh position={[5.80, FLOOR_Y + 0.018, 1.95]} rotation={[-Math.PI / 2, 0, -0.045]} receiveShadow raycast={() => {}}><planeGeometry args={[5.25, 4.6]} /><meshStandardMaterial map={rug} roughness={1} /></mesh>
-    <Corner kind="seating" x={SEATING_X} scale={CORNER_SCALE} />
-    <Corner kind="table" x={TABLE_X} scale={CORNER_SCALE} />
-    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 12, 24]}
-      lamp={[LAMP[0], FLOOR_Y + 2.76 * CORNER_SCALE, LAMP[1]]}
+    <RoomArchitecture />
+    {/* A 120 × 95 cm rug: the armchair's front legs stand on it. */}
+    <mesh position={[ARMCHAIR.x + 0.4, FLOOR_Y + 0.018, 6.4]} rotation={[-Math.PI / 2, 0, -0.06]} receiveShadow raycast={() => {}}><planeGeometry args={[10.4, 8.2]} /><meshStandardMaterial map={rug} roughness={1} /></mesh>
+    <Corner kind="armchair" x={ARMCHAIR.x} z={ARMCHAIR.z} turn={ARMCHAIR.turn} />
+    <Corner kind="lamp" x={FLOOR_LAMP.x} z={FLOOR_LAMP.z} />
+    <Corner kind="table" x={SIDE_TABLE.x} z={SIDE_TABLE.z} />
+    <Corner kind="plant" x={CORNER_PLANT.x} z={CORNER_PLANT.z} />
+    <Corner kind="guitar" x={GUITAR.x} z={GUITAR.z} turn={-0.2} scale={1} />
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 19, 38]} lamp={lamp}
+      wallSpans={[[ROOM.left, DOOR.left], [DOOR.right, ROOM.right]]}
+      sun={{ position: [ROOM.left + 4.2, (WINDOW.front + WINDOW.back) / 2 + 1.5], size: [8.5, 10] }}
       contacts={[
-        // Armchair and lamp stand on the rug, so lift their shade above it.
-        { position: roomPoint(SEATING_X, 0, 0.8), size: [4.0, 3.2], opacity: 0.38, lift: 0.022 },
-        { position: LAMP, size: [1.5, 1.5], opacity: 0.4, lift: 0.022 },
-        { position: roomPoint(TABLE_X, 0.80, 0.72), size: [2.6, 2.4], opacity: 0.3 },
-        { position: roomPoint(TABLE_X, -0.55, 0.35), size: [1.55, 1.55], opacity: 0.5 },
+        // The armchair stands on the rug, so lift its shade above it.
+        { position: roomPoint(ARMCHAIR, 0, 0.8), size: [7.0, 5.8], opacity: 0.38, lift: 0.022 },
+        { position: [FLOOR_LAMP.x, FLOOR_LAMP.z], size: [2.6, 2.6], opacity: 0.4 },
+        { position: [SIDE_TABLE.x, SIDE_TABLE.z], size: [4.6, 4.4], opacity: 0.3 },
+        { position: [CORNER_PLANT.x, CORNER_PLANT.z], size: [2.8, 2.8], opacity: 0.5 },
+        { position: [GUITAR.x, GUITAR.z - 0.6], size: [3.4, 2.4], opacity: 0.35 },
       ]} />
-    <pointLight position={[7.879, 5.1635, 0.273]} color="#ffcf8d" intensity={2.2} distance={5} decay={2} />
+    <pointLight position={[FLOOR_LAMP.x, FLOOR_Y + (2.52 + LAMP_RISE) * FURNITURE_SCALE, FLOOR_LAMP.z + 0.3]} color="#ffcf8d" intensity={3.2} distance={9} decay={2} />
   </group>;
 }
