@@ -2,45 +2,98 @@ import { expect, test, type Page } from '@playwright/test';
 
 const storageKey = 'game-shelf-demo-v1';
 const savedDesign = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').design, storageKey);
+const status = (page: Page) => page.locator('.room-editor [role="status"]');
 
-test('the floor plan moves and recolours the room with the keyboard, and the room keeps it', async ({ page }) => {
+test('the floor plan moves, turns and recolours with the keyboard, and the room keeps it', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
   await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Customise your room', exact: true })).toBeFocused();
   const armchair = page.getByRole('button', { name: /^Armchair\. / });
-  const before = await armchair.getAttribute('aria-label');
   await armchair.focus();
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
+  // Turns go in 15° steps so pieces can line up with the walls.
+  await page.keyboard.press('q');
+  await expect(armchair).toHaveAttribute('aria-label', /turned 15°/);
   await page.keyboard.press('e');
-  await expect(armchair).not.toHaveAttribute('aria-label', before!);
-  await expect(page.locator('.room-editor [role="status"]')).toContainText('Armchair');
-  // A piece can't be pushed onto the fixed games cabinet.
+  await page.keyboard.press('e');
+  await expect(armchair).toHaveAttribute('aria-label', /turned -15°/);
+  await expect(page.getByText('· turned -15°')).toBeVisible();
+  // A piece can't be pushed onto the games shelves.
   const plant = page.getByRole('button', { name: /^Fiddle-leaf fig\. / });
   await plant.focus();
   for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.room-editor [role="status"]')).toContainText('games cabinet');
-  await page.getByRole('group', { name: /^Walls/ }).getByRole('button', { name: 'Sage', exact: true }).click();
-  await expect(page.getByRole('group', { name: /^Walls/ })).toContainText('Walls · Sage');
+  await expect(status(page)).toContainText('games shelves');
   await page.getByRole('button', { name: 'Floor lamp', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Floor lamp\. / })).toHaveCount(2);
+
+  // Walls: a paint and wallpaper for the back wall, and something hung on it.
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  await page.getByRole('group', { name: /^Paint/ }).getByRole('button', { name: 'Sage', exact: true }).click();
+  await expect(page.getByRole('group', { name: /^Paint/ })).toContainText('Paint · Sage');
+  await page.getByRole('radio', { name: 'Stripes', exact: true }).click();
+  await page.getByRole('button', { name: 'Poster', exact: true }).click();
+  await expect(status(page)).toContainText('Poster hung');
   await page.getByRole('button', { name: 'Save your room', exact: true }).click();
   await expect(page.getByText('Your room is saved. Friends see it when they visit.')).toBeVisible();
-  await expect.poll(async () => (await savedDesign(page))?.palette.wall).toBe('#b8c2ae');
-  const moved = await savedDesign(page);
-  expect(moved.furniture.filter((piece: { kind: string }) => piece.kind === 'lamp')).toHaveLength(2);
+  await expect.poll(async () => (await savedDesign(page))?.walls.back).toEqual({ paint: '#b8c2ae', pattern: 'stripes' });
+  const saved = await savedDesign(page);
+  expect(saved.furniture.filter((piece: { kind: string }) => piece.kind === 'lamp')).toHaveLength(2);
+  expect(saved.decor.some((piece: { kind: string }) => piece.kind === 'poster')).toBe(true);
 
   await page.reload();
   await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
-  await expect(page.getByRole('group', { name: /^Walls/ })).toContainText('Walls · Sage');
-  await expect(page.getByRole('button', { name: /^Floor lamp\. / })).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  await expect(page.getByRole('group', { name: /^Paint/ })).toContainText('Paint · Sage');
+  await expect(page.getByRole('radio', { name: 'Stripes', exact: true })).toHaveAttribute('aria-checked', 'true');
   // Discarding leaves the saved room alone.
   await page.getByRole('button', { name: 'Reset to the original room', exact: true }).click();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Customise your room', exact: true })).toBeFocused();
-  expect((await savedDesign(page)).palette.wall).toBe('#b8c2ae');
+  expect((await savedDesign(page)).walls.back.paint).toBe('#b8c2ae');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('shelves slide along the back wall, and the door and window move along theirs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/room');
+  await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
+  const music = page.getByRole('button', { name: /^Music shelves, / });
+  const before = await music.getAttribute('aria-label');
+  await music.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(music).not.toHaveAttribute('aria-label', before!);
+  for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowLeft');
+  await expect(status(page)).toContainText('doorway');
+
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  // The music shelves now sit close to the door, so it can't open onto them.
+  const door = page.getByRole('button', { name: /^Doorway, / });
+  await door.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(status(page)).toContainText('music shelves');
+  await page.getByRole('radio', { name: 'Window wall', exact: true }).click();
+  const window = page.getByRole('button', { name: /^Window, / });
+  const placed = await window.getAttribute('aria-label');
+  await window.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(window).not.toHaveAttribute('aria-label', placed!);
+  await page.getByRole('button', { name: 'Save your room', exact: true }).click();
+  await expect.poll(async () => (await savedDesign(page))?.openings.window).toBeLessThan(11);
+  expect((await savedDesign(page)).shelves.music).toBeLessThan(38);
+});
+
+test('snapping can be turned off', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/room');
+  await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
+  const snap = page.getByRole('checkbox', { name: 'Snap to line things up', exact: true });
+  await expect(snap).toBeChecked();
+  await snap.uncheck();
+  await expect(snap).not.toBeChecked();
+  await page.getByRole('tab', { name: 'Walls', exact: true }).click();
+  await expect(snap).not.toBeChecked();
 });
 
 test('only your own room can be customised', async ({ page }) => {

@@ -1,64 +1,123 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BLOCKED, DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, clampPiece, freeSpot, normalizeTurn, parseRoomDesign, pieceBounds,
-  placePiece, placementProblem, roomDesignOrDefault, type RoomDesign } from './room-design';
+import { DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, moveOpening, moveShelf,
+  normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
+  stepTurn, turnDegrees, type RoomDesign } from './room-design';
 
-test('the default room is valid and round-trips through validation', () => {
-  for (const piece of DEFAULT_ROOM_DESIGN.furniture) assert.equal(placementProblem(piece), null, piece.kind);
+const design = (patch: Partial<RoomDesign>): RoomDesign => ({ ...DEFAULT_ROOM_DESIGN, ...patch });
+
+test('the default room is valid, on the 15° grid, and round-trips through validation', () => {
+  for (const piece of DEFAULT_ROOM_DESIGN.furniture) {
+    assert.equal(placementProblem(piece), null, piece.kind);
+    assert.equal(Math.abs(turnDegrees(piece.turn) % 15), 0, piece.kind);
+  }
   assert.deepEqual(parseRoomDesign(JSON.parse(JSON.stringify(DEFAULT_ROOM_DESIGN))), DEFAULT_ROOM_DESIGN);
 });
 
-test('validation rejects bad shapes, colours, ids and kinds', () => {
-  const with_ = (patch: Partial<RoomDesign> | Record<string, unknown>) => ({ ...DEFAULT_ROOM_DESIGN, ...patch });
+test('version 1 designs upgrade: one wall colour becomes both walls, and turns snap to 15°', () => {
+  const v1 = { version: 1, palette: { wall: '#b8c2ae', trim: '#e7ddcb', floor: '#c4ad8c', curtain: '#9aa58b' },
+    furniture: [{ id: 'chair', kind: 'armchair', x: 7.5, z: 0.7, turn: 0.12 }] };
+  const upgraded = parseRoomDesign(v1);
+  assert.ok(typeof upgraded !== 'string', String(upgraded));
+  assert.deepEqual(upgraded.walls, { back: { paint: '#b8c2ae', pattern: 'plain' }, left: { paint: '#b8c2ae', pattern: 'plain' } });
+  assert.equal(upgraded.furniture[0].turn, 0);
+  assert.deepEqual(upgraded.shelves, DEFAULT_ROOM_DESIGN.shelves);
+});
+
+test('validation rejects bad shapes, colours, ids, kinds and patterns', () => {
   const piece = DEFAULT_ROOM_DESIGN.furniture[1];
-  for (const value of [null, [], {}, with_({ version: 2 }), with_({ palette: { ...DEFAULT_ROOM_DESIGN.palette, wall: 'red' } }),
-    with_({ palette: { wall: '#ffffff' } }), with_({ furniture: 'none' }),
-    with_({ furniture: [piece, piece] }), with_({ furniture: [{ ...piece, id: 'has space' }] }),
-    with_({ furniture: [{ ...piece, kind: 'sofa' }] }), with_({ furniture: [{ ...piece, x: Number.NaN }] }),
-    with_({ furniture: [{ ...piece, colour: 'blue' }] }),
-    with_({ furniture: Array.from({ length: MAX_FURNITURE + 1 }, (_, index) => ({ ...piece, id: `p${index}` })) })]) {
+  for (const value of [null, [], {}, { ...DEFAULT_ROOM_DESIGN, version: 3 }, { ...DEFAULT_ROOM_DESIGN, palette: { ...DEFAULT_ROOM_DESIGN.palette, trim: 'red' } },
+    { ...DEFAULT_ROOM_DESIGN, walls: { ...DEFAULT_ROOM_DESIGN.walls, back: { paint: '#ffffff', pattern: 'tartan' } } },
+    { ...DEFAULT_ROOM_DESIGN, furniture: [piece, piece] }, { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, id: 'has space' }] },
+    { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, kind: 'sofa' }] }, { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, x: Number.NaN }] },
+    { ...DEFAULT_ROOM_DESIGN, decor: [{ id: 'd', kind: 'mirror', wall: 'back', u: 0, v: 14 }] },
+    { ...DEFAULT_ROOM_DESIGN, shelves: { ...DEFAULT_ROOM_DESIGN.shelves, film: 1 } },
+    { ...DEFAULT_ROOM_DESIGN, furniture: Array.from({ length: MAX_FURNITURE + 1 }, (_, index) => ({ ...piece, id: `p${index}` })) }]) {
     assert.equal(typeof parseRoomDesign(value), 'string', JSON.stringify(value)?.slice(0, 80));
   }
   assert.equal(roomDesignOrDefault({ version: 9 }), DEFAULT_ROOM_DESIGN);
-  assert.equal(roomDesignOrDefault(undefined), DEFAULT_ROOM_DESIGN);
 });
 
-test('pieces cannot cover the cabinets or the doorway, or leave the room', () => {
-  for (const area of BLOCKED) {
-    const x = (area.x[0] + area.x[1]) / 2;
-    assert.match(placementProblem({ kind: 'table', x, z: 2, turn: 0 }) ?? '', /would cover/, area.label);
+test('turns step and snap in 15° increments', () => {
+  const step = Math.PI / 12;
+  assert.equal(turnDegrees(snapTurn(0.12)), 0);
+  assert.equal(turnDegrees(snapTurn(0.2)), 15);
+  assert.equal(turnDegrees(stepTurn(0, 1)), 15);
+  assert.equal(turnDegrees(stepTurn(step, -1)), 0);
+  // From between steps, the first press lands on the next step in that direction.
+  assert.equal(turnDegrees(stepTurn(0.12, 1)), 15);
+  assert.equal(turnDegrees(stepTurn(0.12, -1)), 0);
+  assert.ok(Math.abs(normalizeTurn(Math.PI * 3) + Math.PI) < 1e-9);
+  const placed = placePiece(DEFAULT_ROOM_DESIGN, { ...DEFAULT_ROOM_DESIGN.furniture[1], turn: 0.3 });
+  assert.ok(typeof placed !== 'string');
+  assert.equal(turnDegrees(placed.furniture[1].turn), 15);
+});
+
+test('furniture stays in the room and off the shelves and doorway, wherever they are', () => {
+  for (const area of blockedAreas(DEFAULT_ROOM_DESIGN)) {
+    assert.match(placementProblem({ kind: 'table', x: (area.x[0] + area.x[1]) / 2, z: 2, turn: 0 }) ?? '', /would cover/, area.label);
   }
   assert.match(placementProblem({ kind: 'table', x: PLACEABLE.right, z: 10, turn: 0 }) ?? '', /inside the room/);
-  assert.match(String(parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ id: 'a', kind: 'plant', x: 0, z: 1, turn: 0 }] })), /games cabinet/);
+  const withoutPlant = design({ furniture: DEFAULT_ROOM_DESIGN.furniture.filter(piece => piece.kind !== 'plant'), decor: DEFAULT_ROOM_DESIGN.decor.filter(piece => piece.kind !== 'square') });
+  const moved = moveShelf(withoutPlant, 'game', -3);
+  assert.ok(typeof moved !== 'string', String(moved));
+  // The plant's old corner now has the games shelves in it; where they were is free.
+  assert.match(placementProblem({ kind: 'plant', x: -5.6, z: 1, turn: 0 }, moved) ?? '', /games shelves/);
+  assert.equal(placementProblem({ kind: 'plant', x: 2.5, z: 1, turn: 0 }, moved), null);
+  const clamped = pieceBounds(clampPiece({ kind: 'table', x: 100, z: 100, turn: 0 }));
+  assert.ok(Math.abs(clamped.x[1] - PLACEABLE.right) < 0.01 && Math.abs(clamped.z[1] - PLACEABLE.front) < 0.01);
 });
 
-test('turned footprints are bounded and placement clamps to the walls', () => {
-  const square = pieceBounds({ kind: 'table', x: 10, z: 10, turn: 0 });
-  const turned = pieceBounds({ kind: 'table', x: 10, z: 10, turn: Math.PI / 4 });
-  assert.ok(turned.x[1] - turned.x[0] > square.x[1] - square.x[0]);
-  const clamped = clampPiece({ kind: 'table', x: 100, z: 100, turn: 0 });
-  const bounds = pieceBounds(clamped);
-  assert.ok(Math.abs(bounds.x[1] - PLACEABLE.right) < 0.01 && Math.abs(bounds.z[1] - PLACEABLE.front) < 0.01);
-  assert.ok(Math.abs(normalizeTurn(Math.PI * 3) + Math.PI) < 1e-9);
+test('shelves slide along the back wall but not into each other, the doorway, furniture or wall decor', () => {
+  assert.match(String(moveShelf(DEFAULT_ROOM_DESIGN, 'film', 5)), /games shelves/);
+  assert.match(String(moveShelf(DEFAULT_ROOM_DESIGN, 'film', 26)), /doorway/);
+  assert.match(String(moveShelf(DEFAULT_ROOM_DESIGN, 'game', -20)), /back wall/);
+  assert.match(String(moveShelf(DEFAULT_ROOM_DESIGN, 'film', 10)), /armchair|framed print|side table|floor lamp/);
 });
 
-test('placePiece moves, adds and refuses', () => {
-  const moved = placePiece(DEFAULT_ROOM_DESIGN, { ...DEFAULT_ROOM_DESIGN.furniture[1], x: 20, z: 12 });
-  assert.ok(typeof moved !== 'string');
-  assert.deepEqual([moved.furniture[1].x, moved.furniture[1].z], [20, 12]);
-  assert.equal(DEFAULT_ROOM_DESIGN.furniture[1].x, 7.5, 'the original design is not mutated');
-  assert.equal(typeof placePiece(DEFAULT_ROOM_DESIGN, { ...DEFAULT_ROOM_DESIGN.furniture[1], x: 19, z: 0 }), 'string');
-  const added = placePiece(DEFAULT_ROOM_DESIGN, { id: 'lamp-2', kind: 'lamp', x: 30, z: 12, turn: 0 });
-  assert.ok(typeof added !== 'string' && added.furniture.length === DEFAULT_ROOM_DESIGN.furniture.length + 1);
+test('the door and window move along their walls within limits', () => {
+  const door = moveOpening(DEFAULT_ROOM_DESIGN, 'door', 29.5);
+  assert.ok(typeof door !== 'string' && door.openings.door === 29.5);
+  assert.match(String(moveOpening(DEFAULT_ROOM_DESIGN, 'door', 19)), /film shelves/);
+  assert.match(String(moveOpening(DEFAULT_ROOM_DESIGN, 'door', 44)), /hall/);
+  const window = moveOpening(DEFAULT_ROOM_DESIGN, 'window', 13);
+  assert.ok(typeof window !== 'string' && window.openings.window === 13);
+  assert.match(String(moveOpening(DEFAULT_ROOM_DESIGN, 'window', 2)), /stay on the wall/);
 });
 
-test('freeSpot finds a valid, unoccupied place for new furniture', () => {
-  let design = DEFAULT_ROOM_DESIGN;
+test('wall decor hangs on free wall, clear of openings, shelves and each other', () => {
+  const spot = freeWallSpot(DEFAULT_ROOM_DESIGN, 'back', 'poster');
+  assert.ok(spot);
+  const hung = placeDecor(DEFAULT_ROOM_DESIGN, { id: 'poster', kind: 'poster', wall: 'back', ...spot });
+  assert.ok(typeof hung !== 'string', String(hung));
+  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'print', wall: 'back', u: 0, v: 6 }) ?? '', /games shelves/);
+  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'print', wall: 'back', u: DEFAULT_ROOM_DESIGN.openings.door, v: 10 }) ?? '', /doorway/);
+  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'print', wall: 'left', u: DEFAULT_ROOM_DESIGN.openings.window, v: 12 }) ?? '', /window/);
+  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'print', wall: 'back', u: 6.5, v: 11.4 }) ?? '', /overlap/);
+  const leftSpot = freeWallSpot(DEFAULT_ROOM_DESIGN, 'left', 'print');
+  assert.ok(leftSpot, 'the window wall has room beside the window');
+});
+
+test('snapping lines edges and centres up within the threshold, and the grid is 0.5 units', () => {
+  const lined = snapBounds({ x: [1.2, 3.2], y: [5, 6] }, { x: [3.5], y: [10] });
+  assert.equal(lined.dx.toFixed(2), '0.30');
+  assert.equal(lined.dy, 0);
+  assert.deepEqual(lined.guides, [{ axis: 'x', at: 3.5 }]);
+  const centre = snapBounds({ x: [0, 4], y: [0, 2] }, { x: [2.4], y: [1.1] });
+  assert.equal(centre.dx.toFixed(2), '0.40');
+  assert.equal(centre.dy.toFixed(2), '0.10');
+  assert.equal(snapToGrid(1.26), 1.5);
+  assert.equal(snapToGrid(-0.24), 0);
+});
+
+test('placePiece and freeSpot keep adding valid furniture', () => {
+  let current = design({});
   for (let index = 0; index < 8; index++) {
-    const spot = freeSpot(design, 'armchair');
+    const spot = freeSpot(current, 'armchair');
     assert.ok(spot);
-    const placed = placePiece(design, { id: `chair-${index}`, kind: 'armchair', ...spot, turn: 0 });
+    const placed = placePiece(current, { id: `chair-${index}`, kind: 'armchair', ...spot, turn: 0 });
     assert.ok(typeof placed !== 'string', String(placed));
-    design = placed;
+    current = placed;
   }
+  assert.equal(DEFAULT_ROOM_DESIGN.furniture.length, 6, 'the default is never mutated');
 });

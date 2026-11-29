@@ -1,22 +1,65 @@
 'use client';
 
 import Link from 'next/link';
-import { Paintbrush } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2, Paintbrush } from 'lucide-react';
 import { useClub } from './club-provider';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
 import { roomDesignOrDefault } from '@/lib/room-design';
 
-/** A member's room: their own shelves, and for your own room, the floor plan to customise it. */
+const WIDTH_KEY = 'room-editor-width';
+const MIN_WIDTH = 380, DEFAULT_WIDTH = 480, GUTTER = 56;
+const maxWidth = () => Math.max(MIN_WIDTH, (typeof window === 'undefined' ? 1200 : window.innerWidth) - GUTTER);
+
+/**
+ * The customisation panel's size over the 3D room: drag its left edge (or focus the handle and
+ * use the arrow keys) to resize it, or expand it to nearly the full width. Remembered on this device.
+ */
+function usePanelWidth() {
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  useEffect(() => {
+    try { const saved = Number(localStorage.getItem(WIDTH_KEY)); if (saved >= MIN_WIDTH) setWidth(Math.min(saved, maxWidth())); } catch { /* Default size. */ }
+  }, []);
+  const set = (next: number) => {
+    const clamped = Math.round(Math.min(maxWidth(), Math.max(MIN_WIDTH, next)));
+    setWidth(clamped);
+    try { localStorage.setItem(WIDTH_KEY, String(clamped)); } catch { /* Session only. */ }
+  };
+  return [width, set] as const;
+}
+
+/** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
   const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view } = useClub();
+  const [width, setWidth] = usePanelWidth();
+  const [tall, setTall] = useState(false);
+  const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
   const owner = members.find(member => member.id === roomOwnerId);
   if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <Link href="/people">See everyone’s rooms</Link>.</p></section>;
 
   if (ownRoom && editingDesign) {
     const saved = roomDesignOrDefault(rooms[meId]);
-    return <div className={`room-editor-layout ${view === '3d' ? 'over-scene' : ''}`}>
-      <RoomEditor value={editingDesign} onChange={setEditingDesign} saving={busy} dirty={JSON.stringify(editingDesign) !== JSON.stringify(saved)}
+    const overScene = view === '3d';
+    const expanded = width >= maxWidth() - 4;
+    const frameControls = overScene && <button className="icon-button room-editor-expand" aria-label={expanded || tall ? 'Make the panel smaller' : 'Make the panel bigger'}
+      aria-pressed={expanded || tall} onClick={() => {
+        if (window.innerWidth <= 700) setTall(previous => !previous);
+        else setWidth(expanded ? DEFAULT_WIDTH : maxWidth());
+      }}>{expanded || tall ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>;
+    return <div className={`room-editor-layout ${overScene ? 'over-scene' : ''} ${tall ? 'tall' : ''}`} style={overScene ? { width } : undefined}>
+      {overScene && <div className="room-editor-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Resize the customisation panel"
+        aria-valuemin={MIN_WIDTH} aria-valuemax={maxWidth()} aria-valuenow={width}
+        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); resize.current = { pointer: event.pointerId, x: event.clientX, width }; }}
+        onPointerMove={event => { if (resize.current?.pointer === event.pointerId) setWidth(resize.current.width + resize.current.x - event.clientX); }}
+        onPointerUp={event => { if (resize.current?.pointer === event.pointerId) { resize.current = null; event.currentTarget.releasePointerCapture(event.pointerId); } }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft') { event.preventDefault(); setWidth(width + 40); }
+          else if (event.key === 'ArrowRight') { event.preventDefault(); setWidth(width - 40); }
+          else if (event.key === 'Home') { event.preventDefault(); setWidth(MIN_WIDTH); }
+          else if (event.key === 'End') { event.preventDefault(); setWidth(maxWidth()); }
+        }} />}
+      <RoomEditor value={editingDesign} onChange={setEditingDesign} saving={busy} dirty={JSON.stringify(editingDesign) !== JSON.stringify(saved)} frameControls={frameControls}
         onDiscard={() => { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); }}
         onSave={async () => {
           if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage('Your room is saved. Friends see it when they visit.'); }

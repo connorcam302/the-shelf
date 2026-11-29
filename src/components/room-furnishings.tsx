@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
-import RoomArchitecture from './room-architecture';
-import { DOOR, FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM, WINDOW } from '@/lib/room-layout';
+import RoomArchitecture, { openingsFor } from './room-architecture';
+import { MEDIA_TYPES } from '@/lib/media';
+import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
 import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, pieceColour, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
 
 type Vector = [number, number, number];
@@ -293,6 +294,7 @@ const LIT_LAMPS = 2;
 
 export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN }: { design?: RoomDesign }) {
   const daylight = useDaylight();
+  const door = openingsFor(design.openings).DOOR;
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
   const standing = design.furniture.filter(piece => piece.kind !== 'rug');
   const lamps = standing.filter(piece => piece.kind === 'lamp');
@@ -301,13 +303,13 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN }: { desi
     return contact ? [{ position: roomPoint(piece, contact.offset[0], contact.offset[1], contact.scale ?? FURNITURE_SCALE), size: contact.size, opacity: contact.opacity, lift: contact.lift, turn: piece.turn }] : [];
   });
   return <group name="furnished-room">
-    <RoomArchitecture daylight={daylight} palette={design.palette} />
+    <RoomArchitecture daylight={daylight} design={design} />
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
     {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colour={piece.colour}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})} />)}
-    <RoomAtmosphere floorY={FLOOR_Y} cabinets={[0, 19, 38]} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
-      wallSpans={[[ROOM.left, DOOR.left], [DOOR.right, ROOM.right]]}
-      sun={{ position: [ROOM.left + 4.2, (WINDOW.front + WINDOW.back) / 2 + 1.5], size: [8.5, 10] }}
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={MEDIA_TYPES.map(type => design.shelves[type])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
+      wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}
+      sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10] }}
       contacts={contacts} />
     {lamps.slice(0, LIT_LAMPS).map(lamp => <pointLight key={lamp.id} position={[lamp.x, FLOOR_Y + (2.52 + LAMP_RISE) * FURNITURE_SCALE, lamp.z + 0.3]} color="#ffcf8d" intensity={daylight.lamp.light} distance={9} decay={2} />)}
   </group>;
