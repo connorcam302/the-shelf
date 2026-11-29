@@ -11,7 +11,7 @@ import nextEnv from '@next/env';
 import { migrate } from './database/migrate.mjs';
 
 nextEnv.loadEnvConfig(process.cwd());
-assert.ok(process.env.MIGRATION_DATABASE_URL && process.env.DATABASE_URL, 'Run npm run db:setup first.');
+assert.ok(process.env.MIGRATION_DATABASE_URL && process.env.DATABASE_URL, 'Run bun run db:setup first.');
 const testDatabase = `game_shelf_auth_test_${randomUUID().replaceAll('-', '')}`;
 const ownerUrl = new URL(process.env.MIGRATION_DATABASE_URL);
 const runtimeUrl = new URL(process.env.DATABASE_URL);

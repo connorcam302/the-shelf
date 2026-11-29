@@ -30,7 +30,7 @@ try {
   const result = spawnSync('docker', ['compose', '--env-file', '.env.local', '-f', 'compose.database.yml', 'up', '-d', '--wait'], {
     cwd: root, stdio: 'inherit', env: { ...process.env, POSTGRES_PASSWORD: ownerPassword, DATABASE_LOCAL_PORT: String(port) },
   });
-  if (result.status !== 0) throw new Error('Docker startup failed. Generated settings are saved; retry npm run db:start.');
+  if (result.status !== 0) throw new Error('Docker startup failed. Generated settings are saved; retry bun run db:start.');
   await migrate(ownerUrl);
   await createRuntimeRole(ownerUrl, appUrl);
   console.log('Shared PostgreSQL is running. Connection settings are in .env.local (passwords are not printed).');

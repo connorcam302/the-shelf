@@ -11,7 +11,7 @@ loadEnvConfig(process.cwd());
 // Stub only Google's token exchange and profile response. The auth library's
 // state/cookie checks, provisioning, hooks and PostgreSQL adapter run normally.
 test('Google OAuth provisions verified accounts and revocable database sessions through the restricted role', async () => {
-  assert.ok(process.env.MIGRATION_DATABASE_URL && process.env.DATABASE_URL, 'Run npm run db:setup first.');
+  assert.ok(process.env.MIGRATION_DATABASE_URL && process.env.DATABASE_URL, 'Run bun run db:setup first.');
   assert.notEqual(process.env.NODE_ENV, 'production');
   const database = `game_shelf_oauth_test_${randomUUID().replaceAll('-', '')}`;
   const ownerUrl = new URL(process.env.MIGRATION_DATABASE_URL);

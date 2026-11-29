@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: game_shelf
       POSTGRES_USER: game_shelf_owner
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run npm run db:setup first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bun run db:setup first}
     ports:
       - "127.0.0.1:${DATABASE_LOCAL_PORT:-55432}:5432"
     volumes:

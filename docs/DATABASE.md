@@ -28,10 +28,10 @@ No member-data API has been exposed yet. This prevents the database setup from c
 Requires Docker with Compose, and the project's Node.js dependencies.
 
 ```sh
-npm install
-npm run db:setup
-npm run db:seed
-npm run dev
+bun install
+bun run db:setup
+bun run db:seed
+bun run dev
 ```
 
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
@@ -42,13 +42,13 @@ Browser-local prototype data is not automatically imported into this database.
 After the first setup:
 
 ```sh
-npm run db:start
-npm run db:migrate
-npm run db:role
-npm run test:database
+bun run db:start
+bun run db:migrate
+bun run db:role
+bun run test:database
 ```
 
-`npm run db:stop` stops the local container while preserving its volume.
+`bun run db:stop` stops the local container while preserving its volume.
 If initial Docker startup fails, the generated settings remain saved; use the commands above to finish setup.
 
 If port 55432 is already occupied, set `DATABASE_LOCAL_PORT` to a free port before the first `db:setup`.
@@ -88,7 +88,7 @@ DATABASE_URL=postgresql://game_shelf_runtime:ENCODED_APP_PASSWORD@INTERNAL_HOST:
 ```
 
 The owner must be able to create schemas, tables and roles and grant the runtime membership.
-Run `npm run db:migrate` followed by `npm run db:role` in the application image on that network.
+Run `bun run db:migrate` followed by `bun run db:role` in the application image on that network.
 Then set **only `DATABASE_URL`** on the long-running application. Never use the owner connection as the runtime connection.
 The role script preserves an existing runtime password, and application readiness will fail if the configured runtime password is incorrect.
 
@@ -140,10 +140,10 @@ Check restored migrations, row-security grants and readiness before switching th
 ## Verification
 
 ```sh
-npm test
-npm run typecheck
-npm run test:database
-npm run build
+bun run test
+bun run typecheck
+bun run test:database
+bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.

@@ -2,13 +2,14 @@
   "name": "the-shelf",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "bun@1.3.5",
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/lib/*.test.ts",
-    "test:auth": "npm run build && node scripts/verify-auth.mjs",
+    "test:auth": "bun run build && node scripts/verify-auth.mjs",
     "db:setup": "node scripts/database/setup.mjs",
     "db:start": "docker compose --env-file .env.local -f compose.database.yml up -d --wait",
     "db:stop": "docker compose --env-file .env.local -f compose.database.yml stop",
@@ -20,14 +21,14 @@
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/fraunces": "^5.3.0",
-    "@next/env": "^16.3.8",
+    "@next/env": "^16.4.6",
     "@react-three/drei": "^10.7.0",
     "@react-three/fiber": "^9.3.0",
-    "better-auth": "1.7.7",
+    "better-auth": "1.7.29",
     "drizzle-orm": "^0.45.3",
     "kysely": "0.29.6",
     "lucide-react": "^0.468.0",
-    "next": "^16.3.8",
+    "next": "^16.4.6",
     "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -43,5 +44,8 @@
     "@types/three": "^0.180.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
   }
 }

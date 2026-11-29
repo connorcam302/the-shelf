@@ -4,14 +4,14 @@ A working local prototype for a shared games, films and music collection, with a
 
 ## Run locally
 
-Requires Node.js 20.9 or newer.
+Requires Node.js 20.9 or newer and Bun 1.3 or newer. Docker is only needed for the local database. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup levels, environment variables, scripts, testing and conventions.
 
 ```sh
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Open http://localhost:3000. The shelf lives at `/`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
+Open http://localhost:3000. The room overview lives at `/`, the shelves at `/collection`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
 
 ## Try the prototype
 
@@ -55,8 +55,8 @@ The shared PostgreSQL foundation is implemented with Drizzle ORM, SQL migrations
 
    Generate the session secret once with `openssl rand -base64 32`. Keep it consistent across redeployments and replicas. Changing it signs everyone out. All auth values are server-only runtime variables; they do not need to be available during the image build. Keep existing IGDB and database environment variables.
 3. Configure Dokploy's domain as `gameshelf.connorcampbell.dev`, enable HTTPS, and route traffic to the application's port (3000 by default). The app listens on `0.0.0.0`. Dokploy's proxy must pass the public host and HTTPS scheme through its forwarded headers. Keep the container's app port private to the proxy. For rate limiting, the proxy must overwrite `X-Real-IP` with the actual client IP; `X-Forwarded-For` is a fallback for a single IP. Avoid trusting client-supplied forwarded headers (see [Traefik forwarded-header configuration](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)). Better Auth uses the explicit `AUTH_URL` and accepts only that origin; it does not infer the public URL from arbitrary forwarded hosts.
-4. Apply the database migrations (`npm run db:migrate` using the owner connection, then `npm run db:role`). The bundled Dokploy Compose migration job does this before starting the app. The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. Build with `npm ci && npm run build`, start with `npm start`, and redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
-5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `npm run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
+4. Apply the database migrations (`bun run db:migrate` using the owner connection, then `bun run db:role`). The bundled Dokploy Compose migration job does this before starting the app. The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. Build with `bun install --frozen-lockfile && bun run build`, start with `bun run start`, and redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
+5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `bun run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
 
 Better Auth handles Google OpenID Connect, PKCE and OAuth state validation. Only verified Google accounts can sign in. Users, Google accounts, sessions, OAuth state and rate limits are stored in PostgreSQL's `game_shelf_auth` schema. Session cookies are signed, HTTP-only and Secure on HTTPS. Protected pages and APIs verify sessions against the database, with cookie caching disabled so revocation takes effect immediately. Sessions expire after 30 days and renew at most once per day through browser session requests. Return destinations are restricted to the three club pages. Sign-out deletes this browser's session from PostgreSQL and clears its cookie while leaving other devices signed in.
 
@@ -69,25 +69,28 @@ The login UI and database-session boundary can be tested locally with synthetic 
 ## Verify
 
 ```sh
-npm test
-npm run typecheck
-npm run build
-npm run test:auth
+bun run test
+bun run typecheck
+bun run build
+bun run test:auth
 ```
 
 With a local server running, browser tests can be run with:
 
 ```sh
-npx playwright install chromium
-npx playwright test
+bunx playwright install chromium
+bunx playwright test
 ```
 
-`npm run test:auth` builds and starts a temporary production server with synthetic Google credentials and an isolated, randomly named PostgreSQL database. Configure local database access first with `npm run db:setup`. It checks protected pages/API, OAuth redirects, PKCE/state, denied consent, account isolation, session renewal, sign-out, revocation, expired/forged sessions, runtime permissions and desktop/mobile layout. It never signs in a real Google account or modifies the working club database. Auth screenshots are saved in `.impeccable/review/auth/`.
+`bun run test:auth` builds and starts a temporary production server with synthetic Google credentials and an isolated, randomly named PostgreSQL database. Configure local database access first with `bun run db:setup`. It checks protected pages/API, OAuth redirects, PKCE/state, denied consent, account isolation, session renewal, sign-out, revocation, expired/forged sessions, runtime permissions and desktop/mobile layout. It never signs in a real Google account or modifies the working club database. Auth screenshots are saved in `.impeccable/review/auth/`.
 
 The screenshot helper `node scripts/capture.mjs` captures desktop and mobile evidence into `.impeccable/review/`.
 
 ## Project references
 
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): code map, rendering and state model, auth flow, data layer and the UI/database integration boundary.
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): setup levels, environment variable reference, scripts, testing, conventions and troubleshooting.
+- [`docs/DATABASE.md`](docs/DATABASE.md): PostgreSQL, migrations, roles and Dokploy deployment.
 - `PROJECT_PLAN.md`: product requirements, milestones, and open decisions.
 - `PRODUCT.md`: durable product direction.
 - `DESIGN.md`: the implemented visual system.
