@@ -1,7 +1,7 @@
 import 'server-only';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { assignments, clubs, memberships, nominations, participants, playthroughNotes, rounds, users } from '@/db/schema';
-import { generateAssignments, normalizeTitle, type Assignment, type Game, type Member } from '@/lib/club';
+import { assignments, clubs, memberships, nominations, participants, playthroughNotes, recentPairings, rounds, users } from '@/db/schema';
+import { drawAssignments, normalizeTitle, type Assignment, type DrawResult, type Game, type Member } from '@/lib/club';
 import { mediaTypeOf } from '@/lib/media';
 import { withActor } from './database';
 
@@ -100,17 +100,38 @@ export async function removeNomination(actorId: string, nominationId: string): P
   });
 }
 
-export async function drawRound(actorId: string, roundId: string): Promise<Assignment[]> {
+/** Club setting: how many earlier drawn rounds the draw avoids repeating pairings from (0 disables). */
+export async function setPairingHistoryRounds(actorId: string, clubId: string, historyRounds: number): Promise<void> {
+  if (!Number.isInteger(historyRounds) || historyRounds < 0 || historyRounds > 24) {
+    throw new ClubDataError('Choose between 0 and 24 recent rounds.');
+  }
+  await withActor(actorId, async transaction => {
+    const result = await transaction.update(clubs).set({ pairingHistoryRounds: historyRounds })
+      .where(and(eq(clubs.id, clubId), sql`game_shelf_private.is_organizer(${clubs.id})`));
+    if (!result.rowCount) throw new ClubDataError('Only this club’s organizer can change draw settings.', 403);
+  });
+}
+
+/**
+ * Draws and saves a complete round. Among valid draws it repeats as few recipient→contributor
+ * pairings from the club's recent rounds as possible; repeatedPairings lists any that were unavoidable.
+ */
+export async function drawRound(actorId: string, roundId: string): Promise<DrawResult> {
   return withActor(actorId, async transaction => {
-    const [round] = await transaction.select({ status: rounds.status }).from(rounds)
+    const [round] = await transaction.select({ status: rounds.status, clubId: rounds.clubId }).from(rounds)
       .where(and(eq(rounds.id, roundId), sql`game_shelf_private.is_organizer(${rounds.clubId})`)).for('update');
     if (!round) throw new ClubDataError('Only this club’s organizer can run the draw.', 403);
     if (round.status !== 'open') throw new ClubDataError('This round already has a saved draw.', 409);
     const members: Member[] = await transaction.select(memberColumns).from(users)
       .innerJoin(participants, eq(participants.userId, users.id)).where(eq(participants.roundId, roundId));
     const nominationRows = await transaction.select().from(nominations).where(and(eq(nominations.roundId, roundId), eq(nominations.mediaType, 'game')));
-    const drawnAssignments = generateAssignments(members, nominationRows.map(toGame));
-    for (const assignment of drawnAssignments) {
+    const [club] = await transaction.select({ historyRounds: clubs.pairingHistoryRounds }).from(clubs).where(eq(clubs.id, round.clubId));
+    // The view applies the club's window; organizers can read the club's full assignment history.
+    const history = await transaction.select({
+      recipientId: recentPairings.recipientId, contributorId: recentPairings.contributorId, roundsAgo: recentPairings.roundsAgo,
+    }).from(recentPairings).where(eq(recentPairings.roundId, roundId));
+    const result = drawAssignments(members, nominationRows.map(toGame), { recentPairings: history, historyRounds: club.historyRounds });
+    for (const assignment of result.assignments) {
       const nomination = nominationRows.find(row => row.id === assignment.gameId);
       if (!nomination) throw new ClubDataError('The drawn nomination is unavailable.', 409);
       await transaction.insert(assignments).values({
@@ -119,7 +140,7 @@ export async function drawRound(actorId: string, roundId: string): Promise<Assig
       });
     }
     await transaction.update(rounds).set({ status: 'drawn' }).where(eq(rounds.id, roundId));
-    return drawnAssignments;
+    return result;
   });
 }
 

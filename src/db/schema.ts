@@ -19,6 +19,8 @@ export const clubs = gameShelf.table('clubs', {
   id: id(),
   name: text('name').notNull(),
   createdAt: createdAt(),
+  /** Earlier drawn rounds whose recipient→contributor pairings the draw avoids repeating (006). */
+  pairingHistoryRounds: integer('pairing_history_rounds').notNull().default(3),
 });
 
 export const memberships = gameShelf.table('memberships', {
@@ -86,3 +88,13 @@ export const playthroughNotes = gameShelf.table('playthrough_notes', {
   spoiler: boolean('spoiler').notNull().default(false),
   createdAt: createdAt(),
 });
+
+/** Pairings from each round's recent earlier draws, limited by clubs.pairing_history_rounds (006). */
+export const recentPairings = gameShelf.view('recent_pairings', {
+  roundId: uuid('round_id').notNull(),
+  clubId: uuid('club_id').notNull(),
+  roundsAgo: integer('rounds_ago').notNull(),
+  earlierRoundId: uuid('earlier_round_id').notNull(),
+  recipientId: uuid('recipient_id').notNull(),
+  contributorId: uuid('contributor_id').notNull(),
+}).existing();

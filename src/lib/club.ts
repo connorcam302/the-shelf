@@ -104,17 +104,92 @@ export function normalizeTitle(title: string): string {
   return title.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-function shuffled<T>(items: T[]): T[] {
+/** How many earlier drawn rounds count as "recent" when none is configured (PROJECT_PLAN.md open decision 9). */
+export const DEFAULT_PAIRING_HISTORY_ROUNDS = 3;
+
+/** A recipient→contributor pairing from an earlier draw. roundsAgo 1 is the most recent earlier draw. */
+export type PastPairing = { recipientId: string; contributorId: string; roundsAgo: number };
+
+export type DrawOptions = {
+  /** Pairings from earlier rounds. Only those within historyRounds are avoided. */
+  recentPairings?: PastPairing[];
+  /** Number of earlier rounds to avoid repeating; 0 disables the preference. */
+  historyRounds?: number;
+  /** Source of randomness in [0, 1). Defaults to Math.random; pass seededRandom() for reproducible draws. */
+  random?: () => number;
+};
+
+export type DrawResult = {
+  assignments: Assignment[];
+  /**
+   * Recent pairings the draw had to repeat. The draw always uses the fewest repeats possible,
+   * so this is empty whenever any complete draw without repeats exists.
+   */
+  repeatedPairings: PastPairing[];
+};
+
+/** Small deterministic PRNG (mulberry32) for reproducible draws and tests. */
+export function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled<T>(items: T[], random: () => number): T[] {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
 }
 
+const pairingKey = (recipientId: string, contributorId: string) => JSON.stringify([recipientId, contributorId]);
+
+/** Size of a maximum bipartite matching (Kuhn's algorithm) from recipients (array index) to string keys. */
+function maximumMatching(edges: string[][]): number {
+  const owner = new Map<string, number>();
+  function augment(recipient: number, seen: Set<string>): boolean {
+    for (const contributor of edges[recipient]) {
+      if (seen.has(contributor)) continue;
+      seen.add(contributor);
+      const current = owner.get(contributor);
+      if (current === undefined || augment(current, seen)) {
+        owner.set(contributor, recipient);
+        return true;
+      }
+    }
+    return false;
+  }
+  let size = 0;
+  for (let recipient = 0; recipient < edges.length; recipient += 1) {
+    if (augment(recipient, new Set())) size += 1;
+  }
+  return size;
+}
+
+type Candidate = { game: Game; title: string; repeat?: PastPairing };
+
 /** Finds a complete draw, or throws without returning a partial assignment. */
-export function generateAssignments(members: Member[], games: Game[]): Assignment[] {
+export function generateAssignments(members: Member[], games: Game[], options: DrawOptions = {}): Assignment[] {
+  return drawAssignments(members, games, options).assignments;
+}
+
+/**
+ * Finds a complete draw that satisfies every hard rule and, among those, repeats as few
+ * recent recipient→contributor pairings as possible. Throws without a partial result.
+ */
+export function drawAssignments(members: Member[], games: Game[], options: DrawOptions = {}): DrawResult {
+  const random = options.random ?? Math.random;
+  const historyRounds = options.historyRounds ?? DEFAULT_PAIRING_HISTORY_ROUNDS;
+  if (!Number.isInteger(historyRounds) || historyRounds < 0) {
+    throw new Error('The number of recent rounds to avoid repeating must be a whole number of zero or more.');
+  }
   if (members.length < 2) {
     throw new Error('At least two people need to join before you can draw games.');
   }
@@ -130,46 +205,100 @@ export function generateAssignments(members: Member[], games: Game[]): Assignmen
   if (missing.length) {
     throw new Error(`${missing.map((member) => member.name).join(', ')} must submit at least one game before the draw.`);
   }
+  // Most recent occurrence of each directed pairing within the configured window.
+  const recent = new Map<string, PastPairing>();
+  for (const pairing of options.recentPairings ?? []) {
+    if (!Number.isInteger(pairing.roundsAgo) || pairing.roundsAgo < 1 || pairing.roundsAgo > historyRounds) continue;
+    const key = pairingKey(pairing.recipientId, pairing.contributorId);
+    const existing = recent.get(key);
+    if (!existing || pairing.roundsAgo < existing.roundsAgo) {
+      recent.set(key, { recipientId: pairing.recipientId, contributorId: pairing.contributorId, roundsAgo: pairing.roundsAgo });
+    }
+  }
   const candidates = new Map(members.map((member) => {
     const platforms = new Set(member.platforms.map((platform) => platform.toLowerCase().trim()));
-    return [member.id, shuffled(activeGames.filter((game) =>
+    const compatible: Candidate[] = shuffled(activeGames.filter((game) =>
       game.contributorId !== member.id &&
       normalizeTitle(game.title).length > 0 &&
       game.platforms.some((platform) => platforms.has(platform.toLowerCase().trim())),
-    ))];
+    ), random).map((game) => ({ game, title: normalizeTitle(game.title), repeat: recent.get(pairingKey(member.id, game.contributorId)) }));
+    // Fresh pairings first; when a repeat is needed, try the least recent one first.
+    compatible.sort((a, b) => (a.repeat ? historyRounds + 1 - a.repeat.roundsAgo : 0) - (b.repeat ? historyRounds + 1 - b.repeat.roundsAgo : 0));
+    return [member.id, compatible];
   }));
   const stranded = members.filter((member) => candidates.get(member.id)?.length === 0);
   if (stranded.length) {
     throw new Error(`No compatible game for ${stranded.map((member) => member.name).join(', ')}. Add a game from another person on a platform they can play.`);
   }
 
-  const usedContributors = new Set<string>();
-  const usedTitles = new Set<string>();
-  const assignments: Assignment[] = [];
-  function search(remaining: Member[]): boolean {
-    if (!remaining.length) return true;
-    // Pick the recipient with the fewest currently valid choices first.
-    const options = remaining.map((member) => ({
-      member,
-      games: candidates.get(member.id)!.filter((game) =>
-        !usedContributors.has(game.contributorId) && !usedTitles.has(normalizeTitle(game.title)),
-      ),
-    })).sort((a, b) => a.games.length - b.games.length);
-    const next = options[0];
-    for (const game of next.games) {
-      const title = normalizeTitle(game.title);
-      usedContributors.add(game.contributorId);
-      usedTitles.add(title);
-      assignments.push({ recipientId: next.member.id, contributorId: game.contributorId, gameId: game.id });
-      if (search(remaining.filter((member) => member.id !== next.member.id))) return true;
-      assignments.pop();
-      usedTitles.delete(title);
-      usedContributors.delete(game.contributorId);
+  const order = shuffled(members, random);
+  // Search for a complete draw that repeats at most `maxRepeats` recent pairings.
+  function solve(maxRepeats: number): { recipientId: string; candidate: Candidate }[] | null {
+    const usedContributors = new Set<string>();
+    const usedTitles = new Set<string>();
+    const chosen: { recipientId: string; candidate: Candidate }[] = [];
+    function search(remaining: Member[], budget: number): boolean {
+      if (!remaining.length) return true;
+      const options = remaining.map((member) => ({
+        member,
+        choices: candidates.get(member.id)!.filter((candidate) =>
+          !usedContributors.has(candidate.game.contributorId) && !usedTitles.has(candidate.title) &&
+          (!candidate.repeat || budget > 0),
+        ),
+      }));
+      // Prune with relaxations of the three-way recipient/contributor/title matching: every completion
+      // needs perfect recipient→contributor, recipient→title and contributor→title matchings, and at
+      // least (remaining - largest fresh-pairing matching) repeated pairings.
+      const matched = maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ game }) => game.contributorId))]));
+      if (matched < remaining.length) return false;
+      const titled = maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ title }) => title))]));
+      if (titled < remaining.length) return false;
+      // Every participant contributes exactly once, so each unused contributor also needs its own title.
+      const titlesByContributor = new Map<string, Set<string>>();
+      for (const { choices } of options) {
+        for (const { game, title } of choices) {
+          if (!titlesByContributor.has(game.contributorId)) titlesByContributor.set(game.contributorId, new Set());
+          titlesByContributor.get(game.contributorId)!.add(title);
+        }
+      }
+      if (maximumMatching([...titlesByContributor.values()].map((titles) => [...titles])) < remaining.length) return false;
+      if (budget < remaining.length) {
+        const fresh = maximumMatching(options.map(({ choices }) => [...new Set(choices.filter((choice) => !choice.repeat).map(({ game }) => game.contributorId))]));
+        if (remaining.length - fresh > budget) return false;
+      }
+      // Pick the recipient with the fewest currently valid choices first.
+      options.sort((a, b) => a.choices.length - b.choices.length);
+      const next = options[0];
+      const rest = remaining.filter((member) => member.id !== next.member.id);
+      for (const candidate of next.choices) {
+        usedContributors.add(candidate.game.contributorId);
+        usedTitles.add(candidate.title);
+        chosen.push({ recipientId: next.member.id, candidate });
+        if (search(rest, budget - (candidate.repeat ? 1 : 0))) return true;
+        chosen.pop();
+        usedTitles.delete(candidate.title);
+        usedContributors.delete(candidate.game.contributorId);
+      }
+      return false;
     }
-    return false;
+    return search(order, maxRepeats) ? chosen : null;
   }
-  if (!search(shuffled(members))) {
+
+  let best = solve(members.length);
+  if (!best) {
     throw new Error('A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.');
   }
-  return members.map((member) => assignments.find((assignment) => assignment.recipientId === member.id)!);
+  // The first draw already prefers fresh pairings; prove the repeat count is minimal by
+  // searching again with each smaller budget, fewest first.
+  const firstRepeats = best.filter(({ candidate }) => candidate.repeat).length;
+  for (let maxRepeats = 0; maxRepeats < firstRepeats; maxRepeats += 1) {
+    const better = solve(maxRepeats);
+    if (better) { best = better; break; }
+  }
+  const byRecipient = new Map(best.map((choice) => [choice.recipientId, choice.candidate]));
+  const ordered = members.map((member) => ({ recipientId: member.id, candidate: byRecipient.get(member.id)! }));
+  return {
+    assignments: ordered.map(({ recipientId, candidate }) => ({ recipientId, contributorId: candidate.game.contributorId, gameId: candidate.game.id })),
+    repeatedPairings: ordered.flatMap(({ candidate }) => candidate.repeat ? [{ ...candidate.repeat }] : []),
+  };
 }

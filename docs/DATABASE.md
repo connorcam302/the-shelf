@@ -115,7 +115,13 @@ Use that callback's transaction for every member query. Round-state reads use re
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization, notifications and pairing-history scoring remain future work.
+Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization and notifications remain future work.
+
+### Pairing history (migration 006)
+
+`drawRound()` avoids repeating recipient→contributor pairings from the club's recent draws. `clubs.pairing_history_rounds` (default 3, 0–24, 0 disables) sets how many earlier drawn rounds count, ordered by round month; organizers change it with `setPairingHistoryRounds()`.
+The `game_shelf.recent_pairings` view lists, for each round, the pairings from those earlier rounds with `rounds_ago` (1 is the most recent). It uses `security_invoker`, so the caller's row-level security applies: organizers see the club's history, members only their own revealed pairings.
+This is a soft preference: hard rules are never relaxed. The draw uses the fewest repeats possible, still succeeds when repeats are unavoidable, and returns them as `repeatedPairings`.
 Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
 
 ## Backup and recovery

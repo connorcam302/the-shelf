@@ -84,7 +84,7 @@ Guest and account data are never merged. `ClubProvider` is keyed by user id in t
 
 ## The draw
 
-`generateAssignments(members, games)` in `src/lib/club.ts` is the constraint solver used by the browser prototype: one game per participant, no self-assignment, each game and each contributor used at most once, platform compatibility, normalized-title uniqueness. The database enforces the same invariants independently via constraints and `drawRound()` in the repository (which holds a round row lock until the full draw commits). Keep the two in agreement when changing rules. Only games are drawn; films and albums are collection-only.
+`generateAssignments(members, games)` in `src/lib/club.ts` is the constraint solver used by the browser prototype: one game per participant, no self-assignment, each game and each contributor used at most once, platform compatibility, normalized-title uniqueness. The database enforces the same invariants independently via constraints and `drawRound()` in the repository (which holds a round row lock until the full draw commits). Keep the two in agreement when changing rules. Only games are drawn; films and albums are collection-only. `drawAssignments(members, games, { recentPairings, historyRounds, random })` adds the soft pairing-history preference: among valid draws it picks one with the fewest repeated recent recipient→contributor pairings, reporting unavoidable ones as `repeatedPairings`. Pass `seededRandom(seed)` for reproducible draws. `drawRound()` feeds it the club's history from the `recent_pairings` view.
 
 ## Authentication flow
 
@@ -110,7 +110,7 @@ The biggest open seam in the codebase:
 - The **UI** runs entirely on browser-local state in `ClubProvider` with fictional demo members (`demoMembers`, the current user is the `you` id).
 - The **database and repository** are implemented and tested but **no member-data API is exposed yet**.
 
-Connecting them requires (in order): mapping a verified Better Auth user to a `game_shelf` user and club membership (provisioned by the owner, not self-service), then adding server actions/route handlers that resolve the actor from the verified server session and call the repository. Never take the actor from the request body, an email, a browser-supplied UUID, or the demo `you` id. See [DATABASE.md](DATABASE.md#migrations-and-member-access) and `PROJECT_PLAN.md` for the remaining milestones (invitations, scheduled reveal, pairing history, shared discussion, artwork storage).
+Connecting them requires (in order): mapping a verified Better Auth user to a `game_shelf` user and club membership (provisioned by the owner, not self-service), then adding server actions/route handlers that resolve the actor from the verified server session and call the repository. Never take the actor from the request body, an email, a browser-supplied UUID, or the demo `you` id. See [DATABASE.md](DATABASE.md#migrations-and-member-access) and `PROJECT_PLAN.md` for the remaining milestones (invitations, scheduled reveal, shared discussion, artwork storage).
 
 ## Security headers
 
