@@ -64,6 +64,8 @@ export async function databaseReady(): Promise<boolean> {
   return getDatabase().transaction(async transaction => {
     await assertRuntimeRole(transaction);
     await transaction.select({ id: schema.rounds.id }).from(schema.rounds).limit(0);
+    await transaction.select({ id: schema.invitations.id }).from(schema.invitations).limit(0);
+    await transaction.execute(sql`SELECT game_shelf_private.is_admin('')`);
     await transaction.execute(sql`SELECT id FROM game_shelf_auth."user" LIMIT 0`);
     await transaction.execute(sql`SELECT id FROM game_shelf_auth.session LIMIT 0`);
     await transaction.execute(sql`SELECT id FROM game_shelf_auth.account LIMIT 0`);

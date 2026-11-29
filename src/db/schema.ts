@@ -19,6 +19,8 @@ export const clubs = gameShelf.table('clubs', {
   id: id(),
   name: text('name').notNull(),
   createdAt: createdAt(),
+  /** Earlier drawn rounds whose recipient→contributor pairings the draw avoids repeating (006). */
+  pairingHistoryRounds: integer('pairing_history_rounds').notNull().default(3),
 });
 
 export const memberships = gameShelf.table('memberships', {
@@ -63,6 +65,18 @@ export const nominations = gameShelf.table('nominations', {
   createdAt: createdAt(),
   mediaType: text('media_type', { enum: ['game', 'film', 'music'] }).notNull().default('game'),
   creator: text('creator').notNull().default(''),
+  artworkAssetId: uuid('artwork_asset_id'),
+});
+
+export const artworkAssets = gameShelf.table('artwork_assets', {
+  id: id(),
+  clubId: uuid('club_id').notNull(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  storageKey: text('storage_key').notNull(),
+  width: integer('width').notNull(),
+  height: integer('height').notNull(),
+  sourceBytes: integer('source_bytes').notNull(),
+  createdAt: createdAt(),
 });
 
 export const assignments = gameShelf.table('assignments', {
@@ -86,3 +100,27 @@ export const playthroughNotes = gameShelf.table('playthrough_notes', {
   spoiler: boolean('spoiler').notNull().default(false),
   createdAt: createdAt(),
 });
+
+// 004: invitation hashes are never selectable by the runtime role; list only the granted columns.
+export const invitations = gameShelf.table('invitations', {
+  id: id(),
+  clubId: uuid('club_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  role: text('role', { enum: ['organizer', 'member'] }).notNull().default('member'),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedBy: uuid('accepted_by'),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+});
+
+/** Pairings from each round's recent earlier draws, limited by clubs.pairing_history_rounds (006). */
+export const recentPairings = gameShelf.view('recent_pairings', {
+  roundId: uuid('round_id').notNull(),
+  clubId: uuid('club_id').notNull(),
+  roundsAgo: integer('rounds_ago').notNull(),
+  earlierRoundId: uuid('earlier_round_id').notNull(),
+  recipientId: uuid('recipient_id').notNull(),
+  contributorId: uuid('contributor_id').notNull(),
+}).existing();

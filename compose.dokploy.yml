@@ -17,7 +17,7 @@ services:
   migrate:
     build: .
     restart: "no"
-    command: ["sh", "-c", "npm run db:migrate && npm run db:role"]
+    command: ["sh", "-c", "bun run db:migrate && bun run db:role"]
     environment:
       MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}@database:5432/game_shelf
       DATABASE_URL: postgresql://game_shelf_runtime:${DATABASE_APP_PASSWORD:?Set DATABASE_APP_PASSWORD in Dokploy}@database:5432/game_shelf
@@ -36,6 +36,9 @@ services:
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
       IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
       IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      ARTWORK_STORAGE_DIR: /app/data/artwork
+    volumes:
+      - artwork_data:/app/data/artwork
     expose:
       - "3000"
     depends_on:
@@ -52,3 +55,5 @@ services:
 
 volumes:
   postgres_data:
+  # Uploaded cover art. Back this up alongside the database; see docs/DATABASE.md.
+  artwork_data:

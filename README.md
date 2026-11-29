@@ -4,14 +4,14 @@ A working local prototype for a shared games, films and music collection, with a
 
 ## Run locally
 
-Requires Node.js 20.9 or newer.
+Requires Node.js 20.9 or newer and Bun 1.3 or newer. Docker is only needed for the local database. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for setup levels, environment variables, scripts, testing and conventions.
 
 ```sh
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Open http://localhost:3000. The shelf lives at `/`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
+Open http://localhost:3000. The room overview lives at `/`, the shelves at `/collection`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
 
 ## Try the prototype
 
@@ -37,9 +37,11 @@ Open http://localhost:3000. The shelf lives at `/`, the monthly draw at `/month`
 
 ## Prototype boundaries
 
-The shelf UI currently stores club data in this browser on this device. The sample friends are fictional. Google sign-in is implemented through Better Auth and becomes available after the setup below. Authentication protects the app's pages and game-search API when configured; production builds require authentication even if configuration is missing. Without Google OAuth credentials, the development server remains a local preview. Invitation delivery, account-to-club membership mapping and scheduled monthly automation are still pending.
+**Two modes.** Without Google OAuth credentials, `bun run dev` is a local preview: the sample friends are fictional and club data is stored in this browser on this device. With Google sign-in configured (always in production), The Shelf is invite-only and every club page reads and writes the shared PostgreSQL club through member APIs. Production never falls back to the preview.
 
-The shared PostgreSQL foundation is implemented with Drizzle ORM, SQL migrations, membership-scoped row security, atomic draws, a server repository and Dokploy deployment files. The shelf UI still uses browser-local preview data until verified accounts are mapped to database memberships and the member APIs are connected. Signing in identifies an account; it does not yet restrict access to invited friends. Guest and signed-in preview data remain separate and are not imported automatically. See [Database setup and Dokploy deployment](docs/DATABASE.md).
+**Membership.** Signing in identifies a Google account; it does not grant access. A signed-in account without a membership sees “You’re not a member yet” and no club data. The first organizer is bootstrapped by the database owner with `bun run db:invite-organizer` (see [Bootstrapping the club](docs/DATABASE.md#bootstrapping-the-club)); organizers then create single-use, 7-day invitation links from **Our people** and send them privately. Invitations are copyable links: there is no email delivery. Organizers open each month's round, run the draw and manage invitations; the server and database check the organizer role independently. Owner-granted administrators (`bun run db:grant-admin`) also get an admin desk at `/admin` to add members, edit roles and platforms, link a signed-in Google account to a member, open rounds and issue member or organizer links.
+
+**Still pending.** Removing members entirely (owner SQL for now), members editing their own platforms, shared discussion (notes are private), scheduled draw/reveal automation (the organizer runs the draw; assignments appear at the round's reveal time), history of previous rounds (the UI shows the latest round), pairing-history scoring and server-side artwork storage. Saved shared draws can't be reset; the preview's “Reset demo draw” is preview-only. Browser-local preview data is never imported into the shared club. See [Database setup and Dokploy deployment](docs/DATABASE.md).
 
 ## Google sign-in
 
@@ -55,45 +57,48 @@ The shared PostgreSQL foundation is implemented with Drizzle ORM, SQL migrations
 
    Generate the session secret once with `openssl rand -base64 32`. Keep it consistent across redeployments and replicas. Changing it signs everyone out. All auth values are server-only runtime variables; they do not need to be available during the image build. Keep existing IGDB and database environment variables.
 3. Configure Dokploy's domain as `gameshelf.connorcampbell.dev`, enable HTTPS, and route traffic to the application's port (3000 by default). The app listens on `0.0.0.0`. Dokploy's proxy must pass the public host and HTTPS scheme through its forwarded headers. Keep the container's app port private to the proxy. For rate limiting, the proxy must overwrite `X-Real-IP` with the actual client IP; `X-Forwarded-For` is a fallback for a single IP. Avoid trusting client-supplied forwarded headers (see [Traefik forwarded-header configuration](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)). Better Auth uses the explicit `AUTH_URL` and accepts only that origin; it does not infer the public URL from arbitrary forwarded hosts.
-4. Apply the database migrations (`npm run db:migrate` using the owner connection, then `npm run db:role`). The bundled Dokploy Compose migration job does this before starting the app. The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. Build with `npm ci && npm run build`, start with `npm start`, and redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
-5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `npm run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
+4. Apply the database migrations (`bun run db:migrate` using the owner connection, then `bun run db:role`). The bundled Dokploy Compose migration job does this before starting the app. Once, after the first deploy, create the first organizer invitation with `bun run db:invite-organizer` using the owner connection (see [Bootstrapping the club](docs/DATABASE.md#bootstrapping-the-club)). The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. Build with `bun install --frozen-lockfile && bun run build`, start with `bun run start`, and redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
+5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `bun run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
 
 Better Auth handles Google OpenID Connect, PKCE and OAuth state validation. Only verified Google accounts can sign in. Users, Google accounts, sessions, OAuth state and rate limits are stored in PostgreSQL's `game_shelf_auth` schema. Session cookies are signed, HTTP-only and Secure on HTTPS. Protected pages and APIs verify sessions against the database, with cookie caching disabled so revocation takes effect immediately. Sessions expire after 30 days and renew at most once per day through browser session requests. Return destinations are restricted to the three club pages. Sign-out deletes this browser's session from PostgreSQL and clears its cookie while leaving other devices signed in.
 
 The existing `AUTH_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` names remain supported directly by our configuration. `AUTH_TRUST_HOST` is no longer used. Auth configuration is read at runtime, so secrets are not required during image builds. Google sign-in requires a migrated PostgreSQL database; the unconfigured development preview remains available, and production fails closed.
 
-After migrating from NextAuth, existing cookie sessions are invalid and users must sign in again. The verified Google subject remains the browser-local storage key, preserving existing account preview data. Authentication still does not grant a club membership or map an account to a database member UUID.
+After migrating from NextAuth, existing cookie sessions are invalid and users must sign in again. Authentication does not grant a club membership: an account becomes a member only by accepting an invitation, which maps its verified Google subject to a club user inside PostgreSQL. Signed-in accounts no longer use browser-local shelf data.
 
 The login UI and database-session boundary can be tested locally with synthetic credentials in an isolated test database. A real end-to-end Google login still requires your Google OAuth client. Its callback URL is unchanged. See the official [Better Auth Google provider](https://better-auth.com/docs/authentication/google), [Next.js integration](https://better-auth.com/docs/integrations/next) and [PostgreSQL integration](https://better-auth.com/docs/adapters/postgresql).
 
 ## Verify
 
 ```sh
-npm test
-npm run typecheck
-npm run build
-npm run test:auth
+bun run test
+bun run typecheck
+bun run build
+bun run test:auth
 ```
 
 With a local server running, browser tests can be run with:
 
 ```sh
-npx playwright install chromium
-npx playwright test
+bunx playwright install chromium
+bunx playwright test
 ```
 
-`npm run test:auth` builds and starts a temporary production server with synthetic Google credentials and an isolated, randomly named PostgreSQL database. Configure local database access first with `npm run db:setup`. It checks protected pages/API, OAuth redirects, PKCE/state, denied consent, account isolation, session renewal, sign-out, revocation, expired/forged sessions, runtime permissions and desktop/mobile layout. It never signs in a real Google account or modifies the working club database. Auth screenshots are saved in `.impeccable/review/auth/`.
+`bun run test:auth` builds and starts a temporary production server with synthetic Google credentials and an isolated, randomly named PostgreSQL database. Configure local database access first with `bun run db:setup`. It checks protected pages/API, OAuth redirects, PKCE/state, denied consent, the not-a-member gate, organizer bootstrap and member invitations (single use, expiry), impersonation and cross-site attempts against the member API, the organizer draw, reveal timing, progress and notes through the UI, session renewal, sign-out, revocation, expired/forged sessions, runtime permissions and desktop/mobile layout. It never signs in a real Google account or modifies the working club database. Auth screenshots are saved in `.impeccable/review/auth/`.
 
 The screenshot helper `node scripts/capture.mjs` captures desktop and mobile evidence into `.impeccable/review/`.
 
 ## Project references
 
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): code map, rendering and state model, auth flow, data layer, membership and member APIs.
+- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): setup levels, environment variable reference, scripts, testing, conventions and troubleshooting.
+- [`docs/DATABASE.md`](docs/DATABASE.md): PostgreSQL, migrations, roles and Dokploy deployment.
 - `PROJECT_PLAN.md`: product requirements, milestones, and open decisions.
 - `PRODUCT.md`: durable product direction.
 - `DESIGN.md`: the implemented visual system.
 - `src/lib/club.ts`: demo data and assignment engine.
 - `src/components/shelf-scene.tsx`: Three.js scene.
-- `src/components/club-provider.tsx`: shared club state and browser persistence.
+- `src/components/club-provider.tsx`: shared club state: member API calls, or browser persistence in the preview.
 - `src/components/club-shell.tsx`: shared navigation and page shell.
 - `src/components/shelf-page.tsx`, `month-page.tsx`, and `people-page.tsx`: individual page workflows.
 

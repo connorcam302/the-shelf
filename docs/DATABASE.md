@@ -18,37 +18,51 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 - `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
 - Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
 
-**Current integration boundary:** the interactive shelf still uses browser-local prototype state.
-The repository is ready to connect to authenticated member APIs. Better Auth stores verified Google identities and sessions in `game_shelf_auth`; these account identities still need to be mapped to database users and authorized club memberships before that switch.
-Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor.
-No member-data API has been exposed yet. This prevents the database setup from creating an impersonation path.
+- Invitation-only membership: hashed, expiring, single-use invitations; verified Google identities mapped to club users inside PostgreSQL; an owner-run script for the first organizer (migration 004).
+- Member API routes (`/api/club`, `/api/invitations/accept`) that resolve the actor from the verified session and call the repository under the restricted role and RLS. The shelf UI uses them for signed-in members.
+
+The unconfigured development preview (no Google credentials) still uses browser-local demo data; it never touches the database. Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor: `getClubAccess()` is the only source of actors (see [ARCHITECTURE.md](ARCHITECTURE.md#membership-and-member-apis)).
+
+## Bootstrapping the club
+
+After migrating, the database owner creates the first organizer invitation:
+
+```sh
+bun run db:invite-organizer --club-name "The Shelf"
+```
+
+It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off container of the app image with `MIGRATION_DATABASE_URL` set; the long-running app never receives the owner URL.
+
+To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
+
+The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
 Requires Docker with Compose, and the project's Node.js dependencies.
 
 ```sh
-npm install
-npm run db:setup
-npm run db:seed
-npm run dev
+bun install
+bun run db:setup
+bun run db:seed
+bun run dev
 ```
 
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
 `db:seed` is optional: it inserts four sample members, a current-month round and eight nominations, and preserves existing data on subsequent runs. It never runs during production deployment.
-Browser-local prototype data is not automatically imported into this database.
+Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
 
 After the first setup:
 
 ```sh
-npm run db:start
-npm run db:migrate
-npm run db:role
-npm run test:database
+bun run db:start
+bun run db:migrate
+bun run db:role
+bun run test:database
 ```
 
-`npm run db:stop` stops the local container while preserving its volume.
+`bun run db:stop` stops the local container while preserving its volume.
 If initial Docker startup fails, the generated settings remain saved; use the commands above to finish setup.
 
 If port 55432 is already occupied, set `DATABASE_LOCAL_PORT` to a free port before the first `db:setup`.
@@ -88,7 +102,7 @@ DATABASE_URL=postgresql://game_shelf_runtime:ENCODED_APP_PASSWORD@INTERNAL_HOST:
 ```
 
 The owner must be able to create schemas, tables and roles and grant the runtime membership.
-Run `npm run db:migrate` followed by `npm run db:role` in the application image on that network.
+Run `bun run db:migrate` followed by `bun run db:role` in the application image on that network.
 Then set **only `DATABASE_URL`** on the long-running application. Never use the owner connection as the runtime connection.
 The role script preserves an existing runtime password, and application readiness will fail if the configured runtime password is incorrect.
 
@@ -108,15 +122,20 @@ When adding or changing a column, add a SQL migration and update the Drizzle map
 There is no Drizzle Kit migration or `push` workflow: the existing migration history and checksums are preserved.
 The migration and role-provisioning scripts continue to use `pg` directly for database administration.
 
-The database owner creates the club, initial users and memberships. Application members cannot create identities, grant themselves membership or promote themselves to organizer.
-That provisioning flow and the verified Google-account mapping belong to the next integration milestone.
+Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from accepting an invitation through `game_shelf_private.accept_invitation()`, which runs as the owner and re-verifies the Better Auth session inside the transaction.
 `withActor()` passes a typed Drizzle transaction to its callback and uses the same pooled connection for the runtime-role check, transaction-local actor setting, all queries and `COMMIT`/`ROLLBACK`; actor state is not reused for the next request.
 Use that callback's transaction for every member query. Round-state reads use repeatable-read isolation, and draws hold the round's row lock until the complete draw commits.
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation delivery, artwork storage/optimization, notifications and pairing-history scoring remain future work.
-Artwork can currently be stored as a cover URL or bounded data URI; a separate file-storage solution is still needed before scaling uploads.
+Notes are private to their author in this milestone. Shared discussion, invitation email delivery, member removal/role changes in the UI and notifications remain future work.
+Uploaded artwork is stored on a self-hosted volume; see [Artwork storage](#artwork-storage). The `cover` column still accepts a cover URL or bounded data URI for existing rows.
+
+### Pairing history (migration 006)
+
+`drawRound()` avoids repeating recipient→contributor pairings from the club's recent draws. `clubs.pairing_history_rounds` (default 3, 0–24, 0 disables) sets how many earlier drawn rounds count, ordered by round month; organizers change it with `setPairingHistoryRounds()`.
+The `game_shelf.recent_pairings` view lists, for each round, the pairings from those earlier rounds with `rounds_ago` (1 is the most recent). It uses `security_invoker`, so the caller's row-level security applies: organizers see the club's history, members only their own revealed pairings.
+This is a soft preference: hard rules are never relaxed. The draw uses the fewest repeats possible, still succeeds when repeats are unavoidable, and returns them as `repeatedPairings`. A work cap (`DEFAULT_REPEAT_SEARCH_LIMIT`) bounds the repeat-minimising search for pathological pools; if it is reached, the draw still satisfies every hard rule and `repeatsMinimal` is `false`.
 
 ## Backup and recovery
 
@@ -137,17 +156,57 @@ docker compose -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_
 The destination cluster needs the `game_shelf_app` group and a restricted runtime login before restore, because the dump contains grants to that group. Recreate login passwords separately; database dumps do not include cluster roles.
 Check restored migrations, row-security grants and readiness before switching the app's connection URL. Store dumps privately: they contain club data.
 
+Uploaded artwork lives on the `artwork_data` volume, not in the database, so back it up as well, at the same time as the dump. From the Compose terminal:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -czf - artwork > game-shelf-artwork.tar.gz
+```
+
+To restore, extract into the running app's volume. Files are content-addressed and never modified, so extracting over existing files is safe:
+
+```sh
+docker compose -f compose.dokploy.yml exec -T app tar -C /app/data -xzf - < game-shelf-artwork.tar.gz
+```
+
+A database restore without the matching artwork leaves asset records whose images return 404, and the shelf shows its placeholder cover. Store artwork archives privately too: they are members' uploads.
+
+## Artwork storage
+
+Members' cover art is uploaded to the app server and stored on a local volume. There is no hosted storage service.
+
+- **Upload:** `POST /api/artwork` with the raw image file as the request body (not multipart). It requires a verified session and an `Origin` header matching `AUTH_URL`, and accepts at most 2 MB. The limit is enforced from `Content-Length` and again while streaming. The type is detected from the file's signature (JPEG, PNG or WebP), never from the file name or declared MIME type, and must match what the decoder finds.
+- **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 25 megapixels; each upload decodes once, and at most two uploads are processed at a time.
+- **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
+- **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
+- **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club.
+
+### Configuration
+
+| Variable | Where | Value |
+| --- | --- | --- |
+| `ARTWORK_STORAGE_DIR` | app | Directory for stored variants. `compose.dokploy.yml` sets `/app/data/artwork`, backed by the `artwork_data` named volume. Defaults to `./.data/artwork` (ignored by git) in development. In production, uploads return 503 if it is unset. |
+
+The Docker image creates `/app/data/artwork` owned by the `node` user, so a new named volume is writable without extra setup. If you mount a host directory instead, make it writable by UID 1000.
+Like `postgres_data`, the volume survives container replacement but is not a backup; see [Backup and recovery](#backup-and-recovery).
+
+### Current access boundary
+
+Until verified sessions are mapped to member UUIDs, uploads are not yet recorded against a club. **Any signed-in Google account, member or not, can upload images and can read a stored image if it knows the key.** Uploads are size-capped but not rate-limited. Keys are unguessable hashes, but this is not yet membership-scoped. The club integration should wire `recordArtworkAsset` and `canActorReadArtwork` from `src/server/artwork-repository.ts` into `src/app/api/artwork/deps.ts`, after which images without a record visible to the member return 404. Uploads should then also require a member, not just a session.
+Only record keys returned by the store's `save()` for bytes the member uploaded. Never record a key taken from a request body or cover URL: that would let a member grant their club access to another club's image. `setNominationArtwork` attaches a recorded asset to the member's own open-round nomination and keeps `cover` set to the display URL.
+
+Without Google sign-in configured, the local preview keeps uploads in browser storage as data URLs and never calls these endpoints.
+
 ## Verification
 
 ```sh
-npm test
-npm run typecheck
-npm run test:database
-npm run build
+bun run test
+bun run typecheck
+bun run test:database
+bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover outsiders, role restrictions, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, shared nominations, concurrent nomination limits, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 
@@ -162,3 +221,11 @@ The repository returns the complete `collection` plus a game-only `games` list. 
 Run the normal owner migration job before deploying the Better Auth app. Existing `AUTH_*` environment names and Google's `/api/auth/callback/google` URL are unchanged; `AUTH_TRUST_HOST` can be removed. Database sessions require PostgreSQL at runtime. Existing NextAuth sessions require a fresh Google sign-in. Existing browser-local account data remains keyed by the verified Google subject. Account-to-member mapping and invitations remain a separate integration milestone.
 
 The Better Auth CLI is not run on application startup. Future auth schema changes belong in new checksummed SQL migrations applied by the owner deployment job. Never grant the runtime role schema ownership just to run the CLI. Include `game_shelf_auth` in backups and treat auth sessions and OAuth credentials as private.
+
+## Membership migration
+
+`004_membership_invitations.sql` adds `game_shelf_private.identities` (Google subject → club user, unreadable by the runtime), `game_shelf.invitations` (token hashes, expiry, acceptance and revocation, with organizer-scoped RLS and column-level grants that hide the hash), and three owner-defined functions: `session_identity()` (private), `session_member()` and `accept_invitation()` (executable by the runtime). Both executable functions accept only a live Better Auth session token for a verified Google account, so the runtime cannot mint members from an arbitrary email or ID. Readiness now also checks the invitations table. Run the normal migration job before deploying, then bootstrap the organizer as above. Existing seeded users and memberships are unchanged.
+
+## Admin desk migration
+
+`007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.

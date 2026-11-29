@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demoGames, DEMO_SEED_VERSION } from '../src/lib/club';
+import { openTitleIndex } from './title-index';
 
 const key = 'game-shelf-demo-v1';
 test.beforeEach(async ({ page }) => {
@@ -92,7 +93,7 @@ test('phone recommendation link directs focus to details and controls meet touch
   await expect(page.getByText('Tap a cover to choose a title')).toBeVisible();
   await page.getByRole('link', { name: 'Read Firewatch’s recommendation', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Firewatch', exact: true })).toBeFocused();
-  await page.locator('.collection-browse summary').click();
+  await openTitleIndex(page);
   const dimensions = await page.locator('.view-switch button, .game-index button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
   expect(dimensions.every(height => height >= 44)).toBeTruthy();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();

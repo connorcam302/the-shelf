@@ -9,6 +9,11 @@ type Vector = [number, number, number];
 type Finish = 'matte' | 'plastic' | 'metal';
 type Part = 'still' | 'topBook' | 'controller' | 'foliage';
 type HoveredProp = 'books' | 'controller' | 'plant' | null;
+// A 30 cm wall clock hung above the cabinet's right end, beside the print.
+const CLOCK_X = 2.2;
+const CLOCK_Y = 7.6;
+const CLOCK_SCALE = 3.3;
+const CLOCK_FACE_Z = -0.402;
 const PIVOTS: Record<Part, Vector> = {
   still: [0, 0, 0], topBook: [2.64, 2.364, 0.2],
   controller: [2.63, 2.364, 0.22], foliage: [2.70, 0.627, 0.23],
@@ -175,22 +180,27 @@ function makeDressing() {
   }
 
   part = 'still';
-  // Wall-mounted frame and picture cord. The print itself shares the shelf's
-  // randomly chosen box artwork; the mount is offset in front of the shadow plane.
-  const frameRotation: Vector = [0, 0, -0.055];
-  box([0.98, 1.43, 0.065], '#675340', [-4.20, 1.95, -0.52], frameRotation, 0.012);
-  box([0.875, 1.325, 0.012], '#e0d6bf', [-4.20, 1.95, -0.481], frameRotation);
-  tube([[-4.47, 2.62, -0.54], [-4.20, 2.86, -0.548], [-3.96, 2.65, -0.54]], 0.007, '#8e7b5e');
-  cylinder(0.023, 0.023, 0.015, '#ab9366', [-4.20, 2.86, -0.532], 'metal', [Math.PI / 2, 0, 0]);
+  // On the cabinet top: two board games laid flat and a small fabric speaker.
+  const top = 3.765;
+  box([1.16, 0.14, 0.8], '#a8493b', [-2.25, top + 0.07, 0.14], [0, 0.05, 0], 0.012);
+  box([1.165, 0.03, 0.805], '#e5d8bd', [-2.25, top + 0.115, 0.14], [0, 0.05, 0]);
+  box([0.94, 0.11, 0.64], '#3f5d6e', [-2.18, top + 0.195, 0.12], [0, -0.09, 0], 0.01);
+  box([0.945, 0.025, 0.645], '#d9a441', [-2.18, top + 0.232, 0.12], [0, -0.09, 0]);
+  box([0.38, 0.48, 0.34], '#3b3f3c', [2.45, top + 0.24, 0.1], [0, -0.12, 0], 0.03);
+  box([0.33, 0.43, 0.012], '#5d615a', [2.43, top + 0.24, 0.268], [0, -0.12, 0], 0.01);
+  cylinder(0.105, 0.105, 0.012, '#2a2d2b', [2.429, top + 0.19, 0.276], 'matte', [Math.PI / 2, 0, 0.12]);
+  cylinder(0.04, 0.04, 0.012, '#9b8f73', [2.429, top + 0.37, 0.276], 'metal', [Math.PI / 2, 0, 0.12]);
 
   // The dial remains static; only the two lightweight hands update each minute.
-  add(new THREE.CylinderGeometry(0.39, 0.39, 0.07, 48), '#556656', [4.10, 2.83, -0.515], [Math.PI / 2, 0, 0]);
-  add(new THREE.CircleGeometry(0.343, 48), '#e1dac5', [4.10, 2.83, -0.477]);
+  // (The shelf's random print is framed by WallPrint, above the cabinet.)
+  const k = CLOCK_SCALE;
+  add(new THREE.CylinderGeometry(0.39 * k, 0.39 * k, 0.23, 48), '#556656', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z - 0.118], [Math.PI / 2, 0, 0]);
+  add(new THREE.CircleGeometry(0.343 * k, 48), '#e1dac5', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z]);
   for (let i = 0; i < 12; i++) {
     const angle = i * Math.PI / 6;
-    box([0.012, i % 3 === 0 ? 0.05 : 0.032, 0.004], '#7a826d', [4.10 + Math.sin(angle) * 0.295, 2.83 + Math.cos(angle) * 0.295, -0.473], [0, 0, -angle]);
+    box([0.012 * k, (i % 3 === 0 ? 0.05 : 0.032) * k, 0.004], '#7a826d', [CLOCK_X + Math.sin(angle) * 0.295 * k, CLOCK_Y + Math.cos(angle) * 0.295 * k, CLOCK_FACE_Z + 0.004], [0, 0, -angle]);
   }
-  cylinder(0.022, 0.022, 0.012, '#b29a6b', [4.10, 2.83, -0.442], 'metal', [Math.PI / 2, 0, 0]);
+  cylinder(0.022 * k, 0.022 * k, 0.012, '#b29a6b', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.035], 'metal', [Math.PI / 2, 0, 0]);
 
   const materials: Record<Finish, THREE.MeshStandardMaterial> = {
     matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
@@ -261,11 +271,11 @@ function ClockHands() {
     };
   }, [gl, invalidate]);
   return <>
-    <group ref={hour} position={[4.10, 2.83, -0.465]}>
-      <mesh position={[0, 0.092, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.023, 0.20, 0.009]} /></mesh>
+    <group ref={hour} position={[CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.012]}>
+      <mesh position={[0, 0.092 * CLOCK_SCALE, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.023 * CLOCK_SCALE, 0.20 * CLOCK_SCALE, 0.009]} /></mesh>
     </group>
-    <group ref={minute} position={[4.10, 2.83, -0.452]}>
-      <mesh position={[0, 0.126, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.014, 0.27, 0.009]} /></mesh>
+    <group ref={minute} position={[CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.025]}>
+      <mesh position={[0, 0.126 * CLOCK_SCALE, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.014 * CLOCK_SCALE, 0.27 * CLOCK_SCALE, 0.009]} /></mesh>
     </group>
   </>;
 }

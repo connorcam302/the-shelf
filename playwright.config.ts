@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
+  // tests/database holds node:test suites run by `bun run test:database`.
+  testIgnore: 'database/**',
   fullyParallel: true,
   retries: 0,
   timeout: 30_000,

@@ -3,10 +3,12 @@ import { additionalDemoMedia, demoMedia } from './media-catalog';
 
 export type MediaType = 'game' | 'film' | 'music';
 export const MEDIA_TYPES: MediaType[] = ['game', 'film', 'music'];
+// Units sit about 2.2 m apart along the back wall (1 unit ≈ 11.6 cm, from a
+// 17 cm game case), leaving room for a real armchair, table and doorway.
 export const MEDIA_UNITS = {
   game: { label: 'Games', singular: 'game', countLabel: 'games', description: 'The walnut game shelf', finish: 'Walnut · controllers & adventures', x: 0 },
-  film: { label: 'Films', singular: 'film', countLabel: 'films', description: 'The cinema cabinet', finish: 'Charcoal · stories for the screen', x: 12 },
-  music: { label: 'Music', singular: 'album', countLabel: 'albums', description: 'The CD collection', finish: 'Oak · CDs & a stereo', x: 24 },
+  film: { label: 'Films', singular: 'film', countLabel: 'films', description: 'The cinema cabinet', finish: 'Charcoal · stories for the screen', x: 19 },
+  music: { label: 'Music', singular: 'album', countLabel: 'albums', description: 'The CD collection', finish: 'Oak · CDs & a stereo', x: 38 },
 } as const;
 
 export const mediaTypeOf = (item: Pick<MediaItem, 'mediaType'>): MediaType => item.mediaType ?? 'game';

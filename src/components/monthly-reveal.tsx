@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { demoMembers, type Game } from '@/lib/club';
+import { demoMembers, type Game, type Member } from '@/lib/club';
 import { createTeaseOrder, TEASE_INTERVAL_MS, WINNER_ENTRANCE_MS } from '@/lib/reveal';
 import type { ShelfProps } from './shelf-scene';
 
@@ -15,7 +15,7 @@ type Props = {
 
 const ignoreRemoval = () => {};
 
-export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene }: Props) {
+export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, recipient = demoMembers[0], roundName = 'October' }: Props & { recipient?: Member; roundName?: string }) {
   const [phase, setPhase] = useState<'idle' | 'anticipation' | 'winner' | 'complete'>(revealed ? 'complete' : 'idle');
   const [run, setRun] = useState<string[] | null>(null);
   const [teasedId, setTeasedId] = useState<string | null>(null);
@@ -64,10 +64,10 @@ export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene }
   }, [run, winner.id]);
 
   const animating = phase === 'anticipation' || phase === 'winner';
-  const status = phase === 'idle' ? 'The draw is saved. Reveal your assigned game.' : phase === 'anticipation' ? 'Revealing your assigned game…' : phase === 'winner' ? 'Your game is ready.' : `Your October game is ${winner.title}.`;
+  const status = phase === 'idle' ? 'The draw is saved. Reveal your assigned game.' : phase === 'anticipation' ? 'Revealing your assigned game…' : phase === 'winner' ? 'Your game is ready.' : `Your ${roundName} game is ${winner.title}.`;
 
   return <section className="monthly-reveal" data-reveal-phase={phase} aria-label="Monthly shelf reveal" aria-busy={animating}>
-    <h3>Your October game</h3>
+    <h3>Your {roundName} game</h3>
     <p className="monthly-reveal-status" role="status" aria-live="polite">{status}</p>
     <div className="shelf-room spatial-room draw-room">
       <div className="scene-wrap">{renderScene({ games, selectedId: winner.id, inspectedId, face, teasedId, interactive: revealed && !animating, onSelect: inspectGame, onDismiss: dismiss, onRemove: ignoreRemoval, canRemove: false, onReady: markSceneReady })}</div>
@@ -76,7 +76,7 @@ export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene }
       {revealed && inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setFace(previous => previous === 'front' ? 'back' : 'front')}>{face === 'front' ? 'Show back' : 'Show cover'}</button><button className="button secondary" onClick={dismiss}>Return to shelf</button></div>}
 
       {phase === 'idle' && <button className="button primary" disabled={!sceneReady} onClick={() => {
-        setPhase('anticipation'); setInspectedId(null); setRun(createTeaseOrder(games, winner.id, demoMembers[0]));
+        setPhase('anticipation'); setInspectedId(null); setRun(createTeaseOrder(games, winner.id, recipient));
       }}>Unwrap your game</button>}
       {animating && <button className="button secondary" onClick={finish}>Skip animation</button>}
       {phase === 'complete' && !inspectedId && <button ref={showGameButton} className="button secondary" onClick={() => { setInspectedId(winner.id); setFace('front'); }}>Show your game</button>}

@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { openTitleIndex } from './title-index';
 
 test('camera follows page-wide mouse input after the shelf has settled', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/collection');
-  await page.locator('.collection-browse summary').click();
   await page.getByRole('button', { name: '3D shelf', exact: true }).click();
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   const transform = () => page.locator('.scene-wrap .box-back').first().evaluate(element =>
@@ -23,6 +23,7 @@ test('camera follows page-wide mouse input after the shelf has settled', async (
   await expect.poll(cameraX, { timeout: 15_000 }).toBeLessThan(-0.2);
   (await orientation()).forEach((value, index) => expect(value).toBeCloseTo(neutralOrientation[index], 10));
   await page.screenshot({ path: '.impeccable/review/camera-page-wide.png', fullPage: true });
+  await openTitleIndex(page);
   await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
   await expect(page.locator('.box-back[data-game-id="firewatch"]')).toBeVisible();
   const locked = await transform();

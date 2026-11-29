@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoGames, demoMembers, generateAssignments, normalizeTitle, upgradeDemoGames, DEMO_SEED_VERSION, type Game, type Member } from './club';
+import { demoGames, demoMembers, drawAssignments, generateAssignments, normalizeTitle, seededRandom, upgradeDemoGames,
+  DEFAULT_PAIRING_HISTORY_ROUNDS, DEMO_SEED_VERSION, type Assignment, type Game, type Member, type PastPairing } from './club';
 import { existsSync } from 'node:fs';
 
 const member = (id: string, platforms = ['PC']): Member => ({ id, name: id, initials: id, platforms });
@@ -102,4 +103,220 @@ test('rejects ambiguous IDs and ignores games from nonparticipants', () => {
   assert.throws(() => generateAssignments([member('a'), member('b')], [game('same', 'a'), game('same', 'b')]), /unique game ID/);
   const draw = generateAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b'), game('outsider', 'c')]);
   assert.ok(draw.every((a) => a.gameId !== 'outsider'));
+});
+
+// ---- Pairing history (PROJECT_PLAN.md §7 soft constraint, §15 property-based tests) ----
+
+const past = (recipientId: string, contributorId: string, roundsAgo = 1): PastPairing => ({ recipientId, contributorId, roundsAgo });
+
+test('defaults to avoiding pairings from the last three rounds', () => {
+  assert.equal(DEFAULT_PAIRING_HISTORY_ROUNDS, 3);
+});
+
+test('avoids last round’s pairings when another complete draw exists', () => {
+  const members = [member('a'), member('b'), member('c')];
+  const games = [game('a1', 'a'), game('b1', 'b'), game('c1', 'c')];
+  const recentPairings = [past('a', 'b'), past('b', 'c'), past('c', 'a')];
+  for (let seed = 0; seed < 40; seed += 1) {
+    const result = drawAssignments(members, games, { recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(result.assignments.map((a) => `${a.recipientId}<${a.contributorId}`), ['a<c', 'b<a', 'c<b']);
+    assert.deepEqual(result.repeatedPairings, []);
+  }
+});
+
+test('still draws when only repeat pairings are possible, and reports the unavoidable repeats', () => {
+  const result = drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], {
+    recentPairings: [past('a', 'b', 2), past('b', 'a', 1), past('b', 'a', 3)],
+  });
+  assert.deepEqual(result.assignments, [
+    { recipientId: 'a', contributorId: 'b', gameId: 'b1' },
+    { recipientId: 'b', contributorId: 'a', gameId: 'a1' },
+  ]);
+  // Each repeat is reported once, with its most recent occurrence.
+  assert.deepEqual(result.repeatedPairings, [past('a', 'b', 2), past('b', 'a', 1)]);
+});
+
+test('repeats as few pairings as possible when some are unavoidable', () => {
+  // d can only play c's game, so d<c must repeat; everyone else can avoid last round.
+  const members = [member('a'), member('b'), member('c'), member('d', ['Switch'])];
+  const games = [game('a1', 'a'), game('b1', 'b'), game('c1', 'c', 'c1', ['PC', 'Switch']), game('d1', 'd')];
+  const recentPairings = [past('d', 'c'), past('a', 'b'), past('c', 'd')];
+  for (let seed = 0; seed < 40; seed += 1) {
+    const result = drawAssignments(members, games, { recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(result.repeatedPairings, [past('d', 'c')]);
+  }
+});
+
+test('only pairings within the configured window count, and zero disables the preference', () => {
+  const members = [member('a'), member('b'), member('c')];
+  const games = [game('a1', 'a'), game('b1', 'b'), game('c1', 'c')];
+  const fourRoundsAgo = [past('a', 'b', 4), past('b', 'c', 4), past('c', 'a', 4)];
+  const defaultWindow = new Set<string>();
+  const disabled = new Set<string>();
+  for (let seed = 0; seed < 40; seed += 1) {
+    // Default window (3): a pairing four rounds ago is not recent, so both derangements remain possible.
+    const draw = drawAssignments(members, games, { recentPairings: fourRoundsAgo, random: seededRandom(seed) });
+    assert.deepEqual(draw.repeatedPairings, []);
+    defaultWindow.add(draw.assignments.map((a) => a.contributorId).join());
+    // A wider window makes the same history count, leaving only the other derangement.
+    const wider = drawAssignments(members, games, { recentPairings: fourRoundsAgo, historyRounds: 4, random: seededRandom(seed) });
+    assert.deepEqual(wider.assignments.map((a) => a.contributorId), ['c', 'a', 'b']);
+    // Zero disables the preference: last round's pairings are neither avoided nor reported.
+    const off = drawAssignments(members, games, { recentPairings: [past('a', 'b'), past('b', 'c'), past('c', 'a')], historyRounds: 0, random: seededRandom(seed) });
+    assert.deepEqual(off.repeatedPairings, []);
+    disabled.add(off.assignments.map((a) => a.contributorId).join());
+  }
+  assert.equal(defaultWindow.size, 2);
+  assert.equal(disabled.size, 2);
+  assert.throws(() => drawAssignments(members, games, { historyRounds: -1 }), /whole number/);
+  assert.throws(() => drawAssignments(members, games, { historyRounds: 1.5 }), /whole number/);
+});
+
+test('a seeded draw is reproducible', () => {
+  const recentPairings = demoMembers.flatMap((m, i) => [past(m.id, demoMembers[(i + 1) % demoMembers.length].id)]);
+  for (let seed = 0; seed < 10; seed += 1) {
+    const first = drawAssignments(demoMembers, demoGames, { recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(drawAssignments(demoMembers, demoGames, { recentPairings, random: seededRandom(seed) }), first);
+    assert.deepEqual(first.repeatedPairings, []);
+  }
+});
+
+const PLATFORMS = ['PC', 'Switch', 'PlayStation', 'Xbox'];
+const TITLES = Array.from({ length: 24 }, (_, i) => `Title ${String.fromCharCode(65 + i)}`);
+
+type Scenario = { members: Member[]; games: Game[]; recentPairings: PastPairing[]; historyRounds: number };
+
+function randomScenario(random: () => number, size: number, maxGames: number): Scenario {
+  const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];
+  const subset = (items: string[]) => {
+    const chosen = items.filter(() => random() < 0.45);
+    return chosen.length ? chosen : [pick(items)];
+  };
+  const members = Array.from({ length: size }, (_, i) => member(`m${i}`, subset(PLATFORMS)));
+  // A small title pool and sparse platforms produce title clashes and thin compatibility graphs.
+  const titlePool = TITLES.slice(0, Math.max(2, Math.ceil(size * (0.8 + random()))));
+  const games = members.flatMap((m) => Array.from({ length: 1 + Math.floor(random() * maxGames) }, (_, j) =>
+    game(`${m.id}-g${j}`, m.id, pick(titlePool), subset(PLATFORMS))));
+  const historyRounds = Math.floor(random() * 5);
+  const recentPairings: PastPairing[] = [];
+  for (const recipient of members) {
+    for (const contributor of members) {
+      if (recipient !== contributor && random() < 0.4) recentPairings.push(past(recipient.id, contributor.id, 1 + Math.floor(random() * 5)));
+    }
+  }
+  return { members, games, recentPairings, historyRounds };
+}
+
+/** Exhaustive oracle: fewest recent pairings repeated by any complete valid draw, or null if none exists. */
+function fewestRepeats({ members, games, recentPairings, historyRounds }: Scenario): number | null {
+  const recent = new Set(recentPairings.filter((p) => p.roundsAgo <= historyRounds).map((p) => `${p.recipientId}>${p.contributorId}`));
+  const compatible = (recipient: Member, g: Game) => g.contributorId !== recipient.id &&
+    g.platforms.some((p) => recipient.platforms.map((x) => x.toLowerCase()).includes(p.toLowerCase()));
+  let best: number | null = null;
+  const contributors = new Set<string>();
+  const titles = new Set<string>();
+  (function visit(index: number, repeats: number) {
+    if (best !== null && repeats >= best) return;
+    if (index === members.length) { best = repeats; return; }
+    const recipient = members[index];
+    for (const g of games) {
+      const title = normalizeTitle(g.title);
+      if (!compatible(recipient, g) || contributors.has(g.contributorId) || titles.has(title)) continue;
+      contributors.add(g.contributorId); titles.add(title);
+      visit(index + 1, repeats + (recent.has(`${recipient.id}>${g.contributorId}`) ? 1 : 0));
+      contributors.delete(g.contributorId); titles.delete(title);
+    }
+  })(0, 0);
+  return best;
+}
+
+function assertHardRules({ members, games, recentPairings, historyRounds }: Scenario, assignments: Assignment[], repeatedPairings: PastPairing[], label: string) {
+  assert.equal(assignments.length, members.length, label);
+  assert.deepEqual(assignments.map((a) => a.recipientId), members.map((m) => m.id), label);
+  assert.equal(new Set(assignments.map((a) => a.contributorId)).size, assignments.length, label);
+  assert.equal(new Set(assignments.map((a) => a.gameId)).size, assignments.length, label);
+  const titles = new Set<string>();
+  for (const a of assignments) {
+    const selected = games.find((g) => g.id === a.gameId)!;
+    const recipient = members.find((m) => m.id === a.recipientId)!;
+    assert.notEqual(a.recipientId, a.contributorId, label);
+    assert.equal(selected.contributorId, a.contributorId, label);
+    assert.ok(selected.platforms.some((p) => recipient.platforms.includes(p)), label);
+    titles.add(normalizeTitle(selected.title));
+  }
+  assert.equal(titles.size, assignments.length, label);
+  // Reported repeats are exactly the drawn pairings that appear in the window, at their most recent occurrence.
+  const expected = assignments.flatMap((a) => {
+    const hits = recentPairings.filter((p) => p.recipientId === a.recipientId && p.contributorId === a.contributorId && p.roundsAgo <= historyRounds);
+    return hits.length ? [past(a.recipientId, a.contributorId, Math.min(...hits.map((p) => p.roundsAgo)))] : [];
+  });
+  assert.deepEqual(repeatedPairings, expected, label);
+}
+
+test('property: draws keep every hard rule and repeat only when no fresher complete draw exists', () => {
+  const generator = seededRandom(20261129);
+  let drawn = 0, impossible = 0, forcedRepeats = 0;
+  for (let caseIndex = 0; caseIndex < 1500; caseIndex += 1) {
+    const size = 2 + Math.floor(generator() * 5); // 2–6 participants
+    const scenario = randomScenario(generator, size, 3);
+    const label = `case ${caseIndex}: ${JSON.stringify(scenario)}`;
+    const oracle = fewestRepeats(scenario);
+    const seed = Math.floor(generator() * 2 ** 32);
+    if (oracle === null) {
+      assert.throws(() => drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(seed) }), label);
+      impossible += 1;
+      continue;
+    }
+    const result = drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(seed) });
+    assertHardRules(scenario, result.assignments, result.repeatedPairings, label);
+    assert.equal(result.repeatedPairings.length, oracle, `fewest possible repeats: ${label}`);
+    assert.equal(result.repeatsMinimal, true, label);
+    assert.deepEqual(drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(seed) }), result, `deterministic: ${label}`);
+    drawn += 1;
+    if (oracle > 0) forcedRepeats += 1;
+  }
+  // The generator must exercise every branch: fresh draws, forced repeats and impossible pools.
+  assert.ok(drawn > 300 && impossible > 100 && forcedRepeats > 50, JSON.stringify({ drawn, impossible, forcedRepeats }));
+});
+
+test('property: larger groups keep hard rules and the history preference stays cheap', () => {
+  const generator = seededRandom(7);
+  let drawn = 0;
+  const started = performance.now();
+  for (let caseIndex = 0; caseIndex < 150; caseIndex += 1) {
+    const size = 7 + Math.floor(generator() * 10); // 7–16 participants
+    const scenario = randomScenario(generator, size, 3);
+    const label = `case ${caseIndex}: ${JSON.stringify(scenario)}`;
+    let result;
+    try { result = drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(caseIndex) }); }
+    catch (error) { assert.match((error as Error).message, /fair draw is not possible|No compatible game/, label); continue; }
+    assertHardRules(scenario, result.assignments, result.repeatedPairings, label);
+    // Without history the same pool must also be drawable: the preference never removes valid draws.
+    assert.doesNotThrow(() => drawAssignments(scenario.members, scenario.games, { random: seededRandom(caseIndex) }), label);
+    drawn += 1;
+  }
+  assert.ok(drawn > 30, `drawn ${drawn}`);
+  assert.ok(performance.now() - started < 20000, 'property cases should finish quickly');
+});
+
+test('the repeat search limit bounds work without weakening hard rules or the minimal flag', () => {
+  const generator = seededRandom(424242);
+  let stoppedEarly = 0, minimalAnyway = 0;
+  for (let caseIndex = 0; caseIndex < 800; caseIndex += 1) {
+    const scenario = randomScenario(generator, 2 + Math.floor(generator() * 5), 3);
+    const label = `case ${caseIndex}: ${JSON.stringify(scenario)}`;
+    const oracle = fewestRepeats(scenario);
+    if (oracle === null) continue;
+    // With no improvement budget the first valid draw is kept and honestly labelled.
+    const result = drawAssignments(scenario.members, scenario.games, { ...scenario, random: seededRandom(caseIndex), repeatSearchLimit: 0 });
+    assertHardRules(scenario, result.assignments, result.repeatedPairings, label);
+    assert.ok(result.repeatedPairings.length >= oracle, label);
+    if (result.repeatsMinimal) {
+      assert.equal(result.repeatedPairings.length, 0, `only a repeat-free draw is minimal without searching: ${label}`);
+      minimalAnyway += 1;
+    } else stoppedEarly += 1;
+  }
+  assert.ok(stoppedEarly > 20 && minimalAnyway > 100, JSON.stringify({ stoppedEarly, minimalAnyway }));
+  assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: -1 }), /zero or more/);
+  assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: Number.NaN }), /zero or more/);
 });

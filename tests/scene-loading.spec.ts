@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openTitleIndex } from './title-index';
 
 test('scene progress waits for assets, fits phones, and completes with a missing cover', async ({ page }) => {
   test.setTimeout(90_000);
@@ -27,7 +28,7 @@ test('scene progress waits for assets, fits phones, and completes with a missing
     await expect(bar).toHaveCount(0, { timeout: 60_000 });
     await expect(page.locator('.scene-wrap canvas')).toBeVisible();
     await expect(page.locator('[data-shelf-layout]')).toHaveAttribute('aria-busy', 'false');
-    await page.locator('.collection-browse summary').click();
+    await openTitleIndex(page);
     await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
     await expect(page.getByRole('article', { name: 'Firewatch box details' })).toBeVisible();
     coverGate = new Promise<void>(resolve => { releaseCover = resolve; });

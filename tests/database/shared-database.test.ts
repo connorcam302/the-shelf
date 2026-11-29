@@ -16,7 +16,7 @@ import { addNomination, addPlaythroughNote, createRound, drawRound, getRoundStat
 loadEnvConfig(process.cwd());
 
 test('shared PostgreSQL enforces club access and persists complete monthly draws', async t => {
-  assert.ok(process.env.MIGRATION_DATABASE_URL, 'Run npm run db:setup before database tests.');
+  assert.ok(process.env.MIGRATION_DATABASE_URL, 'Run bun run db:setup before database tests.');
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL must be configured.');
   assert.notEqual(process.env.NODE_ENV, 'production', 'Database tests are for development only.');
   const previousUrl = process.env.DATABASE_URL;
