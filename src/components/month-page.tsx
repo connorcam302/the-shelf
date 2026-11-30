@@ -2,18 +2,33 @@
 
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Disc3, Film, Gamepad2 } from 'lucide-react';
 import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
-import { useClub } from './club-provider';
-import { PROGRESS_STATES } from '@/lib/club-api';
+import { useClub, type DrawView } from './club-provider';
+import { MAX_PER_MEMBER, PROGRESS_STATES } from '@/lib/club-api';
+import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
+import { baseShare } from '@/lib/communal-shelf';
 
 const formatTime = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const pad = (value: number) => String(value).padStart(2, '0');
 const localInput = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
+export const NOUN: Record<MediaType, { one: string; a: string; many: string; consumed: string; icon: typeof Gamepad2 }> = {
+  game: { one: 'game', a: 'a game', many: 'games', consumed: 'played', icon: Gamepad2 },
+  film: { one: 'film', a: 'a film', many: 'films', consumed: 'seen', icon: Film },
+  music: { one: 'album', a: 'an album', many: 'albums', consumed: 'heard', icon: Disc3 },
+};
+/** Progress is stored with the game words; films and albums read naturally. */
+const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
+  game: {},
+  film: { Playing: 'Watching', Finished: 'Watched' },
+  music: { Playing: 'Listening', Finished: 'Listened' },
+};
+
 /** Organizer only. The server and database check the role again. */
-function OpenRoundForm() {
+function OpenRoundForm({ draws }: { draws: Record<MediaType, DrawView> }) {
   const { round, openRound, busy, setMessage } = useClub();
   const next = (() => {
     const now = new Date();
@@ -28,95 +43,173 @@ function OpenRoundForm() {
   const [month, setMonth] = useState(next);
   const [deadline, setDeadline] = useState(defaults.deadline);
   const [reveal, setReveal] = useState(defaults.reveal);
+  const [shares, setShares] = useState<Record<MediaType, number>>(() => Object.fromEntries(MEDIA_TYPES.map(type => [type, draws[type].perMember])) as Record<MediaType, number>);
+  const skipped = MEDIA_TYPES.filter(type => draws[type].status === 'closed');
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const submissionDeadline = new Date(deadline), revealAt = new Date(reveal);
     if (Number.isNaN(submissionDeadline.getTime()) || Number.isNaN(revealAt.getTime())) { setMessage('Choose a submission deadline and reveal time.'); return; }
-    await openRound({ month, submissionDeadline: submissionDeadline.toISOString(), revealAt: revealAt.toISOString() });
+    await openRound({ month, submissionDeadline: submissionDeadline.toISOString(), revealAt: revealAt.toISOString(), perMember: shares });
   }
 
   return <form className="open-round" onSubmit={submit} aria-labelledby="open-round-title">
     <h3 id="open-round-title">{round ? 'Open the next round' : 'Open the first round'}</h3>
-    <p>Members can join and nominate until the deadline. You run the draw; assignments stay hidden until the reveal time.</p>
+    <p>Each round has a games, films and music draw. Members join the ones they want until the deadline. You run each draw; assignments stay hidden until the reveal time.</p>
+    {skipped.length > 0 && <p className="form-limit">Opening the next round closes {skipped.map(type => MEDIA_UNITS[type].label.toLowerCase()).join(' and ')} without a draw.</p>}
     <label>Month<input type="month" required value={month} min={next} onChange={event => setMonth(event.target.value)} /></label>
-    <label>Nominations close<input type="datetime-local" required value={deadline} onChange={event => setDeadline(event.target.value)} /></label>
+    <label>Joining closes<input type="datetime-local" required value={deadline} onChange={event => setDeadline(event.target.value)} /></label>
     <label>Reveal assignments<input type="datetime-local" required value={reveal} min={deadline} onChange={event => setReveal(event.target.value)} /></label>
+    <fieldset><legend>Items each member puts on the communal shelf</legend><div className="share-options">{MEDIA_TYPES.map(type => <label key={type}>{MEDIA_UNITS[type].label}
+      <input type="number" min={1} max={MAX_PER_MEMBER} required value={shares[type]} onChange={event => setShares(previous => ({ ...previous, [type]: Number(event.target.value) }))} /></label>)}</div></fieldset>
     <button className="button primary" disabled={busy}>Open the round</button>
   </form>;
 }
 
-export default function MonthPage() {
-  const { preview, members, meId, games, joined, myAssignment, runDraw, resetDraw, reveal: unwrap, revealed, progress, setProgress, notes, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, activeMembers, isLocked, drawState, revealPending, round, roundName, roundTitle, isOrganizer, busy, view, webgl, reducedMotion } = useClub();
+/** Organizer only: how many items each participant gives this draw's communal shelf. */
+function ShareSize({ draw }: { draw: DrawView }) {
+  const { setDrawSize, busy, setMessage } = useClub();
+  const [value, setValue] = useState(draw.perMember);
+  useEffect(() => setValue(draw.perMember), [draw.perMember]);
+  const noun = NOUN[draw.mediaType];
+  return <form className="share-size" onSubmit={async event => {
+    event.preventDefault();
+    if (await setDrawSize(draw.mediaType, value)) setMessage(`Each member now puts ${value} ${value === 1 ? noun.one : noun.many} on the communal shelf. It has been reshuffled.`);
+  }}>
+    <label>{noun.many[0].toUpperCase() + noun.many.slice(1)} from each member<input type="number" min={1} max={MAX_PER_MEMBER} value={value} onChange={event => setValue(Number(event.target.value))} /></label>
+    <button className="button secondary" disabled={busy || value === draw.perMember || value < 1 || value > MAX_PER_MEMBER}>Update and reshuffle</button>
+  </form>;
+}
+
+/** Self-declared: they must already have consumed it. The replacement comes from the same person. */
+function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: string; contributor: string }) {
+  const { rejectAssignment, busy, setMessage } = useClub();
+  const [confirmed, setConfirmed] = useState(false);
+  const noun = NOUN[draw.mediaType];
+  return <details className="swap-assignment"><summary>Already {noun.consumed} it?</summary>
+    <p>If you’ve already {noun.consumed} {title}, you can swap it for another {noun.one} from {contributor}. It won’t come back to you in a later draw.</p>
+    <label className="swap-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />I’ve already {noun.consumed} {title}</label>
+    <button className="button secondary" disabled={!confirmed || busy} onClick={async () => {
+      if (await rejectAssignment(draw.mediaType)) { setConfirmed(false); setMessage(`Swapped. Here’s another ${noun.one} from ${contributor}.`); }
+    }}>Swap for another from {contributor}</button>
+  </details>;
+}
+
+function DrawPanel({ draw }: { draw: DrawView }) {
+  const { preview, members, meId, setJoined, runDraw, resetDraw, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage,
+    round, roundName, isOrganizer, busy, view, webgl, reducedMotion, shelves } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
+  // Joining changes the panel in place; announcing it here keeps a toast off the Run button.
+  const [joinNotice, setJoinNotice] = useState('');
   const assignmentHeading = useRef<HTMLHeadingElement>(null);
   const pendingRevealFocus = useRef(false);
+  const type = draw.mediaType, noun = NOUN[type], unit = MEDIA_UNITS[type];
   const me = members.find(member => member.id === meId);
-  const myGame = games.find(g => g.id === myAssignment?.gameId);
+  const joined = draw.participantIds.includes(meId);
+  const participants = members.filter(member => draw.participantIds.includes(member.id));
+  const myItem = draw.picks.find(pick => pick.id === draw.assignment?.gameId);
+  const contributor = members.find(member => member.id === myItem?.contributorId)?.name ?? 'a friend';
   const animatedReveal = view === '3d' && webgl && !reducedMotion;
-  const hasOwnNomination = games.some(g => g.contributorId === meId);
+  const ownCount = shelves.filter(item => item.contributorId === meId && mediaTypeOf(item) === type).length;
+  const canDraw = preview ? joined && participants.length >= 2 : isOrganizer && participants.length >= 2;
+  const shortMembers = participants.filter(member => baseShare(shelves.filter(item => item.contributorId === member.id && mediaTypeOf(item) === type).length, draw.perMember) < draw.perMember);
 
-  // Next.js preserves hidden routes. Start a fresh presentation on return,
-  // while keeping the assignment and reveal result in shared club state.
-  useLayoutEffect(() => () => {
-    setRevealSession(previous => previous + 1);
-    pendingRevealFocus.current = false;
-  }, []);
-
+  useLayoutEffect(() => () => { setRevealSession(previous => previous + 1); pendingRevealFocus.current = false; }, []);
   useEffect(() => {
-    if (revealed && pendingRevealFocus.current) {
-      pendingRevealFocus.current = false;
-      assignmentHeading.current?.focus({ preventScroll: true });
-    }
-  }, [revealed]);
+    if (draw.unwrapped && pendingRevealFocus.current) { pendingRevealFocus.current = false; assignmentHeading.current?.focus({ preventScroll: true }); }
+  }, [draw.unwrapped]);
 
   function reveal() {
-    if (!myGame) return;
+    if (!myItem) return;
     pendingRevealFocus.current = true;
-    unwrap(); setSelectedId(myGame.id); setMessage('');
+    unwrap(type); setSelectedId(myItem.id); setMessage('');
   }
-
   async function saveNote(event: React.FormEvent) {
     event.preventDefault();
     const body = reflection.trim();
     if (!body) return;
-    if (await addNote(body)) { setReflection(''); setMessage('Your playthrough note was saved.'); }
+    if (await addNote(body, type)) { setReflection(''); setMessage('Your note was saved.'); }
+  }
+  async function toggleJoin() {
+    const next = !joined;
+    if (await setJoined(next, type)) setJoinNotice(next ? `You’re in ${roundName}’s ${unit.label.toLowerCase()} draw. The communal shelf has been reshuffled.` : `You’ve left ${roundName}’s ${unit.label.toLowerCase()} draw. Your shelf is unchanged.`);
   }
 
-  const drawLabel = drawState === 'drawn' ? 'Saved' : drawState === 'none' ? 'No round yet' : drawState === 'closed' ? 'Closed, not drawn' : 'Not drawn';
-  const canDraw = preview ? joined && hasOwnNomination : isOrganizer && activeMembers.length >= 2;
-
+  const statusLabel = draw.status === 'drawn' ? 'Saved' : draw.status === 'none' ? 'No round yet' : draw.status === 'closed' ? 'Closed, not drawn' : 'Not drawn';
   let main;
-  if (drawState === 'none') {
-    main = isOrganizer ? <OpenRoundForm /> : <div className="draw-area"><h3>No round yet</h3><p>The organizer hasn’t opened this month’s round. You’ll be able to join and nominate games once they do.</p></div>;
-  } else if (drawState !== 'drawn') {
-    main = <div className="draw-area"><h3>{joined ? 'Run the draw' : `Join ${roundName}’s draw`}</h3>
-      <p>{preview ? (joined ? 'The demo draw assigns each person a game from another member. Results are saved on this device.' : 'Join the draw to receive a game from another member’s shelf.')
-        : `${joined ? 'You’re in.' : 'Join the draw to receive a game from another member’s shelf.'} ${drawState === 'open' ? `Nominations close ${formatTime(round!.submissionDeadline)}.` : 'Nominations have closed.'} Assignments are revealed ${formatTime(round!.revealAt)}.`}</p>
-      {(preview || isOrganizer) && <button className="button primary" onClick={() => void runDraw()} disabled={!canDraw || busy}>Run {roundName}’s draw</button>}
-      {preview && joined && !hasOwnNomination && <p>Add at least one recommendation before the draw.</p>}
-      {!preview && isOrganizer && activeMembers.length < 2 && <p>At least two members need to join before the draw.</p>}
-      {!preview && !isOrganizer && <p>The organizer runs the draw once everyone has nominated.</p>}
+  if (draw.status === 'none') {
+    main = isOrganizer ? null : <div className="draw-area"><h3>No round yet</h3><p>The organizer hasn’t opened this month’s round. You’ll be able to join its draws once they do.</p></div>;
+  } else if (draw.status !== 'drawn') {
+    main = <div className="draw-area"><h3>{joined ? `You’re in the ${unit.label.toLowerCase()} draw` : `Join ${roundName}’s ${unit.label.toLowerCase()} draw`}</h3>
+      <p>{draw.status === 'open' ? `Everyone in puts ${draw.perMember} ${draw.perMember === 1 ? noun.one : noun.many} from their own shelf on the communal shelf, picked at random and reshuffled whenever someone joins or leaves. You’ll receive ${noun.a} from someone else.` : 'Joining has closed.'}
+        {!preview && round && ` ${draw.status === 'open' ? `Joining closes ${formatTime(round.submissionDeadline)}.` : ''} Assignments are revealed ${formatTime(round.revealAt)}.`}</p>
+      {shortMembers.length > 0 && <p className="share-note">{shortMembers.map(member => member.id === meId ? 'You have' : `${member.name} has`).join(', ')} fewer than {draw.perMember}, so the rest is shared out evenly among the others.</p>}
+      <div className="draw-actions">
+        {draw.status === 'open' && <button className={`button ${joined ? 'secondary joined' : 'primary'}`} disabled={busy || (!joined && !ownCount)} onClick={() => void toggleJoin()}>{joined ? `Leave the ${unit.label.toLowerCase()} draw` : `Join the ${unit.label.toLowerCase()} draw`}</button>}
+        {(preview || isOrganizer) && <button className="button primary" onClick={() => void runDraw(type)} disabled={!canDraw || busy}>Run the {unit.label.toLowerCase()} draw</button>}
+      </div>
+      {draw.status === 'open' && !joined && !ownCount && <p>Put {noun.a} on your shelf in <Link href="/room">your room</Link> to join this draw.</p>}
+      {participants.length < 2 && <p>At least two members need to join before the draw.</p>}
+      {!preview && !isOrganizer && <p>The organizer runs the draw after joining closes.</p>}
+      {isOrganizer && draw.status === 'open' && <ShareSize draw={draw} />}
     </div>;
-  } else if (revealPending) {
-    main = <div className="reveal-area"><h3>Your {roundName} game</h3><p>The draw is saved. Assignments are revealed {formatTime(round!.revealAt)}. Check back then to unwrap your game.</p></div>;
-  } else if (!myAssignment) {
-    main = <div className="reveal-area"><h3>{roundName}’s draw is complete</h3><p>You weren’t part of this round’s draw. Join the next round to receive a game.</p></div>;
-  } else if (!revealed) {
-    main = !animatedReveal && <div className="reveal-area"><h3>Your {roundName} game</h3><p>The draw is saved. Reveal your assigned game.</p><button className="button primary" onClick={reveal}>Unwrap your game</button></div>;
+  } else if (draw.revealPending) {
+    main = <div className="reveal-area"><h3>Your {roundName} {noun.one}</h3><p>The draw is saved. Assignments are revealed {round ? formatTime(round.revealAt) : 'soon'}. Check back then to unwrap your {noun.one}.</p></div>;
+  } else if (!draw.assignment) {
+    main = <div className="reveal-area"><h3>{roundName}’s {unit.label.toLowerCase()} draw is complete</h3><p>You weren’t part of this draw. Join next month’s to receive {noun.a}.</p></div>;
+  } else if (!draw.unwrapped) {
+    main = !animatedReveal && <div className="reveal-area"><h3>Your {roundName} {noun.one}</h3><p>The draw is saved. Reveal your assigned {noun.one}.</p><button className="button primary" onClick={reveal}>Unwrap your {noun.one}</button></div>;
   } else {
-    main = myGame && <div className="assignment-reveal"><Cover game={myGame} /><div><h3 ref={assignmentHeading} tabIndex={-1}>{myGame.title}</h3><p>{roundName} · From {members.find(m => m.id === myGame.contributorId)?.name}’s shelf · about {myGame.hours} hours</p><blockquote>“{myGame.note}”</blockquote><label className="progress-label">How’s it going?<select value={progress} disabled={busy} onChange={event => void setProgress(event.target.value)}>{PROGRESS_STATES.map(status => <option key={status}>{status}</option>)}</select></label><Link className="text-button" href="/collection" onClick={() => { setShowForm(false); changeMediaType('game'); setSelectedId(myGame.id); }}>Take a closer look</Link></div></div>;
+    main = myItem && <div className="assignment-reveal"><Cover game={myItem} /><div><h3 ref={assignmentHeading} tabIndex={-1}>{myItem.title}</h3>
+      <p>{roundName} · From {contributor}’s shelf · {mediaDuration(myItem).toLowerCase()}</p><blockquote>“{myItem.note}”</blockquote>
+      <label className="progress-label">How’s it going?<select value={draw.assignment.progress} disabled={busy} onChange={event => void setProgress(event.target.value, type)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
+      <Link className="text-button" href="/collection" onClick={() => { setShowForm(false); changeMediaType(type); setSelectedId(myItem.id); }}>Take a closer look</Link>
+      {draw.assignment.canSwap && <SwapAssignment key={myItem.id} draw={draw} title={myItem.title} contributor={contributor} />}</div></div>;
   }
+
+  return <div className="round-main">
+    <p className="sr-only" role="status" aria-live="polite">{joinNotice}</p>
+    <ul className="round-status" aria-label={`${roundName} ${unit.label.toLowerCase()} draw status`}>
+      <li><strong>Participation</strong><span>{joined ? 'Joined' : 'Not joined'}</span><p>{joined
+        ? `${draw.picks.filter(pick => pick.contributorId === meId).length} of yours on the communal shelf, picked at random.`
+        : `${draw.perMember} from your shelf, picked at random, once you join.`}</p></li>
+      <li><strong>Draw</strong><span>{statusLabel}</span><p>A different {noun.one} and person for everyone.</p></li>
+      <li><strong>Your {noun.one}</strong><span>{draw.unwrapped ? 'Revealed' : 'Not revealed'}</span><p>Enjoy it, then compare notes.</p></li>
+    </ul>
+    {draw.status === 'drawn' && !draw.revealPending && myItem && animatedReveal && me && <MonthlyReveal key={`${myItem.id}-${revealSession}`} games={draw.picks} winner={myItem} revealed={draw.unwrapped} onReveal={reveal} recipient={me} roundName={roundName} noun={noun.one} renderScene={props => <RoomPresentation {...props} />} />}
+    {main}
+    {draw.unwrapped && myItem && <section className="discussion"><h3>Your notes</h3><p>Keep these spoiler-free. {preview ? 'Your preview notes are private to this device.' : 'Your notes are private to you.'}</p><form onSubmit={saveNote}><label className="sr-only" htmlFor={`reflection-${type}`}>Your note</label><textarea id={`reflection-${type}`} value={reflection} onChange={event => setReflection(event.target.value)} required maxLength={1000} placeholder={`What did you think of ${myItem.title}?`} /><button className="button secondary" disabled={busy}>Save a note</button></form>{draw.assignment!.notes.map(note => <div className="reflection" key={note.id}><span className="mini-avatar">{me?.initials}</span><p>{note.body}</p></div>)}</section>}
+    {preview && draw.status === 'drawn' && <button className="text-button reset-button" onClick={() => resetDraw(type)}>Reset demo {unit.label.toLowerCase()} draw</button>}
+  </div>;
+}
+
+export default function MonthPage() {
+  const { preview, members, meId, draws, mediaType, changeMediaType, isOrganizer, round, roundName, roundTitle } = useClub();
+  const draw = draws[mediaType];
+  const unit = MEDIA_UNITS[mediaType];
+  const allSettled = MEDIA_TYPES.every(type => draws[type].status !== 'open');
 
   return <section className="round-layout">
-        <div className="round-main"><div className="round-title"><div><h2>{drawState === 'none' ? 'This month’s game swap' : `${roundName}’s game swap`}</h2><p>{roundTitle}</p></div></div>
-          <ul className="round-status" aria-label={`${roundName} draw status`}><li><strong>Participation</strong><span>{joined ? 'Joined' : 'Not joined'}</span><p>Add up to three recommendations.</p></li><li><strong>Draw</strong><span>{drawLabel}</span><p>A different game and contributor for each person.</p></li><li><strong>Your game</strong><span>{revealed ? 'Revealed' : 'Not revealed'}</span><p>Play, then compare notes.</p></li></ul>
-          {isLocked && !revealPending && myGame && animatedReveal && me && <MonthlyReveal key={`${myGame.id}-${revealSession}`} games={games} winner={myGame} revealed={revealed} onReveal={reveal} recipient={me} roundName={roundName} renderScene={props => <RoomPresentation {...props} />} />}
-          {main}
-          {revealed && myGame && <section className="discussion"><h3>Notes from your playthrough</h3><p>Keep these spoiler-free. {preview ? 'Your preview notes are private to this device.' : 'Your notes are private to you.'}</p><form onSubmit={saveNote}><label className="sr-only" htmlFor="reflection">Your playthrough note</label><textarea id="reflection" value={reflection} onChange={event => setReflection(event.target.value)} required maxLength={1000} placeholder="What did you think of the game?" /><button className="button secondary" disabled={busy}>Save a note</button></form>{notes.map(note => <div className="reflection" key={note.id}><span className="mini-avatar">{me?.initials}</span><p>{note.body}</p></div>)}</section>}
-          {!preview && isOrganizer && drawState === 'drawn' && <OpenRoundForm />}
-        </div>
-        <aside className="round-sidebar"><h3>Who’s in?</h3><p>{activeMembers.length} friends · {games.filter(g => activeMembers.some(m => m.id === g.contributorId)).length} nominations</p><ul>{members.map(member => { const isIn = activeMembers.some(active => active.id === member.id); return <li key={member.id}><span className="friend-avatar">{member.initials}</span><div><strong>{member.name}{member.id === meId && ' (you)'}</strong><span>{games.filter(g => g.contributorId === member.id).length} games on the shelf</span></div><span className={`participation ${isIn ? 'in' : ''}`}>{isIn ? 'In' : 'Not yet'}</span></li>; })}</ul><div className="rules-note"><h4>The house rules</h4><p>You receive a game from another member on a platform you can play. Each game and contributor is assigned once.</p></div>{preview && isLocked && <button className="text-button reset-button" onClick={resetDraw}>Reset demo draw</button>}</aside>
-      </section>;
+    <div className="round-column">
+      <div className="round-title"><div><h2>{round || preview ? `${roundName}’s draws` : 'This month’s draws'}</h2><p>{roundTitle}</p></div></div>
+      <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
+        const Icon = NOUN[type].icon, entry = draws[type];
+        const state = entry.status === 'drawn' ? (entry.assignment ? 'Yours to open' : 'Drawn') : entry.participantIds.includes(meId) ? 'You’re in' : entry.status === 'open' ? 'Open' : entry.status === 'closed' ? 'Closed' : '';
+        return <button key={type} aria-pressed={mediaType === type} onClick={() => changeMediaType(type)}><Icon size={16} aria-hidden="true" /><span>{MEDIA_UNITS[type].label}</span>{state && <span className="draw-choice-state">{state}</span>}</button>;
+      })}</nav>
+      <DrawPanel key={mediaType} draw={draw} />
+      {!preview && isOrganizer && (draw.status === 'none' || allSettled) && <OpenRoundForm draws={draws} />}
+    </div>
+    <aside className="round-sidebar"><h3>Who’s in for {unit.label.toLowerCase()}?</h3>
+      <p>{draw.participantIds.length} {draw.participantIds.length === 1 ? 'friend' : 'friends'} · {draw.picks.length} on the communal shelf</p>
+      <ul>{members.map(member => {
+        const isIn = draw.participantIds.includes(member.id);
+        const given = draw.picks.filter(pick => pick.contributorId === member.id).length;
+        return <li key={member.id}><span className="friend-avatar">{member.initials}</span><div><strong>{member.name}{member.id === meId && ' (you)'}</strong>
+          <span>{isIn ? `${given} on the communal shelf` : 'Not in this draw'}</span></div><span className={`participation ${isIn ? 'in' : ''}`}>{isIn ? 'In' : 'Not yet'}</span></li>;
+      })}</ul>
+      <div className="rules-note"><h4>The house rules</h4><p>Everyone in gives the same number from their own shelf. If someone has fewer, the rest is shared out evenly among the others. You receive {NOUN[mediaType].a} from someone else{mediaType === 'game' ? ', on a platform you can play' : ''}, and each {NOUN[mediaType].one} and person is drawn once.</p></div>
+    </aside>
+  </section>;
 }

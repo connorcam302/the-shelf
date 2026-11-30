@@ -1,7 +1,11 @@
+import { DEV_LOGIN_PLACEHOLDER, isDevLoginEnabled } from './dev-login';
+
 export function getGoogleAuthConfig() {
-  const clientId = process.env.AUTH_GOOGLE_ID?.trim();
-  const clientSecret = process.env.AUTH_GOOGLE_SECRET?.trim();
-  const secret = process.env.AUTH_SECRET?.trim();
+  // Dev login turns sign-in on locally even without Google credentials.
+  const dev = isDevLoginEnabled();
+  const clientId = process.env.AUTH_GOOGLE_ID?.trim() || (dev ? DEV_LOGIN_PLACEHOLDER.clientId : '');
+  const clientSecret = process.env.AUTH_GOOGLE_SECRET?.trim() || (dev ? DEV_LOGIN_PLACEHOLDER.clientSecret : '');
+  const secret = process.env.AUTH_SECRET?.trim() || (dev ? DEV_LOGIN_PLACEHOLDER.secret : '');
   const origin = getSiteOrigin();
   if (!clientId || !clientSecret || !secret || secret.length < 32 || !origin) return null;
   return { clientId, clientSecret, secret, origin };

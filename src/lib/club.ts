@@ -1,4 +1,5 @@
 import { additionalDemoGames } from './demo-catalog';
+import type { MediaType } from './media';
 
 export type Member = {
   id: string;
@@ -111,6 +112,13 @@ export const DEFAULT_PAIRING_HISTORY_ROUNDS = 3;
 export type PastPairing = { recipientId: string; contributorId: string; roundsAgo: number };
 
 export type DrawOptions = {
+  /** Which shelf is being drawn. Platforms only constrain games. Defaults to game. */
+  mediaType?: MediaType;
+  /**
+   * Normalized titles each recipient has already consumed (rejected because they had played,
+   * watched or listened to it). A recipient is never drawn one of these again.
+   */
+  consumedTitles?: Readonly<Record<string, ReadonlySet<string> | readonly string[]>>;
   /** Pairings from earlier rounds. Only those within historyRounds are avoided. */
   recentPairings?: PastPairing[];
   /** Number of earlier rounds to avoid repeating; 0 disables the preference. */
@@ -236,6 +244,23 @@ function minimumAssignmentCost(costs: number[][]): number {
 
 type Candidate = { game: Game; title: string; repeat?: PastPairing };
 
+const NOUNS: Record<MediaType, { one: string; many: string }> = {
+  game: { one: 'game', many: 'games' },
+  film: { one: 'film', many: 'films' },
+  music: { one: 'album', many: 'albums' },
+};
+
+/** Whether `recipient` may be drawn `item` from another member: platforms for games, and never a title they have consumed. */
+export function canReceive(recipient: Member, item: Game, mediaType: MediaType = 'game', consumed?: ReadonlySet<string> | readonly string[]): boolean {
+  if (item.contributorId === recipient.id) return false;
+  const title = normalizeTitle(item.title);
+  if (!title) return false;
+  if (consumed && (consumed instanceof Set ? consumed.has(title) : (consumed as readonly string[]).includes(title))) return false;
+  if (mediaType !== 'game') return true;
+  const platforms = new Set(recipient.platforms.map((platform) => platform.toLowerCase().trim()));
+  return item.platforms.some((platform) => platforms.has(platform.toLowerCase().trim()));
+}
+
 /** Finds a complete draw, or throws without returning a partial assignment. */
 export function generateAssignments(members: Member[], games: Game[], options: DrawOptions = {}): Assignment[] {
   return drawAssignments(members, games, options).assignments;
@@ -247,24 +272,26 @@ export function generateAssignments(members: Member[], games: Game[], options: D
  */
 export function drawAssignments(members: Member[], games: Game[], options: DrawOptions = {}): DrawResult {
   const random = options.random ?? Math.random;
+  const mediaType = options.mediaType ?? 'game';
+  const noun = NOUNS[mediaType];
   const historyRounds = options.historyRounds ?? DEFAULT_PAIRING_HISTORY_ROUNDS;
   if (!Number.isInteger(historyRounds) || historyRounds < 0) {
     throw new Error('The number of recent rounds to avoid repeating must be a whole number of zero or more.');
   }
   if (members.length < 2) {
-    throw new Error('At least two people need to join before you can draw games.');
+    throw new Error(`At least two people need to join before you can draw ${noun.many}.`);
   }
   const memberIds = new Set(members.map((member) => member.id));
   if (memberIds.size !== members.length) {
     throw new Error('Each participant needs a unique member ID.');
   }
   if (new Set(games.map((game) => game.id)).size !== games.length) {
-    throw new Error('Each submitted game needs a unique game ID.');
+    throw new Error(`Each ${noun.one} on the shelf needs a unique ID.`);
   }
   const activeGames = games.filter((game) => memberIds.has(game.contributorId));
   const missing = members.filter((member) => !activeGames.some((game) => game.contributorId === member.id));
   if (missing.length) {
-    throw new Error(`${missing.map((member) => member.name).join(', ')} must submit at least one game before the draw.`);
+    throw new Error(`${missing.map((member) => member.name).join(', ')} must have at least one ${noun.one} on the shelf before the draw.`);
   }
   // Most recent occurrence of each directed pairing within the configured window.
   const recent = new Map<string, PastPairing>();
@@ -277,19 +304,17 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
     }
   }
   const candidates = new Map(members.map((member) => {
-    const platforms = new Set(member.platforms.map((platform) => platform.toLowerCase().trim()));
-    const compatible: Candidate[] = shuffled(activeGames.filter((game) =>
-      game.contributorId !== member.id &&
-      normalizeTitle(game.title).length > 0 &&
-      game.platforms.some((platform) => platforms.has(platform.toLowerCase().trim())),
-    ), random).map((game) => ({ game, title: normalizeTitle(game.title), repeat: recent.get(pairingKey(member.id, game.contributorId)) }));
+    const consumed = options.consumedTitles?.[member.id];
+    const compatible: Candidate[] = shuffled(activeGames.filter((game) => canReceive(member, game, mediaType, consumed)), random).map((game) => ({ game, title: normalizeTitle(game.title), repeat: recent.get(pairingKey(member.id, game.contributorId)) }));
     // Fresh pairings first; when a repeat is needed, try the least recent one first.
     compatible.sort((a, b) => (a.repeat ? historyRounds + 1 - a.repeat.roundsAgo : 0) - (b.repeat ? historyRounds + 1 - b.repeat.roundsAgo : 0));
     return [member.id, compatible];
   }));
   const stranded = members.filter((member) => candidates.get(member.id)?.length === 0);
   if (stranded.length) {
-    throw new Error(`No compatible game for ${stranded.map((member) => member.name).join(', ')}. Add a game from another person on a platform they can play.`);
+    throw new Error(mediaType === 'game'
+      ? `No compatible game for ${stranded.map((member) => member.name).join(', ')}. Add a game from another person on a platform they can play.`
+      : `No ${noun.one} for ${stranded.map((member) => member.name).join(', ')} that they haven’t already seen or heard. Add more ${noun.many} from other people.`);
   }
 
   const order = shuffled(members, random);
@@ -353,7 +378,9 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
 
   let best = solve(members.length);
   if (!best) {
-    throw new Error('A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.');
+    throw new Error(mediaType === 'game'
+      ? 'A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.'
+      : `A fair draw is not possible with this shelf. Add different ${noun.many}, then try again. Nobody has been assigned ${noun.one === 'album' ? 'an album' : 'a film'}.`);
   }
   // The first draw already prefers fresh pairings. Keep asking for a draw with fewer repeats;
   // the first impossible request proves the current draw uses the fewest possible.

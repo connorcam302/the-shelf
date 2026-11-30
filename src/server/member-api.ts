@@ -33,11 +33,17 @@ export async function readJson(request: Request): Promise<unknown | Response> {
 }
 
 const friendlyChecks = [
-  'Submissions and participation are closed for this round.',
-  'The nomination limit for this media type has been reached.',
-  'This round already has a saved draw.',
+  'Joining and leaving are closed for this draw.',
+  'Put something on this shelf in your room before joining its draw.',
+  'The communal shelf is closed for this draw.',
+  'This shelf is full.',
+  'This draw has already been saved.',
   'A saved draw cannot be reopened or replaced.',
   'The assigned game is incompatible with the recipient.',
+  'The recipient has already had that title.',
+  'You can swap an assignment after the reveal, until the next round opens.',
+  'There’s nothing else from them you haven’t already had.',
+  'Wait for the current round’s deadline, then run its draws, before opening another.',
 ];
 
 /** Maps repository and PostgreSQL errors to safe messages. Never echoes SQL, IDs or connection details. */

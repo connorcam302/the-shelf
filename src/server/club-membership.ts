@@ -1,11 +1,13 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, DrizzleQueryError, eq, sql } from 'drizzle-orm';
-import { assignments, clubs, invitations, memberships, nominations, participants, playthroughNotes, rounds, users } from '@/db/schema';
-import type { Game, Member } from '@/lib/club';
-import { INVITATION_DAYS, type ClubInvitation, type ClubSnapshot } from '@/lib/club-api';
+import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
+import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, roomLayouts, rounds,
+  shelfItems, users } from '@/db/schema';
+import type { Member } from '@/lib/club';
+import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot, type PerMember } from '@/lib/club-api';
+import { MEDIA_TYPES } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
-import { ClubDataError, createRound } from './club-repository';
+import { ClubDataError, insertRound, toGame } from './club-repository';
 
 /**
  * The only way to obtain a database actor. The member is resolved inside
@@ -45,19 +47,12 @@ export async function acceptInvitation(sessionToken: string, token: string, plat
   });
 }
 
-const toGame = (row: typeof nominations.$inferSelect): Game => ({
-  id: row.id, title: row.title, contributorId: row.contributorId, cover: row.cover,
-  mediaType: row.mediaType, ...(row.mediaType !== 'game' ? { creator: row.creator } : {}),
-  platforms: row.platforms, hours: row.hours, note: row.note, color: row.color,
-  ...(row.igdbId ? { igdbId: row.igdbId } : {}),
-});
-
 const invitationStatus = (row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
   row.acceptedAt ? 'accepted' : row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= Date.now() ? 'expired' : 'pending';
 
 type Membership = { clubId: string; clubName: string; role: 'organizer' | 'member' };
 
-async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
+export async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
   // One club per member in this release: the oldest membership is the active club.
   const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, role: memberships.role })
     .from(memberships).innerJoin(clubs, eq(clubs.id, memberships.clubId))
@@ -66,38 +61,58 @@ async function currentMembership(transaction: ActorTransaction, actorId: string)
   return membership;
 }
 
-/** The actor's club and its latest round, shaped for the UI. Unrevealed assignments are never included. */
+/**
+ * The actor's club, everyone's shelves and rooms, and the latest round's draws, shaped for the UI.
+ * Unrevealed assignments are never included.
+ */
 export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
   return withActor(actorId, async transaction => {
     const membership = await currentMembership(transaction, actorId);
     const members: Member[] = await transaction.select({ id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms })
       .from(users).innerJoin(memberships, eq(memberships.userId, users.id))
       .where(eq(memberships.clubId, membership.clubId)).orderBy(asc(memberships.joinedAt), asc(users.id));
-    const [roundRow] = await transaction.select({
-      round: rounds, open: sql<boolean>`game_shelf_private.round_open(${rounds.id})`, revealed: sql<boolean>`game_shelf_private.round_revealed(${rounds.id})`,
-    }).from(rounds).where(eq(rounds.clubId, membership.clubId)).orderBy(desc(rounds.month)).limit(1);
-    let snapshot: ClubSnapshot = {
+    const shelves = await transaction.select().from(shelfItems).where(eq(shelfItems.clubId, membership.clubId))
+      .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id));
+    const roomRows = await transaction.select({ ownerId: roomLayouts.ownerId, design: roomLayouts.design }).from(roomLayouts)
+      .where(eq(roomLayouts.clubId, membership.clubId));
+    const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName }, me: { id: actorId, role: membership.role }, members,
-      round: null, collection: [], participantIds: [], assignment: null, notes: [], invitations: null,
+      shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
+      round: null, draws: [], assignments: [], invitations: null,
     };
-    if (roundRow) {
-      const { round, open, revealed } = roundRow;
-      const collection = await transaction.select().from(nominations).where(eq(nominations.roundId, round.id))
-        .orderBy(asc(nominations.createdAt), asc(nominations.id));
-      const participantRows = await transaction.select({ userId: participants.userId }).from(participants).where(eq(participants.roundId, round.id));
+    const [round] = await transaction.select().from(rounds).where(eq(rounds.clubId, membership.clubId)).orderBy(desc(rounds.month)).limit(1);
+    if (round) {
+      const now = Date.now();
+      snapshot.round = { id: round.id, title: round.title, month: round.month, submissionDeadline: round.submissionDeadline.toISOString(),
+        revealAt: round.revealAt.toISOString(), open: round.submissionDeadline.getTime() > now, revealed: round.revealAt.getTime() <= now };
+      const drawRows = await transaction.select({ draw: draws, open: sql<boolean>`game_shelf_private.draw_open(${draws.id})`,
+        revealed: sql<boolean>`game_shelf_private.draw_revealed(${draws.id})` }).from(draws).where(eq(draws.roundId, round.id));
+      const drawIds = drawRows.map(row => row.draw.id);
+      const participantRows = drawIds.length ? await transaction.select({ drawId: drawParticipants.drawId, userId: drawParticipants.userId })
+        .from(drawParticipants).where(inArray(drawParticipants.drawId, drawIds)).orderBy(asc(drawParticipants.joinedAt)) : [];
+      const pickRows = drawIds.length ? await transaction.select().from(drawPicks).where(inArray(drawPicks.drawId, drawIds))
+        .orderBy(asc(drawPicks.position), asc(drawPicks.id)) : [];
+      snapshot.draws = MEDIA_TYPES.flatMap(type => drawRows.filter(row => row.draw.mediaType === type)).map(({ draw, open, revealed }): ClubDraw => ({
+        id: draw.id, mediaType: draw.mediaType, perMember: draw.perMember, status: draw.status, open, revealed,
+        participantIds: participantRows.filter(row => row.drawId === draw.id).map(row => row.userId),
+        picks: pickRows.filter(row => row.drawId === draw.id).map(toGame),
+      }));
+      const revealedIds = drawRows.filter(row => row.revealed).map(row => row.draw.id);
       // RLS already hides assignments before reveal; the explicit check keeps organizers' ordinary view private too.
-      const [assignment] = revealed ? await transaction.select({
-        id: assignments.id, gameId: assignments.nominationId, contributorId: assignments.contributorId, progress: assignments.progress,
-      }).from(assignments).where(and(eq(assignments.roundId, round.id), eq(assignments.recipientId, actorId))) : [];
-      const notes = assignment ? await transaction.select({ id: playthroughNotes.id, body: playthroughNotes.body, spoiler: playthroughNotes.spoiler })
-        .from(playthroughNotes).where(and(eq(playthroughNotes.assignmentId, assignment.id), eq(playthroughNotes.authorId, actorId)))
+      const mine = revealedIds.length ? await transaction.select({
+        id: assignments.id, drawId: assignments.drawId, pickId: assignments.pickId, contributorId: assignments.contributorId, progress: assignments.progress,
+      }).from(assignments).where(and(inArray(assignments.drawId, revealedIds), eq(assignments.recipientId, actorId))) : [];
+      const notes = mine.length ? await transaction.select({ assignmentId: playthroughNotes.assignmentId, pickId: playthroughNotes.pickId,
+        id: playthroughNotes.id, body: playthroughNotes.body, spoiler: playthroughNotes.spoiler })
+        .from(playthroughNotes).where(and(inArray(playthroughNotes.assignmentId, mine.map(row => row.id)), eq(playthroughNotes.authorId, actorId)))
         .orderBy(asc(playthroughNotes.createdAt), asc(playthroughNotes.id)) : [];
-      snapshot = {
-        ...snapshot,
-        round: { id: round.id, title: round.title, month: round.month, submissionDeadline: round.submissionDeadline.toISOString(),
-          revealAt: round.revealAt.toISOString(), maxNominations: round.maxNominations, status: round.status, open, revealed },
-        collection: collection.map(toGame), participantIds: participantRows.map(row => row.userId), assignment: assignment ?? null, notes,
-      };
+      snapshot.assignments = mine.map((row): ClubAssignment => {
+        const draw = drawRows.find(entry => entry.draw.id === row.drawId)!.draw;
+        return { id: row.id, drawId: row.drawId, mediaType: draw.mediaType, gameId: row.pickId, contributorId: row.contributorId,
+          progress: row.progress, canSwap: draw.status === 'drawn',
+          // Notes about an item swapped away stay with that item, out of the current assignment.
+          notes: notes.filter(note => note.assignmentId === row.id && note.pickId === row.pickId).map(({ id, body, spoiler }) => ({ id, body, spoiler })) };
+      });
     }
     if (membership.role === 'organizer') {
       const rows = await transaction.select({
@@ -109,16 +124,6 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     }
     return snapshot;
   }, 'repeatable read');
-}
-
-/** The round all member actions apply to. Clients never choose a round. */
-export async function getCurrentRoundId(actorId: string): Promise<string> {
-  return withActor(actorId, async transaction => {
-    const membership = await currentMembership(transaction, actorId);
-    const [round] = await transaction.select({ id: rounds.id }).from(rounds).where(eq(rounds.clubId, membership.clubId)).orderBy(desc(rounds.month)).limit(1);
-    if (!round) throw new ClubDataError('The organizer hasn’t opened a round yet.', 409);
-    return round.id;
-  });
 }
 
 /** Organizer only (RLS-enforced): returns the raw token once. Only its hash is stored. */
@@ -142,20 +147,34 @@ export async function revokeInvitation(actorId: string, invitationId: string): P
   });
 }
 
-/** Organizer only: opens the next month's round once the previous one has been drawn. */
-export async function openRound(actorId: string, input: { month: string; submissionDeadline: string; revealAt: string }): Promise<void> {
-  const membership = await withActor(actorId, async transaction => {
-    const current = await currentMembership(transaction, actorId);
-    if (current.role !== 'organizer') throw new ClubDataError('Only an organizer can open a round.', 403);
-    const [latest] = await transaction.select({ month: rounds.month, status: rounds.status }).from(rounds)
-      .where(eq(rounds.clubId, current.clubId)).orderBy(desc(rounds.month)).limit(1);
-    if (latest?.status === 'open') throw new ClubDataError('Finish the current round’s draw before opening another.', 409);
-    if (latest && `${input.month}-01` <= latest.month) throw new ClubDataError('Choose a month after the latest round.', 409);
-    return current;
-  });
+/**
+ * Organizer only: opens the next month's round with a draw per media type. The latest round's
+ * deadline must have passed. Its draws close: run ones are archived (ending swaps), and ones
+ * never run are skipped. Each new draw keeps the previous share size unless `perMember` says.
+ */
+export async function openRound(actorId: string, input: { month: string; submissionDeadline: string; revealAt: string; perMember?: PerMember }): Promise<void> {
   if (Date.parse(input.submissionDeadline) <= Date.now()) throw new ClubDataError('Choose a submission deadline in the future.', 400);
   const month = `${input.month}-01`;
   const title = new Date(`${month}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  await createRound(actorId, membership.clubId, { month, title, submissionDeadline: input.submissionDeadline, revealAt: input.revealAt, maxNominations: 3 });
+  await withActor(actorId, async transaction => {
+    const current = await currentMembership(transaction, actorId);
+    if (current.role !== 'organizer') throw new ClubDataError('Only an organizer can open a round.', 403);
+    const [latest] = await transaction.select({ id: rounds.id, month: rounds.month, deadline: rounds.submissionDeadline }).from(rounds)
+      .where(eq(rounds.clubId, current.clubId)).orderBy(desc(rounds.month)).limit(1);
+    const previous: PerMember = {};
+    if (latest) {
+      if (month <= latest.month) throw new ClubDataError('Choose a month after the latest round.', 409);
+      const latestDraws = await transaction.select({ mediaType: draws.mediaType, status: draws.status, perMember: draws.perMember })
+        .from(draws).where(eq(draws.roundId, latest.id));
+      if (latest.deadline.getTime() > Date.now() && latestDraws.some(draw => draw.status === 'open')) {
+        throw new ClubDataError('Wait for the current round’s deadline, then run its draws, before opening another.', 409);
+      }
+      for (const draw of latestDraws) previous[draw.mediaType] = draw.perMember;
+      // guard_draw allows only open → skipped after the deadline and drawn → archived.
+      await transaction.update(draws).set({ status: sql`CASE ${draws.status} WHEN 'open' THEN 'skipped' ELSE 'archived' END` })
+        .where(and(eq(draws.clubId, current.clubId), inArray(draws.status, ['open', 'drawn'])));
+    }
+    await insertRound(transaction, current.clubId, { month, title, submissionDeadline: input.submissionDeadline, revealAt: input.revealAt,
+      perMember: { ...previous, ...input.perMember } });
+  });
 }
-

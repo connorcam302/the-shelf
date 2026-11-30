@@ -1,14 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { OrthographicCamera, Vector3 } from 'three';
 import { demoGames } from '../src/lib/club';
-import { shelfLayout } from '../src/lib/shelf-layout';
-import { MEDIA_UNITS } from '../src/lib/media';
+import { clickCaseSpine } from './scene-click';
+import { MEDIA_UNITS, mediaTypeOf, upgradeMediaCollection } from '../src/lib/media';
+
+// Maya's room: her shelves start with Arrival (films) and Dummy (albums).
+const mayas = (type: string) => upgradeMediaCollection(demoGames).filter(item => item.contributorId === 'maya' && mediaTypeOf(item) === type).length;
 
 test('one scene travels through all three units and inspects film and album backs', async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/collection');
+  await page.goto('/room/maya');
   const scene = page.locator('.scene-wrap [data-unit-count="3"]');
   await expect(scene).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   const canvas = await page.locator('.scene-wrap canvas').elementHandle();
@@ -20,39 +22,26 @@ test('one scene travels through all three units and inspects film and album back
     expect(bounds.y).toBeGreaterThanOrEqual(room.y);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(room.y + room.height);
   }
-  async function selectFirstSpine(unitX: number, height: number) {
-    await page.locator('.scene-wrap canvas').scrollIntoViewIfNeeded();
-    await page.mouse.move(page.viewportSize()!.width / 2, 20);
-    await page.waitForTimeout(900);
-    const bounds = (await page.locator('.scene-wrap canvas').boundingBox())!;
-    const camera = new OrthographicCamera(-bounds.width / 2, bounds.width / 2, bounds.height / 2, -bounds.height / 2, 0.1, 40);
-    camera.position.set(1.6 + unitX, 4.4, 12);
-    camera.lookAt(unitX, 1.83, 0);
-    camera.zoom = Math.min(bounds.width / 10.8, bounds.height / 5.05);
-    camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-    const { scale, placements } = shelfLayout(demoGames.length, unitX === 24 ? 'music' : 'film');
-    const [x, y, z] = placements[0].position;
-    const spine = new Vector3(unitX + x, y, z + 0.522 * scale).project(camera);
-    await page.mouse.click(bounds.x + (spine.x + 1) * bounds.width / 2, bounds.y + (1 - spine.y) * bounds.height / 2);
-  }
   await page.getByRole('button', { name: 'Next: Films', exact: true }).click();
-  await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-out');
-  await expect.poll(async () => Number(await scene.getAttribute('data-camera-zoom'))).toBeLessThan(0.9);
-  await expect(scene).toHaveAttribute('data-camera-phase', 'pan');
+  // The journey advances by clamped frame deltas, so software rendering under load stretches it.
+  const phase = { timeout: 20_000 };
+  await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-out', phase);
+  await expect.poll(async () => Number(await scene.getAttribute('data-camera-zoom')), phase).toBeLessThan(0.9);
+  await expect(scene).toHaveAttribute('data-camera-phase', 'pan', phase);
   expect(Number(await scene.getAttribute('data-camera-zoom'))).toBeCloseTo(0.66);
-  await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-in');
+  await expect(scene).toHaveAttribute('data-camera-phase', 'zoom-in', phase);
   expect(Number(await scene.getAttribute('data-camera-x'))).toBe(MEDIA_UNITS.film.x);
-  await expect(scene).toHaveAttribute('data-camera-phase', 'settled');
-  await expect(page.locator('.game-index button')).toHaveCount(demoGames.length);
-  await selectFirstSpine(MEDIA_UNITS.film.x, 1.47);
+  await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
+  await expect(page.locator('.game-index button')).toHaveCount(mayas('film'));
+  await clickCaseSpine(page, { type: 'film', count: mayas('film'), unitX: MEDIA_UNITS.film.x });
   const film = page.getByRole('article', { name: 'Arrival box details', exact: true });
   await expect(film).toBeVisible();
   await expect(film).toContainText('Denis Villeneuve');
   await expect(film).toContainText('116 min');
   await page.getByRole('button', { name: 'Next: Music', exact: true }).click();
   await expect(scene).toHaveAttribute('data-camera-x', String(MEDIA_UNITS.music.x), { timeout: 15_000 });
-  await expect(scene).toHaveAttribute('data-camera-phase', 'settled');
-  await selectFirstSpine(MEDIA_UNITS.music.x, 1.04);
+  await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
+  await clickCaseSpine(page, { type: 'music', count: mayas('music'), unitX: MEDIA_UNITS.music.x });
   const album = page.getByRole('article', { name: 'Dummy box details', exact: true });
   await expect(album).toBeVisible();
   await expect(album).toContainText('Portishead');
@@ -67,7 +56,7 @@ test('one scene travels through all three units and inspects film and album back
 
 test('film and music drafts stay separate, save correctly, and survive a reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/collection');
+  await page.goto('/room');
   const units = page.getByRole('navigation', { name: 'Shelving units' });
   await units.getByRole('button', { name: /^Films/ }).click();
   await page.getByRole('button', { name: 'Add a film', exact: true }).click();
@@ -95,7 +84,7 @@ test('film and music drafts stay separate, save correctly, and survive a reload'
   await expect(page.getByRole('button', { name: 'Select My album', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Select My album', exact: true }).click();
   await expect(page.locator('.game-meta')).toContainText('43 min');
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'My album', exact: true })).toBeVisible();
   await units.getByRole('button', { name: /^Films/ }).click();

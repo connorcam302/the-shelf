@@ -1,16 +1,38 @@
 import 'server-only';
-import type { ArtworkHandlerDeps } from '@/lib/artwork';
+import type { ArtworkAccess, ArtworkHandlerDeps } from '@/lib/artwork';
 import { getSiteOrigin } from '@/lib/auth/config';
-import { getAuthUser } from '@/lib/auth/server';
+import { canActorReadArtwork, recordMemberArtworkAsset } from '@/server/artwork-repository';
 import { getArtworkStore } from '@/server/artwork-store';
+import { getClubAccess } from '@/server/club-access';
 
-// Integration point: once verified sessions resolve to member UUIDs, add
-//   recordAsset: stored => recordArtworkAsset(actorId, clubId, stored).then(asset => asset.id)
-//   canRead: key => canActorReadArtwork(actorId, key)
-// from src/server/artwork-repository.ts, so uploads are tied to a club and
-// serving is limited to that club's members rather than any signed-in account.
+// getClubAccess is cached per request, so the access check, recording and
+// serving share one verified-session lookup.
+async function memberId(): Promise<string | null> {
+  const access = await getClubAccess();
+  return access.kind === 'member' ? access.memberId : null;
+}
+
+const ACCESS: Record<Awaited<ReturnType<typeof getClubAccess>>['kind'], ArtworkAccess> = {
+  member: 'member',
+  outsider: 'not-member',
+  unavailable: 'unavailable',
+  anonymous: 'signed-out',
+  // The unconfigured preview keeps its artwork in the browser and never uploads.
+  preview: 'signed-out',
+};
+
+/** Uploads are recorded against the member's club; images are served only to members of a club that recorded them. */
 export const artworkDeps: ArtworkHandlerDeps = {
-  isSignedIn: async () => Boolean(await getAuthUser()),
+  access: async () => ACCESS[(await getClubAccess()).kind],
   getStore: getArtworkStore,
   siteOrigin: getSiteOrigin,
+  recordAsset: async stored => {
+    const actorId = await memberId();
+    if (!actorId) throw new Error('Artwork upload requires club membership.');
+    return (await recordMemberArtworkAsset(actorId, stored)).id;
+  },
+  canRead: async key => {
+    const actorId = await memberId();
+    return actorId ? canActorReadArtwork(actorId, key) : false;
+  },
 };

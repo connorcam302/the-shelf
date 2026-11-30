@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import MediaDressing from "./media-dressing";
 import RoomFurnishings from "./room-furnishings";
+import { DECOR_CATALOGUE, DEFAULT_DOOR, DEFAULT_ROOM_DESIGN, decorColour, type DecorPiece, type RoomDesign } from "@/lib/room-design";
 import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
 import ShelfDressing from "./shelf-dressing";
@@ -14,49 +15,83 @@ import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
 
 /** Who is viewing and how contributors are named. Defaults to the local preview. */
-export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; roundName: string };
+/** `place` says where the shelf is (a member's room or this month's communal shelf), for the printed backs. */
+export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; roundName: string; place?: string };
 const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])), roundName: 'October' };
 import SceneLoading from './scene-loading';
-import { chooseWallArtwork, type WallArtwork } from '@/lib/shelf-details';
+import type { WallArtwork } from '@/lib/shelf-details';
 import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
 import { HALL, ROOM, ROOM_BOUNDS, WALL_Z } from '@/lib/room-layout';
 
 type SceneAssetKind = 'cover' | 'spine';
 type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
 
-// This client-only module survives scene remounts and client navigation, but
-// resets on a document reload. Strict Mode cannot pick the artwork twice.
-let pageArtwork: WallArtwork | undefined;
-function getPageArtwork(games: Game[]) {
-  return pageArtwork ??= chooseWallArtwork(games);
-}
 const WALL_ART_ID = "__wall_art__";
 const SPINE_FONT = "/fonts/dm-sans-latin-600-normal.woff";
 const SPINE_FONT_SIZE = 0.15;
 const SHELF_CAMERA_POSITION: [number, number, number] = [1.6, 4.4, 12];
 const SHELF_CAMERA_TARGET: [number, number, number] = [0, 1.83, 0];
 
-const ROOM_GALLERY: { type: MediaType; index: number; position: [number, number, number]; size: [number, number] }[] = [
-  // A pair hung above the armchair, about 1.4 m up, as a seated reader sees them.
-  { type: 'game', index: 7, position: [6.0, 11.4, WALL_Z + 0.163], size: [2.4, 3.6] },
-  { type: 'film', index: 2, position: [9.3, 11.9, WALL_Z + 0.163], size: [2.4, 3.6] },
-  // One above the corner plant, and one on the far wall of the hall.
-  { type: 'music', index: 2, position: [-5.4, 11.2, WALL_Z + 0.163], size: [2.8, 2.8] },
-  { type: 'film', index: 3, position: [(HALL.left + HALL.right) / 2, 10.5, HALL.back + 0.163], size: [2.4, 3.6] },
-];
+type WallFrame = { id: string; artwork: Game; position: [number, number, number]; size: [number, number]; rotationY: number; framed: boolean; frameColour: string; tilt: number };
 
-/** Prints hung about 20 cm above each cabinet top (3.77), offset like a pair. */
-const UNIT_PRINTS: [number, number, number][] = [[-1.6, 7.2, WALL_Z + 0.163], [1.7, 7.6, WALL_Z + 0.163]];
+/** Artwork sizes inside each decor piece's frame (see DECOR_CATALOGUE for the whole piece). */
+const DECOR_ART: Record<Exclude<DecorPiece['kind'], 'shelf'>, { size: [number, number]; type: MediaType; framed: boolean }> = {
+  print: { size: [2.4, 3.6], type: 'game', framed: true },
+  square: { size: [2.8, 2.8], type: 'music', framed: true },
+  poster: { size: [4.0, 5.8], type: 'film', framed: false },
+};
+const hashId = (id: string) => [...id].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0, 7);
+/** Where a point on a wall (u along it, v up it) sits in the room, a little off the wall. */
+export function wallPoint(wall: DecorPiece['wall'], u: number, v: number, off = 0.163): { position: [number, number, number]; rotationY: number } {
+  return wall === 'back' ? { position: [u, v, WALL_Z + off], rotationY: 0 } : { position: [ROOM.left + off, v, u], rotationY: Math.PI / 2 };
+}
 
-function roomArtwork(games: Game[]) {
-  return ROOM_GALLERY.flatMap((frame, index) => {
-    const candidates = games.filter(game => mediaTypeOf(game) === frame.type && game.cover);
-    const artwork = candidates[frame.index] ?? candidates[0];
-    return artwork ? [{ ...frame, artwork, id: `__room_art_${index}` }] : [];
+
+/** Framed art on the room's walls: the design's prints and posters, and one on the far wall of the hall. */
+function roomArtwork(games: Game[], design: RoomDesign): WallFrame[] {
+  const pick = (type: MediaType, seed: number) => {
+    const candidates = games.filter(game => mediaTypeOf(game) === type && game.cover);
+    const fallback = games.filter(game => game.cover);
+    const pool = candidates.length ? candidates : fallback;
+    return pool.length ? pool[seed % pool.length] : null;
+  };
+  const frames: WallFrame[] = design.decor.flatMap((piece, index) => {
+    if (piece.kind === 'shelf') return [];
+    const art = DECOR_ART[piece.kind], seed = hashId(piece.id);
+    // The owner's chosen cover, while it's still on their shelves; otherwise one picked for them.
+    const chosen = piece.art ? games.find(game => game.id === piece.art && game.cover) : undefined;
+    const artwork = chosen ?? pick(piece.kind === 'print' && index % 2 ? 'film' : art.type, seed);
+    if (!artwork) return [];
+    const { position, rotationY } = wallPoint(piece.wall, piece.u, piece.v);
+    return [{ id: `__room_art_${piece.id}`, artwork, position, rotationY, size: art.size, framed: art.framed, frameColour: decorColour(piece), tilt: (seed % 5 - 2) * 0.008 }];
   });
+  const hallArt = pick('film', 3);
+  const hallX = (HALL.left + HALL.right) / 2 + design.openings.door - DEFAULT_DOOR;
+  if (hallArt) frames.push({ id: '__room_art_hall', artwork: hallArt, position: [hallX, 10.5, HALL.back + 0.163], rotationY: 0, size: [2.4, 3.6], framed: true, frameColour: '#65584a', tilt: 0.018 });
+  return frames;
+}
+
+/** A floating wall shelf with a few books and a small plant. */
+function FloatingShelf({ piece }: { piece: DecorPiece }) {
+  const { position, rotationY } = wallPoint(piece.wall, piece.u, piece.v, 0);
+  const [width] = DECOR_CATALOGUE.shelf.size, colour = decorColour(piece);
+  const books: [number, number, string][] = [[-1.7, 1.25, '#8f5a44'], [-1.42, 1.1, '#5f7285'], [-1.17, 1.35, '#c6b58b'], [-0.9, 1.05, '#65765d']];
+  return <group position={position} rotation={[0, rotationY, 0]} name="floating-shelf">
+    <mesh position={[0, -0.9, 0.55]} castShadow receiveShadow raycast={() => {}}><boxGeometry args={[width - 0.4, 0.22, 1.1]} /><meshStandardMaterial color={colour} roughness={0.8} /></mesh>
+    {books.map(([x, height, tone]) => <mesh key={x} position={[x, -0.79 + height / 2, 0.55]} castShadow raycast={() => {}}><boxGeometry args={[0.24, height, 0.8]} /><meshStandardMaterial color={tone} roughness={0.85} /></mesh>)}
+    <mesh position={[1.3, -0.5, 0.55]} castShadow raycast={() => {}}><cylinderGeometry args={[0.32, 0.25, 0.6, 18]} /><meshStandardMaterial color="#b18566" roughness={0.5} /></mesh>
+    <mesh position={[1.3, 0.05, 0.55]} castShadow raycast={() => {}}><sphereGeometry args={[0.5, 14, 10]} /><meshStandardMaterial color="#66784f" roughness={0.9} /></mesh>
+  </group>;
 }
 
 export type ShelfProps = {
+  /**
+   * The overview fits the room into the screen left free by panels over it, in pixels from
+   * each edge (top, right, bottom, left). Without it, the home page's framing is used.
+   */
+  overviewInsets?: readonly [number, number, number, number];
+  /** In the overview, let people zoom (wheel, pinch, buttons) and pan (drag, buttons) around the room. */
+  explore?: boolean;
   overview?: boolean;
   inspectionInsets?: readonly [number, number, number, number];
   games: Game[];
@@ -73,6 +108,8 @@ export type ShelfProps = {
   interactive?: boolean;
   onReady?: () => void;
   labels?: ShelfLabels;
+  /** The room's paint and furniture; the default room when absent. */
+  design?: RoomDesign;
 };
 
 function useCover(url: string, onReady: () => void) {
@@ -101,15 +138,25 @@ function useCover(url: string, onReady: () => void) {
   return texture;
 }
 
-function WallPrint({ artwork, onAssetReady, id = WALL_ART_ID, position = [-4.20, 1.97, -0.472], size = [0.71, 1.065], framed = false, tilt = -0.055 }: { artwork: WallArtwork; onAssetReady: OnAssetReady; id?: string; position?: [number, number, number]; size?: [number, number]; framed?: boolean; tilt?: number }) {
+function WallPrint({ artwork, onAssetReady, id = WALL_ART_ID, position = [-4.20, 1.97, -0.472], size = [0.71, 1.065], framed = false, tilt = -0.055, rotationY = 0, frameColour = '#65584a' }: { artwork: WallArtwork; onAssetReady: OnAssetReady; id?: string; position?: [number, number, number]; size?: [number, number]; framed?: boolean; tilt?: number; rotationY?: number; frameColour?: string }) {
   const ready = useCallback(() => onAssetReady(id, 'cover', artwork.cover), [id, artwork.cover, onAssetReady]);
   const texture = useCover(artwork.cover, ready);
+  const invalidate = useThree((state) => state.invalidate);
+  // Fill the frame like a print trimmed to size: crop the cover's long side rather than stretch it.
+  useEffect(() => {
+    const image = texture?.image as { width?: number; height?: number } | undefined;
+    if (!texture || !image?.width || !image.height) return;
+    const cover = image.width / image.height, frame = size[0] / size[1];
+    texture.repeat.set(Math.min(1, frame / cover), Math.min(1, cover / frame));
+    texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2);
+    invalidate();
+  }, [texture, size[0], size[1], invalidate]);
   // A mount about a sixth of the print's width, inside a slim moulded frame.
   const mount = Math.max(0.065, size[0] * 0.16), moulding = Math.max(0.03, size[0] * 0.045);
-  return <group position={position} rotation={[0, 0, tilt]}>
+  return <group position={position} rotation={[0, rotationY, tilt]}>
     {framed && <>
       {/* Deeper frames grow back towards the wall; the print stays at the front. */}
-      <mesh position={[0, 0, -0.047 - Math.min(moulding, 0.06) / 2]} castShadow raycast={() => {}}><boxGeometry args={[size[0] + 2 * (mount + moulding), size[1] + 2 * (mount + moulding), 0.065 + Math.min(moulding, 0.06)]} /><meshStandardMaterial color="#65584a" roughness={0.78} /></mesh>
+      <mesh position={[0, 0, -0.047 - Math.min(moulding, 0.06) / 2]} castShadow raycast={() => {}}><boxGeometry args={[size[0] + 2 * (mount + moulding), size[1] + 2 * (mount + moulding), 0.065 + Math.min(moulding, 0.06)]} /><meshStandardMaterial color={frameColour} roughness={0.78} /></mesh>
       <mesh position={[0, 0, -0.012]} raycast={() => {}}><planeGeometry args={[size[0] + 2 * mount, size[1] + 2 * mount]} /><meshStandardMaterial color="#eee7d8" roughness={0.96} /></mesh>
     </>}
     <mesh raycast={() => {}}><planeGeometry args={size} /><meshBasicMaterial key={texture?.uuid ?? 'wall-placeholder'} map={texture} color={texture ? '#f2ebdc' : '#899578'} toneMapped={false} /></mesh>
@@ -327,7 +374,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
           <h2>{game.title}</h2>
           <div className="box-back-meta"><span>{mediaFacts(game)}</span><span>{mediaDuration(game)}</span></div>
           <div className="box-back-recommendation"><p>From {game.contributorId === labels.meId ? 'your' : `${labels.names[game.contributorId] ?? 'a friend'}’s`} shelf</p><blockquote>“{game.note}”</blockquote></div>
-          <div className="box-back-footer"><span>{type === 'game' ? `Nominated for ${labels.roundName}` : 'Shared with the club'}</span>{game.contributorId === labels.meId && canRemove && <button onClick={() => onRemove(game.id)}>{type === 'game' ? 'Remove nomination' : 'Remove recommendation'}</button>}</div>
+          <div className="box-back-footer"><span>{labels.place ?? `On ${labels.roundName}’s communal shelf`}</span>{game.contributorId === labels.meId && canRemove && <button onClick={() => onRemove(game.id)}>Take off shelf</button>}</div>
           </div>
           <button className="box-return" onClick={onDismiss}>Return to shelf</button>
         </article>
@@ -428,7 +475,7 @@ function blendPose(camera: THREE.OrthographicCamera, start: CameraPose, end: Cam
 type OverviewFraming = { position: THREE.Vector3; target: THREE.Vector3; zoom: number; centre: [number, number]; size: [number, number] };
 
 /** Fit the whole room box: its full width, with the floor's front edge near the bottom. */
-function frameOverview(width: number, height: number): OverviewFraming {
+function frameOverview(width: number, height: number, insets?: readonly [number, number, number, number]): OverviewFraming {
   const [low, high] = ROOM_BOUNDS;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   const corner = new THREE.Vector3();
@@ -438,8 +485,19 @@ function frameOverview(width: number, height: number): OverviewFraming {
     minX = Math.min(minX, across); maxX = Math.max(maxX, across);
     minY = Math.min(minY, upward); maxY = Math.max(maxY, upward);
   }
+  if (insets) {
+    // Centre the whole room in the free area beside (or above) the panels covering the rest.
+    const [top, right, bottom, left] = insets;
+    const freeWidth = Math.max(120, width - left - right - 24), freeHeight = Math.max(120, height - top - bottom - 24);
+    const zoom = Math.min(freeWidth / (maxX - minX), freeHeight / (maxY - minY));
+    const freeX = left + (width - left - right) / 2, freeY = top + (height - top - bottom) / 2;
+    const centreX = (minX + maxX) / 2 - (freeX - width / 2) / zoom;
+    const centreY = (minY + maxY) / 2 + (freeY - height / 2) / zoom;
+    const position = OVERVIEW_RIGHT.clone().multiplyScalar(centreX).addScaledVector(OVERVIEW_UP, centreY).addScaledVector(OVERVIEW_BACK, 60);
+    return { position, target: position.clone().sub(OVERVIEW_BACK), zoom, centre: [centreX, centreY], size: [width, height] };
+  }
   // Leave the top third for the landing copy and a strip below for the shelf links.
-  // Phones also keep the Simple view switch and footer clear beneath the links.
+  // Phones also keep the footer and room controls clear beneath the links.
   const below = width < 700 ? height * 0.27 : Math.max(84, height * 0.11);
   const zoom = Math.min((width - (width < 700 ? 24 : 80)) / (maxX - minX), height * 0.54 / (maxY - minY));
   const centreX = (minX + maxX) / 2;
@@ -450,11 +508,11 @@ function frameOverview(width: number, height: number): OverviewFraming {
 
 /** Place the home page's shelf links on the floor in front of each cabinet. */
 let anchoredLabels = '';
-function anchorRoomLabels(canvas: HTMLCanvasElement, { zoom, centre, size }: OverviewFraming) {
+function anchorRoomLabels(canvas: HTMLCanvasElement, { zoom, centre, size }: OverviewFraming, units: Record<MediaType, number>) {
   const rect = canvas.getBoundingClientRect();
   const point = new THREE.Vector3();
   const values = MEDIA_TYPES.map(type => {
-    point.set(MEDIA_UNITS[type].x, 0, LABEL_FLOOR_Z);
+    point.set(units[type], 0, LABEL_FLOOR_Z);
     const x = rect.left + size[0] / 2 + (point.dot(OVERVIEW_RIGHT) - centre[0]) * zoom;
     const y = rect.top + size[1] / 2 - (point.dot(OVERVIEW_UP) - centre[1]) * zoom;
     return [type, Math.round(x), Math.round(y)] as const;
@@ -486,14 +544,23 @@ const NARROW_WIDTH = 700;
 const NARROW_VISIBLE_WIDTH = 4.7;
 const CABINET_HALF_WIDTH = 3.34;
 
-function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void }) {
+/** Zoom limits and steps for exploring the overview. */
+const EXPLORE_MAX_ZOOM = 5;
+const EXPLORE_STEP = 1.35;
+/** How UI controls outside the canvas steer the explorable overview: in, out, reset, or a pan in pixels. */
+export type RoomViewCommand = { type: 'in' | 'out' | 'reset' } | { type: 'pan'; x: number; y: number };
+export function sendRoomView(command: RoomViewCommand) {
+  window.dispatchEvent(new CustomEvent<RoomViewCommand>('room-view', { detail: command }));
+}
+
+function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState, units = DEFAULT_ROOM_DESIGN.shelves, overviewInsets, explore = false }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void; units?: Record<MediaType, number>; overviewInsets?: readonly [number, number, number, number]; explore?: boolean }) {
   const { camera, size, invalidate, gl } = useThree();
   const pan = useRef(0);
   const drag = useRef<{ id: number; x: number; pan: number } | null>(null);
   const pointerX = useRef(0);
   const offset = useRef(0);
   const canMove = useRef(false);
-  const unitX = useRef(MEDIA_UNITS[activeMediaType].x as number);
+  const unitX = useRef(units[activeMediaType]);
   const journey = useRef<{ elapsed: number; from: number; to: number } | null>(null);
   // The last overview pose, and the tween from it into the shelf after leaving home.
   const overviewPose = useRef<CameraPose | null>(null);
@@ -512,14 +579,14 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   const maxPan = closeUp ? Math.max(0, CABINET_HALF_WIDTH + 0.2 - size.width / (2 * baseZoom)) : 0;
 
   useEffect(() => {
-    if (overview) { journey.current = null; unitX.current = MEDIA_UNITS[activeMediaType].x; onTravelChange?.(false); invalidate(); return; }
-    const to = MEDIA_UNITS[activeMediaType].x;
+    if (overview) { journey.current = null; unitX.current = units[activeMediaType]; onTravelChange?.(false); invalidate(); return; }
+    const to = units[activeMediaType];
     if (to === unitX.current) return;
     if (!canMove.current) { unitX.current = to; invalidate(); return; }
     journey.current = { elapsed: 0, from: unitX.current, to };
     pointerX.current = 0; offset.current = 0; pan.current = 0; drag.current = null;
     onTravelChange?.(true); invalidate();
-  }, [activeMediaType, overview, invalidate, onTravelChange]);
+  }, [activeMediaType, overview, invalidate, onTravelChange, units]);
 
   useEffect(() => () => onTravelChange?.(false), [onTravelChange]);
 
@@ -586,11 +653,111 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     };
   }, [closeUp, paused, maxPan, gl, invalidate]);
 
+  // Exploring the overview: a zoom factor on the fitted view, and a pan in world units along the view.
+  const view = useRef({ zoom: 1, x: 0, y: 0 });
+  const insetsKey = overviewInsets?.join() ?? '';
+  useEffect(() => { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }, [explore, invalidate]);
+  useEffect(() => {
+    if (!explore || !overview) return;
+    const element = gl.domElement;
+    const fitted = () => frameOverview(size.width, size.height, overviewInsets).zoom;
+    /** Keep part of the room on screen whatever the zoom. */
+    const clamp = () => {
+      const [low, high] = ROOM_BOUNDS, reach = Math.max(high[0] - low[0], high[1] - low[1]) * 0.6;
+      view.current.x = THREE.MathUtils.clamp(view.current.x, -reach, reach);
+      view.current.y = THREE.MathUtils.clamp(view.current.y, -reach, reach);
+    };
+    /** Zoom by `factor` keeping the room point under (px, py) — canvas pixels from its centre — in place. */
+    const zoomAt = (factor: number, px = 0, py = 0) => {
+      const base = fitted(), before = base * view.current.zoom;
+      const zoom = THREE.MathUtils.clamp(view.current.zoom * factor, 1, EXPLORE_MAX_ZOOM), after = base * zoom;
+      view.current.x += px * (1 / before - 1 / after);
+      view.current.y -= py * (1 / before - 1 / after);
+      view.current.zoom = zoom;
+      if (zoom === 1) { view.current.x = 0; view.current.y = 0; }
+      clamp(); invalidate();
+    };
+    const panBy = (dx: number, dy: number) => {
+      const scale = fitted() * view.current.zoom;
+      view.current.x -= dx / scale; view.current.y += dy / scale;
+      clamp(); invalidate();
+    };
+    const local = (event: { clientX: number; clientY: number }) => {
+      const rect = element.getBoundingClientRect();
+      return [event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2] as const;
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const [px, py] = local(event);
+      zoomAt(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0018)), px, py);
+    };
+    // One pointer pans; two (a pinch) zoom about their midpoint.
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinch = 0;
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      element.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+      element.dataset.exploring = 'dragging';
+    };
+    const move = (event: PointerEvent) => {
+      const previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) panBy(event.clientX - previous.x, event.clientY - previous.y);
+      else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()], distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch) { const [px, py] = local({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }); zoomAt(distance / pinch, px, py); }
+        pinch = distance;
+      }
+    };
+    const up = (event: PointerEvent) => {
+      pointers.delete(event.pointerId); pinch = 0;
+      if (!pointers.size) delete element.dataset.exploring;
+    };
+    const command = (event: Event) => {
+      const detail = (event as CustomEvent<RoomViewCommand>).detail;
+      if (detail.type === 'in') zoomAt(EXPLORE_STEP);
+      else if (detail.type === 'out') zoomAt(1 / EXPLORE_STEP);
+      else if (detail.type === 'reset') { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }
+      else if (detail.type === 'pan') panBy(detail.x, detail.y);
+    };
+    const previousTouchAction = element.style.touchAction, previousCursor = element.style.cursor;
+    element.style.touchAction = 'none'; element.style.cursor = 'grab';
+    element.dataset.explore = 'true';
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('pointerdown', down);
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerup', up);
+    element.addEventListener('pointercancel', up);
+    window.addEventListener('room-view', command);
+    return () => {
+      element.style.touchAction = previousTouchAction; element.style.cursor = previousCursor;
+      delete element.dataset.explore; delete element.dataset.exploring;
+      element.removeEventListener('wheel', wheel);
+      element.removeEventListener('pointerdown', down);
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerup', up);
+      element.removeEventListener('pointercancel', up);
+      window.removeEventListener('room-view', command);
+    };
+    // insetsKey stands for overviewInsets, whose identity changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [explore, overview, gl, size.width, size.height, insetsKey, invalidate]);
+
   // Run before the cases so their inspection transforms use this frame's camera.
   useFrame((_, delta) => {
     if (document.hidden) return;
     if (overview) {
-      const framing = frameOverview(size.width, size.height);
+      const framing = frameOverview(size.width, size.height, overviewInsets);
+      if (explore) {
+        // The explored view: the fitted framing, moved along the view and zoomed in.
+        framing.position.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
+        framing.target.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
+        framing.zoom *= view.current.zoom;
+        gl.domElement.dataset.viewZoom = view.current.zoom.toFixed(2);
+      }
       camera.position.copy(framing.position);
       camera.lookAt(framing.target);
       if (camera instanceof THREE.OrthographicCamera) { camera.zoom = framing.zoom; camera.updateProjectionMatrix(); }
@@ -613,7 +780,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
       }
       markDeparture(!!departure.current);
       camera.updateMatrixWorld();
-      anchorRoomLabels(gl.domElement, framing);
+      if (!overviewInsets) anchorRoomLabels(gl.domElement, framing, units);
       overviewPose.current = pose;
       wasOverview.current = true;
       onCameraState(phase, (ROOM.left + ROOM.right) / 2, framing.zoom / baseZoom);
@@ -679,7 +846,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   return null;
 }
 
-function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, onRemove, canRemove, portal, teasedId, interactive = true, onAssetReady, artwork, inspectionInsets, labels, type = 'game' }: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; type?: MediaType }) {
+function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, onRemove, canRemove, portal, teasedId, interactive = true, onAssetReady, inspectionInsets, labels, type = 'game' }: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; type?: MediaType }) {
   const wood = useMemo(() => makeWood(type), [type]);
   const caseResources = useMemo(() => makeCaseResources(type), [type]);
   useEffect(() => () => Object.values(caseResources).forEach(resource => resource.dispose()), [caseResources]);
@@ -703,9 +870,8 @@ function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, 
       <planeGeometry args={[20, 20]} />
       <meshBasicMaterial color="#302f27" transparent opacity={0.38} depthWrite={false} />
     </mesh>}
-    {type === 'game' ? <><ShelfDressing interactive={interactive && !inspectedId} /><WallPrint artwork={artwork} onAssetReady={onAssetReady} position={UNIT_PRINTS[0]} size={[2.2, 3.3]} framed tilt={-0.012} /></> : <MediaDressing type={type} />}
-    {type !== 'game' && games.filter(item => item.cover).slice(0, 2).map((item, index) => <WallPrint key={item.id} artwork={item} onAssetReady={onAssetReady} id={`__wall_${type}_${index}`} framed
-      position={UNIT_PRINTS[index]} size={type === 'music' ? [2.6, 2.6] : [2.2, 3.3]} tilt={index === 0 ? -0.012 : 0.01} />)}
+    {/* The wall above each unit is left for the member's own frames and posters. */}
+    {type === 'game' ? <ShelfDressing interactive={interactive && !inspectedId} /> : <MediaDressing type={type} />}
   </>;
 }
 
@@ -754,21 +920,25 @@ function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
   </>;
 }
 
-function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; artwork: WallArtwork; onCameraState: (phase: string, x: number, zoom: number) => void }) {
+function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; onCameraState: (phase: string, x: number, zoom: number) => void }) {
   const [travelling, setTravelling] = useState(false);
   const travelChange = useCallback((moving: boolean) => { setTravelling(moving); props.onTravelChange?.(moving); }, [props.onTravelChange]);
   const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
   const active = props.activeMediaType ?? types[0];
+  const design = props.design ?? DEFAULT_ROOM_DESIGN;
+  const units = design.shelves;
   return <>
-    <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} />
-    <RoomLighting unitPositions={types.map(type => props.activeMediaType ? MEDIA_UNITS[type].x : 0)} />
+    <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
+      overviewInsets={props.overviewInsets} explore={props.explore} />
+    <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} />
     {props.activeMediaType && <>
-      <RoomFurnishings />
-      {roomArtwork(props.games).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} size={frame.size} framed tilt={frame.index % 2 ? -0.025 : 0.018} />)}
+      <RoomFurnishings design={design} />
+      {roomArtwork(props.games, design).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} />)}
+      {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <FloatingShelf key={piece.id} piece={piece} />)}
     </>}
     {/* The furnished room has its own walls; a single unit needs a shadow catcher. */}
     {!props.activeMediaType && <mesh position={[0, 1.85, -0.58]} receiveShadow><planeGeometry args={[14, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>}
-    {types.map(type => <group key={type} position={[props.activeMediaType ? MEDIA_UNITS[type].x : 0, 0, 0]}>
+    {types.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}>
       <ShelfUnit {...props} games={props.activeMediaType ? props.games.filter(item => mediaTypeOf(item) === type) : props.games} type={type} interactive={props.interactive !== false && type === active && !travelling} inspectedId={type === active && !travelling ? props.inspectedId : null} />
     </group>)}
   </>;
@@ -793,20 +963,18 @@ function SceneReady({ ready, onReady }: { ready: boolean; onReady: () => void })
 export default function ShelfScene(props: ShelfProps) {
   // A stable portal keeps all printed backs mounted independently of Canvas's event root.
   const portal = useRef<HTMLDivElement>(null!);
-  const [artwork] = useState(() => getPageArtwork(props.games.filter(game => mediaTypeOf(game) === 'game')));
   const [assets, setAssets] = useState<Record<string, Partial<Record<SceneAssetKind, string>>>>({});
   const [renderedGames, setRenderedGames] = useState<Game[] | null>(null);
   const onAssetReady = useCallback<OnAssetReady>((id, kind, source) => {
     setAssets(current => current[id]?.[kind] === source ? current : { ...current, [id]: { ...current[id], [kind]: source } });
   }, []);
   const additionalArtwork = props.activeMediaType ? [
-    ...(['film', 'music'] as const).flatMap(type => props.games.filter(game => mediaTypeOf(game) === type && game.cover).slice(0, 2).map((game, index) => ({ id: `__wall_${type}_${index}`, cover: game.cover }))),
-    ...roomArtwork(props.games).map(frame => ({ id: frame.id, cover: frame.artwork.cover })),
+    ...roomArtwork(props.games, props.design ?? DEFAULT_ROOM_DESIGN).map(frame => ({ id: frame.id, cover: frame.artwork.cover })),
   ] : [];
   const loaded = props.games.reduce((count, game) => count
     + Number(assets[game.id]?.cover === game.cover) + Number(assets[game.id]?.spine === game.title),
-    Number(assets[WALL_ART_ID]?.cover === artwork.cover)) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
-  const assetCount = props.games.length * 2 + 1 + additionalArtwork.length;
+    0) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
+  const assetCount = props.games.length * 2 + additionalArtwork.length;
   const assetsReady = loaded === assetCount;
   const loading = !assetsReady || renderedGames !== props.games;
   const onSceneReady = useCallback(() => { setRenderedGames(props.games); props.onReady?.(); }, [props.games, props.onReady]);
@@ -827,10 +995,10 @@ export default function ShelfScene(props: ShelfProps) {
     sceneElement.current.dataset.cameraX = String(x);
     sceneElement.current.dataset.cameraZoom = String(zoom);
   }, []);
-  return <div ref={sceneElement} data-active-unit={props.activeMediaType ?? 'game'} data-unit-count={props.activeMediaType ? 3 : 1} data-wall-art={artwork.id} data-wall-art-cover={artwork.cover} data-shelf-layout="spines" data-tease-id={props.teasedId ?? ''} aria-busy={loading} style={{ width: '100%', height: '100%', position: 'relative' }}>
+  return <div ref={sceneElement} data-active-unit={props.activeMediaType ?? 'game'} data-unit-count={props.activeMediaType ? 3 : 1} data-shelf-layout="spines" data-tease-id={props.teasedId ?? ''} aria-busy={loading} style={{ width: '100%', height: '100%', position: 'relative' }}>
     <div ref={portal} className={loading ? 'scene-loading-content' : undefined} aria-hidden={loading || undefined} inert={loading} style={{ width: '100%', height: '100%', visibility: loading ? 'hidden' : 'visible' }}><Canvas orthographic camera={{ position: SHELF_CAMERA_POSITION, zoom: 90, near: -1000, far: 150 }} shadows="percentage" frameloop="demand" dpr={[1, 1.5]}
     gl={{ antialias: true, alpha: true, powerPreference: "low-power" }} style={{ width: "100%", height: "100%" }}>
-    <Room {...props} onCameraState={cameraState} portal={portal} onAssetReady={onAssetReady} artwork={artwork} />
+    <Room {...props} onCameraState={cameraState} portal={portal} onAssetReady={onAssetReady} />
     <SceneReady ready={assetsReady && loading} onReady={onSceneReady} />
   </Canvas></div>
     {loading && <div className="scene-loading-overlay"><SceneLoading progress={progress} /></div>}

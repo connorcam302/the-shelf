@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import DevSignIn from '@/components/dev-sign-in';
 import GoogleSignIn from '@/components/google-sign-in';
 import { getGoogleAuthConfig, isAuthRequired } from '@/lib/auth/config';
+import { isDevLoginEnabled } from '@/lib/auth/dev-login';
 import { getAuthUser } from '@/lib/auth/server';
+import { listDevLoginAccounts } from '@/server/dev-login';
 import { safeReturnPath } from '@/lib/auth/redirect';
 
 export const metadata: Metadata = { title: 'Sign in | The Shelf' };
@@ -23,7 +26,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="login-content" aria-labelledby="login-title">
         <h1 id="login-title">Sign in to The Shelf</h1>
         <p>Recommend games to your club and receive one from another member each month.</p>
-        <GoogleSignIn enabled={enabled} next={next} initialError={error} />
+        {isDevLoginEnabled() && process.env.DATABASE_URL
+          ? <DevSignIn accounts={await listDevLoginAccounts().catch(() => [])} next={next} initialError={params.error ? 'We couldn’t finish signing you in.' : ''} />
+          : <GoogleSignIn enabled={enabled} next={next} initialError={error} />}
         {!isAuthRequired() && <Link href={next} className="text-button login-preview">Explore the local preview</Link>}
       </section>
       <div className="login-collection" aria-hidden="true">

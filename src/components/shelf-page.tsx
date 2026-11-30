@@ -12,9 +12,12 @@ import Cover from './cover';
 import { useClub } from './club-provider';
 
 export default function ShelfPage() {
-  const { preview, members, meId, busy, nominationLimit, roundName, drawState, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, changeView, webgl, reducedMotion, isLocked, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling } = useClub();
+  const { preview, members, meId, busy, nominationLimit, roundName, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, ownRoom } = useClub();
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
+  const owner = members.find(member => member.id === roomOwnerId);
+  const shelfTitle = !roomOwnerId ? `${roundName}’s communal shelf` : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
+  const mine = games.filter(game => game.contributorId === meId).length;
   const [searchOpen, setSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
@@ -81,7 +84,7 @@ export default function ShelfPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    if (isLocked) { setMessage(drawState === 'none' ? 'The organizer hasn’t opened a round yet.' : drawState === 'closed' ? `Submissions for ${roundName} have closed.` : `${roundName}’s draw is complete. Recommendations are locked for this draw.`); return; }
+    if (!ownRoom) { setMessage('You can add to the shelves in your own room.'); return; }
     const title = draft.title.trim();
     if (!title || !draft.note.trim()) { setMessage('Add a title and a personal recommendation before saving.'); return; }
     const platforms = mediaType === 'game' ? data.getAll('platform').map(String) : [];
@@ -90,7 +93,7 @@ export default function ShelfPage() {
     if (games.some(g => g.contributorId === meId && g.title.trim().toLowerCase() === title.toLowerCase())) {
       setMessage('You already have that title on this shelf. Try a different recommendation.'); return;
     }
-    if (games.filter(g => g.contributorId === meId).length >= nominationLimit) { setMessage(`Your ${nominationLimit === 3 ? 'three' : nominationLimit} ${mediaType === 'game' ? 'nominations' : 'recommendations'} are on the shelf. Remove one from this unit to make room for another.`); return; }
+    if (mine >= nominationLimit) { setMessage(`Your ${unit.label.toLowerCase()} shelf is full at ${nominationLimit}. Take one off to make room for another.`); return; }
     const file = draft.coverFile;
     if (file && file.size > 2 * 1024 * 1024) { setMessage('Choose an image smaller than 2 MB.'); return; }
     if (file?.size && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setMessage('Use a JPG, PNG, or WebP image.'); return; }
@@ -158,8 +161,8 @@ export default function ShelfPage() {
   return <div className={`shelf-page ${inspectedId ? 'is-inspecting' : ''} ${showForm ? 'is-submitting' : ''}`}>
         <p className="sr-only" id="shelf-keyboard-help">Use Left and Right arrow keys to choose a title, or Home and End to jump to the first and last titles.</p>
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionNotice}</p>
-        <div className="shelf-toolbar"><div className="collection-label"><h2>The shared collection</h2><span>{games.length} {unit.countLabel}</span></div>
-          <div className="shelf-tools">{view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}<div className="view-switch" role="group" aria-label="Shelf display"><button onClick={() => changeView('3d')} disabled={!webgl || reducedMotion} aria-pressed={view === '3d'} title={reducedMotion ? 'Simple view follows your reduced-motion preference' : webgl ? undefined : '3D is unavailable on this device'}>3D shelf</button><button onClick={() => changeView('2d')} aria-pressed={view === '2d'}>Simple view</button></div></div>
+        <div className="shelf-toolbar"><div className="collection-label"><h2>{shelfTitle}</h2><span>{games.length} {unit.countLabel}</span></div>
+          <div className="shelf-tools">{view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}</div>
         </div>
         <p className="sr-only" role="status">{travelling ? `Moving to ${unit.label.toLowerCase()}` : `Viewing ${unit.label.toLowerCase()}`}</p>
         <section id="collection-search-panel" className="collection-browse" hidden={view === '3d' && !searchOpen} aria-label={`Find ${unit.singular} in the collection`}>
@@ -171,7 +174,7 @@ export default function ShelfPage() {
           </details>
         </section>
         <div className={`shelf-layout ${view === '3d' && !showForm ? 'spatial-layout' : ''}`}>
-          <section className={`shelf-room media-${mediaType} ${view === '3d' ? 'spatial-room' : ''}`} aria-label={`Shared ${unit.label.toLowerCase()} shelf`}>
+          <section className={`shelf-room media-${mediaType} ${view === '3d' ? 'spatial-room' : ''}`} aria-label={`${shelfTitle}: ${unit.label.toLowerCase()}`}>
             <nav className="scene-navigation" aria-label="Shelving units">
               <button className="scene-arrow previous" aria-label={`Go to ${MEDIA_UNITS[previousUnit].label}`} title={`Previous: ${MEDIA_UNITS[previousUnit].label}`} disabled={travelling} onClick={() => moveToUnit(previousUnit)}><ArrowLeft size={22} /></button>
               <div className="unit-choices">{MEDIA_TYPES.map(type => {
@@ -181,14 +184,16 @@ export default function ShelfPage() {
               <button className="scene-arrow next" aria-label={`Next: ${MEDIA_UNITS[nextUnit].label}`} title={`Next: ${MEDIA_UNITS[nextUnit].label}`} disabled={travelling} onClick={() => moveToUnit(nextUnit)}><ArrowRight size={22} /></button>
             </nav>
             {inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setBoxFace(previous => previous === 'back' ? 'front' : 'back')}>{boxFace === 'back' ? 'Show cover' : 'Show back'}</button><button className="button primary" onClick={returnToShelf}>Return to shelf</button></div>}
-            {!games.length && <p className="shelf-empty">This unit is waiting for its first recommendation. Use Add {mediaType === 'music' ? 'an album' : `a ${unit.singular}`} to start.</p>}
+            {!games.length && <p className="shelf-empty">{!roomOwnerId ? `The communal ${unit.label.toLowerCase()} shelf fills as members join ${roundName}’s ${unit.label.toLowerCase()} draw.`
+              : ownRoom ? `Your ${unit.label.toLowerCase()} shelf is empty. Use Add ${mediaType === 'music' ? 'an album' : `a ${unit.singular}`} to start.`
+              : `${owner?.name ?? 'They'} hasn’t put any ${unit.countLabel} here yet.`}</p>}
             {view === '2d' && simpleShelf}
             <div className="room-footer"><span className={view === '3d' ? 'sr-only' : undefined}>{view === '3d' ? travelling ? 'Moving between shelving units…' : 'Pick a spine to take a closer look' : 'Tap a cover to choose a title'}</span>{view === '2d' && !showForm && selected && <a className="recommendation-link" href="#selected-game-details" onClick={readRecommendation}>Read {selected.title}’s recommendation</a>}</div>
           </section>
 
           {(view === '2d' || showForm) && <aside className="details-panel" aria-label={showForm ? 'Add your recommendation' : `Selected ${unit.singular} details`}>
             {showForm ? <><div className="panel-top"><button className="icon-button" aria-label="Close submission form" onClick={closeForm}><X size={18} /></button></div>
-              <h2 ref={formHeading} tabIndex={-1}>Add {mediaType === 'music' ? 'an album' : `a ${unit.singular}`}</h2><p className="form-intro">Add up to three {unit.countLabel} to this unit. Your draft is kept while you browse, until you reload the page.</p>
+              <h2 ref={formHeading} tabIndex={-1}>Add {mediaType === 'music' ? 'an album' : `a ${unit.singular}`}</h2><p className="form-intro">It goes on your own {unit.label.toLowerCase()} shelf. When you join a {unit.label.toLowerCase()} draw, some of your shelf is picked at random for the communal shelf. Your draft is kept while you browse, until you reload the page.</p>
               <form onSubmit={addGame} className="submission-form">
                 {mediaType === 'game' ? <GameSearch query={draft.title} selected={catalogGame} onQueryChange={title => setDraft(previous => ({ ...previous, title }))} onSelect={game => setDraft(previous => ({ ...previous, catalogGame: game, ...(game ? { platforms: game.platforms } : {}) }))} /> : <><label>{mediaType === 'film' ? 'Film title' : 'Album title'}<input value={draft.title} onChange={event => setDraft(previous => ({ ...previous, title: event.target.value }))} maxLength={100} required /></label><label>{mediaType === 'film' ? 'Director' : 'Artist'}<input value={draft.creator} onChange={event => setDraft(previous => ({ ...previous, creator: event.target.value }))} maxLength={100} required /></label></>}
                 <label>Cover art <span>{catalogGame?.cover ? '(optional replacement, up to 2 MB)' : '(optional, up to 2 MB)'}</span><input key={mediaType} type="file" name="cover" accept="image/jpeg,image/png,image/webp" onChange={event => { const coverFile = event.target.files?.[0] || null; setDraft(previous => ({ ...previous, coverFile })); }} /></label>
@@ -196,8 +201,8 @@ export default function ShelfPage() {
                 {mediaType === 'game' && <fieldset><legend>Available on</legend><div className="platform-options">{['PC', 'Switch', 'PlayStation', 'Xbox'].map(platform => <label key={platform}><input type="checkbox" name="platform" value={platform} checked={draft.platforms.includes(platform)} onChange={event => setDraft(previous => ({ ...previous, platforms: event.target.checked ? [...previous.platforms, platform] : previous.platforms.filter(value => value !== platform) }))} />{platform}</label>)}</div></fieldset>}
                 {mediaType === 'game' ? <label>Approximate playtime (hours)<input type="number" name="hours" min="1" max="300" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label> : <label>{mediaType === 'film' ? 'Runtime (minutes)' : 'Album length (minutes)'}<input type="number" name="minutes" min="1" max="1500" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label>}
                 <label>Why you love it<textarea name="note" value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} required rows={3} maxLength={600} /></label>
-                <button className="button primary full-width" disabled={saving || busy || isLocked || games.filter(g => g.contributorId === meId).length >= nominationLimit}>{saving ? `Adding your ${unit.singular}…` : 'Put it on the shelf'}</button>
-                {games.filter(g => g.contributorId === meId).length >= nominationLimit && <p className="form-limit">Your {nominationLimit === 3 ? 'three' : nominationLimit} {mediaType === 'game' ? 'nomination' : 'recommendation'} slots are full.</p>}
+                <button className="button primary full-width" disabled={saving || busy || !ownRoom || mine >= nominationLimit}>{saving ? `Adding your ${unit.singular}…` : 'Put it on the shelf'}</button>
+                {mine >= nominationLimit && <p className="form-limit">Your {unit.label.toLowerCase()} shelf is full at {nominationLimit}.</p>}
                 <button type="button" className="text-button discard-draft" disabled={saving} onClick={() => { clearDraft(); closeForm(); }}>Discard draft</button>
               </form></> : selected && <>
               
@@ -205,10 +210,10 @@ export default function ShelfPage() {
               <h2 id="selected-game-details" ref={detailHeading} tabIndex={-1}>{selected.title}</h2>
               <div className="game-meta"><span>{mediaFacts(selected)}</span><span>{mediaDuration(selected)}</span></div>
               <div className="recommendation"><div className="recommender"><span className="mini-avatar">{members.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === meId ? 'your' : `${members.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
-              <div className="detail-bottom"><span>{mediaType === 'game' ? `Nominated for ${roundName}` : 'Shared with the club'}</span>{selected.contributorId === meId && !isLocked && <button className="text-button" onClick={() => removeGame(selected.id)}>Remove</button>}</div>
+              <div className="detail-bottom"><span>{roomOwnerId ? `On ${ownRoom ? 'your' : `${owner?.name ?? 'their'}’s`} ${unit.label.toLowerCase()} shelf` : `On ${roundName}’s communal shelf`}</span>{ownRoom && selected.contributorId === meId && <button className="text-button" onClick={() => removeGame(selected.id)}>Take off shelf</button>}</div>
             </>}
           </aside>}
         </div>
-        <section className="month-strip"><div><h2>{drawState === 'none' ? 'This month’s game swap' : `${roundName}’s game swap`}</h2></div><Link className="text-button" href="/month">{drawState === 'none' ? 'See this month' : `See ${roundName}’s draw`}</Link></section>
+        <section className="month-strip"><div><h2>{roundName}’s draws</h2></div><Link className="text-button" href="/month">See {roundName}’s {unit.label.toLowerCase()} draw</Link></section>
       </div>;
 }

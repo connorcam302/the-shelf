@@ -1,4 +1,5 @@
 import type { Game, Member } from './club';
+import { MEDIA_TYPES, type MediaType } from './media';
 
 // Shared by the member API routes and ClubProvider. The client never sends an
 // actor, contributor, club or round ID: the server derives them from the session.
@@ -7,14 +8,47 @@ export const PROGRESS_STATES = ['Not started', 'Playing', 'Finished', 'Stopped']
 export type Progress = typeof PROGRESS_STATES[number];
 export const PLATFORMS = ['PC', 'Switch', 'PlayStation', 'Xbox'] as const;
 export const INVITATION_DAYS = 7;
+/** Items each participant contributes to a communal shelf when a round doesn't say. */
+export const DEFAULT_PER_MEMBER = 3;
+export const MAX_PER_MEMBER = 10;
+/** Items a member can keep on each of their own shelves (enforced by migration 008). */
+export const SHELF_CAPACITY = 40;
 
 export type ClubRound = {
   id: string; title: string; month: string; submissionDeadline: string; revealAt: string;
-  maxNominations: number; status: 'open' | 'drawn' | 'archived';
-  /** Nominations and participation can still change. */
+  /** Before the deadline: members can still join draws and the communal shelves can change. */
+  open: boolean;
+  /** The reveal time has passed. */
+  revealed: boolean;
+};
+
+export type DrawStatus = 'open' | 'drawn' | 'archived' | 'skipped';
+
+/** One media type's draw for the round. */
+export type ClubDraw = {
+  id: string;
+  mediaType: MediaType;
+  /** Items each participant contributes to the communal shelf. */
+  perMember: number;
+  status: DrawStatus;
+  /** Open, before the deadline: joining, leaving and the communal shelf can still change. */
   open: boolean;
   /** Drawn, and the reveal time has passed. */
   revealed: boolean;
+  participantIds: string[];
+  /** The communal shelf, in shelf order. contributorId is the member it came from. */
+  picks: Game[];
+};
+
+export type ClubAssignment = {
+  id: string; drawId: string; mediaType: MediaType;
+  /** The pick on the communal shelf. */
+  gameId: string;
+  contributorId: string;
+  progress: string;
+  notes: { id: string; body: string; spoiler: boolean }[];
+  /** This draw can still be swapped: it is revealed and the next round hasn't opened. */
+  canSwap: boolean;
 };
 
 export type ClubInvitation = {
@@ -27,37 +61,48 @@ export type ClubSnapshot = {
   club: { id: string; name: string };
   me: { id: string; role: 'organizer' | 'member' };
   members: Member[];
+  /** Every member's own shelves. contributorId is the owner. */
+  shelves: Game[];
+  /** Saved room designs by member ID; members without one use the default room. Validated with parseRoomDesign. */
+  rooms: Record<string, unknown>;
   round: ClubRound | null;
-  collection: Game[];
-  participantIds: string[];
-  /** The actor's own assignment, only once the round is revealed. */
-  assignment: { id: string; gameId: string; contributorId: string; progress: string } | null;
-  notes: { id: string; body: string; spoiler: boolean }[];
+  /** The round's draws, one per media type. Empty without a round. */
+  draws: ClubDraw[];
+  /** The actor's own assignments, only once each draw is revealed. */
+  assignments: ClubAssignment[];
   /** Organizers only. */
   invitations: ClubInvitation[] | null;
 };
 
-export type NominationInput = Omit<Game, 'id' | 'contributorId'>;
+export type ShelfItemInput = Omit<Game, 'id' | 'contributorId'>;
+/** @deprecated Shelf items replaced round nominations in migration 008. */
+export type NominationInput = ShelfItemInput;
+export type PerMember = Partial<Record<MediaType, number>>;
 
 export type ClubAction =
-  | { action: 'join' }
-  | { action: 'leave' }
-  | { action: 'nominate'; nomination: NominationInput }
-  | { action: 'remove'; nominationId: string }
-  | { action: 'draw' }
-  | { action: 'progress'; progress: Progress }
-  | { action: 'note'; body: string }
-  | { action: 'open-round'; month: string; submissionDeadline: string; revealAt: string }
+  | { action: 'add-item'; item: ShelfItemInput }
+  | { action: 'remove-item'; itemId: string }
+  | { action: 'join-draw'; mediaType: MediaType }
+  | { action: 'leave-draw'; mediaType: MediaType }
+  | { action: 'set-draw-size'; mediaType: MediaType; perMember: number }
+  | { action: 'draw'; mediaType: MediaType }
+  | { action: 'progress'; assignmentId: string; progress: Progress }
+  | { action: 'note'; assignmentId: string; body: string }
+  | { action: 'reject'; assignmentId: string }
+  | { action: 'save-room'; design: unknown }
+  | { action: 'open-round'; month: string; submissionDeadline: string; revealAt: string; perMember?: PerMember }
   | { action: 'invite' }
   | { action: 'revoke-invitation'; invitationId: string };
 
 export type ClubResponse = { snapshot?: ClubSnapshot; invitationUrl?: string; error?: string };
 
-export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['draw', 'open-round', 'invite', 'revoke-invitation']);
+export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['draw', 'set-draw-size', 'open-round', 'invite', 'revoke-invitation']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown, max: number, min = 1) => typeof value === 'string' && value.trim().length >= min && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value) ? value.trim() : null;
+const isMediaType = (value: unknown): value is MediaType => (MEDIA_TYPES as unknown[]).includes(value);
+const validPerMember = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_PER_MEMBER;
 
 /** Same-origin paths, IGDB art, or bounded JPEG/PNG/WebP data URIs. */
 export function validCover(value: unknown): value is string {
@@ -66,10 +111,10 @@ export function validCover(value: unknown): value is string {
     || /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
-export function parseNomination(value: unknown): NominationInput | string {
-  if (!isRecord(value)) return 'Add a recommendation to save.';
+export function parseShelfItem(value: unknown): ShelfItemInput | string {
+  if (!isRecord(value)) return 'Add something to your shelf.';
   const mediaType = value.mediaType ?? 'game';
-  if (mediaType !== 'game' && mediaType !== 'film' && mediaType !== 'music') return 'Choose a game, film or album.';
+  if (!isMediaType(mediaType)) return 'Choose a game, film or album.';
   const title = text(value.title, 100);
   if (!title) return 'Add a title of up to 100 characters.';
   const note = text(value.note, 600);
@@ -92,27 +137,50 @@ export function parseNomination(value: unknown): NominationInput | string {
   return { title, mediaType, ...(mediaType !== 'game' ? { creator } : {}), cover: String(value.cover ?? ''), platforms: platforms as string[],
     hours, note, color, ...(typeof igdbId === 'number' && mediaType === 'game' ? { igdbId } : {}) };
 }
+/** @deprecated Use parseShelfItem. */
+export const parseNomination = parseShelfItem;
+
+const mediaAction = <A extends 'join-draw' | 'leave-draw' | 'draw'>(action: A, value: Record<string, unknown>) =>
+  isMediaType(value.mediaType) ? { action, mediaType: value.mediaType } : 'Choose games, films or music.';
+const assignmentId = (value: Record<string, unknown>) => typeof value.assignmentId === 'string' && UUID.test(value.assignmentId) ? value.assignmentId : null;
 
 /** Validates the shape of a member request. Unknown fields (such as actor or contributor IDs) are discarded. */
 export function parseClubAction(value: unknown): ClubAction | string {
   if (!isRecord(value) || typeof value.action !== 'string') return 'Choose an action.';
   switch (value.action) {
-    case 'join': case 'leave': case 'draw': case 'invite':
+    case 'invite':
       return { action: value.action };
-    case 'nominate': {
-      const nomination = parseNomination(value.nomination);
-      return typeof nomination === 'string' ? nomination : { action: 'nominate', nomination };
+    case 'join-draw': case 'leave-draw': case 'draw':
+      return mediaAction(value.action, value);
+    case 'add-item': {
+      const item = parseShelfItem(value.item);
+      return typeof item === 'string' ? item : { action: 'add-item', item };
     }
-    case 'remove':
-      return typeof value.nominationId === 'string' && UUID.test(value.nominationId) ? { action: 'remove', nominationId: value.nominationId } : 'That recommendation is unavailable.';
+    case 'remove-item':
+      return typeof value.itemId === 'string' && UUID.test(value.itemId) ? { action: 'remove-item', itemId: value.itemId } : 'That item is unavailable.';
+    case 'set-draw-size':
+      if (!isMediaType(value.mediaType)) return 'Choose games, films or music.';
+      return validPerMember(value.perMember) ? { action: 'set-draw-size', mediaType: value.mediaType, perMember: value.perMember } : `Choose between 1 and ${MAX_PER_MEMBER} each.`;
     case 'revoke-invitation':
       return typeof value.invitationId === 'string' && UUID.test(value.invitationId) ? { action: 'revoke-invitation', invitationId: value.invitationId } : 'That invitation is unavailable.';
-    case 'progress':
-      return PROGRESS_STATES.includes(value.progress as Progress) ? { action: 'progress', progress: value.progress as Progress } : 'Choose a progress status.';
-    case 'note': {
-      const body = text(value.body, 1000);
-      return body ? { action: 'note', body } : 'Write a note of up to 1000 characters.';
+    case 'progress': {
+      const id = assignmentId(value);
+      if (!id) return 'That assignment is unavailable.';
+      return PROGRESS_STATES.includes(value.progress as Progress) ? { action: 'progress', assignmentId: id, progress: value.progress as Progress } : 'Choose a progress status.';
     }
+    case 'note': {
+      const id = assignmentId(value);
+      if (!id) return 'That assignment is unavailable.';
+      const body = text(value.body, 1000);
+      return body ? { action: 'note', assignmentId: id, body } : 'Write a note of up to 1000 characters.';
+    }
+    case 'reject': {
+      const id = assignmentId(value);
+      return id ? { action: 'reject', assignmentId: id } : 'That assignment is unavailable.';
+    }
+    case 'save-room':
+      // The design itself is validated by parseRoomDesign on the server.
+      return isRecord(value.design) ? { action: 'save-room', design: value.design } : 'That room design isn’t valid.';
     case 'open-round': {
       const { month, submissionDeadline, revealAt } = value;
       if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return 'Choose a month for the round.';
@@ -120,7 +188,18 @@ export function parseClubAction(value: unknown): ClubAction | string {
       const reveal = typeof revealAt === 'string' ? Date.parse(revealAt) : NaN;
       if (!Number.isFinite(deadline) || !Number.isFinite(reveal)) return 'Choose a submission deadline and reveal time.';
       if (reveal < deadline) return 'The reveal must be at or after the submission deadline.';
-      return { action: 'open-round', month, submissionDeadline: new Date(deadline).toISOString(), revealAt: new Date(reveal).toISOString() };
+      let perMember: PerMember | undefined;
+      if (value.perMember !== undefined) {
+        if (!isRecord(value.perMember)) return `Choose between 1 and ${MAX_PER_MEMBER} each.`;
+        perMember = {};
+        for (const type of MEDIA_TYPES) {
+          const size = value.perMember[type];
+          if (size === undefined) continue;
+          if (!validPerMember(size)) return `Choose between 1 and ${MAX_PER_MEMBER} each.`;
+          perMember[type] = size;
+        }
+      }
+      return { action: 'open-round', month, submissionDeadline: new Date(deadline).toISOString(), revealAt: new Date(reveal).toISOString(), ...(perMember ? { perMember } : {}) };
     }
     default:
       return 'Choose an action.';

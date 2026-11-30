@@ -1,7 +1,9 @@
 import { ORGANIZER_ACTIONS, parseClubAction, invitationLink, type ClubAction } from '@/lib/club-api';
 import { getSiteOrigin } from '@/lib/auth/config';
-import { addNomination, addPlaythroughNote, drawRound, removeNomination, setParticipation, updateProgress, ClubDataError } from '@/server/club-repository';
-import { createInvitation, getClubSnapshot, getCurrentRoundId, openRound, revokeInvitation } from '@/server/club-membership';
+import { FURNITURE_CATALOGUE, furnitureCollision, parseRoomDesign } from '@/lib/room-design';
+import { addPlaythroughNote, addShelfItem, ClubDataError, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
+  setDrawParticipation, setDrawSize, updateProgress } from '@/server/club-repository';
+import { createInvitation, getClubSnapshot, openRound, revokeInvitation } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
@@ -34,30 +36,30 @@ async function perform(memberId: string, action: ClubAction): Promise<{ invitati
       if (!origin) throw new ClubDataError('The site address isn’t configured.', 503);
       return { invitationUrl: invitationLink(origin, await createInvitation(memberId)) };
     }
-    case 'revoke-invitation': await revokeInvitation(memberId, action.invitationId); return {};
-    case 'open-round': await openRound(memberId, action); return {};
-    case 'remove': await removeNomination(memberId, action.nominationId); return {};
-    default: break;
-  }
-  const roundId = await getCurrentRoundId(memberId);
-  switch (action.action) {
-    case 'join': await setParticipation(memberId, roundId, true); break;
-    case 'leave': await setParticipation(memberId, roundId, false); break;
-    case 'nominate': await addNomination(memberId, roundId, action.nomination); break;
+    case 'revoke-invitation': await revokeInvitation(memberId, action.invitationId); break;
+    case 'open-round': await openRound(memberId, action); break;
+    case 'add-item': await addShelfItem(memberId, action.item); break;
+    case 'remove-item': await removeShelfItem(memberId, action.itemId); break;
+    case 'join-draw': await setDrawParticipation(memberId, action.mediaType, true); break;
+    case 'leave-draw': await setDrawParticipation(memberId, action.mediaType, false); break;
+    case 'set-draw-size': await setDrawSize(memberId, action.mediaType, action.perMember); break;
     case 'draw':
-      try { await drawRound(memberId, roundId); }
+      try { await drawType(memberId, action.mediaType); }
       catch (error) {
         // The assignment engine's own messages explain an impossible draw; no draw is stored.
         if (error instanceof Error && !(error instanceof ClubDataError) && !('code' in error)) throw new ClubDataError(error.message, 409);
         throw error;
       }
       break;
-    case 'progress':
-    case 'note': {
-      const snapshot = await getClubSnapshot(memberId);
-      if (!snapshot.assignment) throw new ClubDataError('Your assignment is unavailable until the reveal.', 403);
-      if (action.action === 'progress') await updateProgress(memberId, snapshot.assignment.id, action.progress);
-      else await addPlaythroughNote(memberId, snapshot.assignment.id, action.body);
+    case 'progress': await updateProgress(memberId, action.assignmentId, action.progress); break;
+    case 'note': await addPlaythroughNote(memberId, action.assignmentId, action.body); break;
+    case 'reject': await rejectAssignment(memberId, action.assignmentId); break;
+    case 'save-room': {
+      const design = parseRoomDesign(action.design);
+      if (typeof design === 'string') throw new ClubDataError(design);
+      const overlap = furnitureCollision(design);
+      if (overlap) throw new ClubDataError(`The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them before saving.`);
+      await saveRoomDesign(memberId, design);
       break;
     }
   }

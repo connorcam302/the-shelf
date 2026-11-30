@@ -1,17 +1,16 @@
 import type { Page } from '@playwright/test';
 
-// The shelf picks 3D or Simple view after hydration (see ClubProvider). Mirror
-// that rule so callers wait for the right control instead of racing the switch.
+// The shelf enters the room after hydration unless reduced motion or missing
+// WebGL requires the automatic accessible fallback.
 async function expects3d(page: Page) {
   return page.evaluate(() => {
-    const saved = localStorage.getItem('game-shelf-view');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return !!document.createElement('canvas').getContext('webgl2') && !reduced && saved !== '2d';
+    return !!document.createElement('canvas').getContext('webgl2') && !reduced;
   });
 }
 
 // In the 3D room the title index lives behind "Find a title", which closes
-// again whenever a title is chosen. Simple view shows the panel directly.
+// again whenever a title is chosen. The accessible fallback shows it directly.
 // Safe to call when the index is already open.
 export async function openTitleIndex(page: Page) {
   if (await expects3d(page)) {

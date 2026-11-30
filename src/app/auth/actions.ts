@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getAuth } from '@/auth';
 import { getGoogleAuthConfig } from '@/lib/auth/config';
+import { isDevLoginEnabled } from '@/lib/auth/dev-login';
 import { safeReturnPath } from '@/lib/auth/redirect';
 
 export type AuthActionState = { error: string };
@@ -27,6 +28,19 @@ export async function signInWithGoogle(_state: AuthActionState, formData: FormDa
     providerUrl = result.url;
   } catch { return { error: 'Google sign-in is temporarily unavailable. Please try again.' }; }
   redirect(providerUrl);
+}
+
+/** Development only: sign in as a seeded dummy account chosen on /login. */
+export async function signInAsDevUser(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
+  if (!isDevLoginEnabled() || !process.env.DATABASE_URL) return { error: 'Dev login is turned off.' };
+  const userId = formData.get('userId');
+  if (typeof userId !== 'string' || !userId) return { error: 'Choose an account to sign in as.' };
+  try {
+    const auth = await getAuth();
+    if (!('devLoginSignIn' in auth.api)) return { error: 'Dev login is turned off.' };
+    await auth.api.devLoginSignIn({ headers: await headers(), body: { userId } });
+  } catch { return { error: 'We couldn’t sign you in as that account. Try running bun run db:seed again.' }; }
+  redirect(safeReturnPath(formData.get('next')));
 }
 
 export async function signOut(_state: AuthActionState): Promise<AuthActionState> {

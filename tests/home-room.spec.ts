@@ -18,9 +18,9 @@ test('the home room shows every shelf, enters the selected unit and keeps one ca
   await expect(scene).toHaveAttribute('data-camera-phase', 'overview');
   await page.getByRole('button', { name: 'Join October’s game swap' }).click();
   await expect(page).toHaveURL('/month');
-  await expect(page.getByRole('button', { name: 'You’re in for October' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave the games draw' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'You’re in for October' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave the games draw' })).toBeVisible();
 });
 
 test('reduced motion retains the whole collection and swap on a narrow phone', async ({ page }) => {

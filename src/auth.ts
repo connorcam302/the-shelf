@@ -5,8 +5,10 @@ import { nextCookies } from 'better-auth/next-js';
 import { PostgresDialect } from 'kysely';
 import type { Pool } from 'pg';
 import { getGoogleAuthConfig } from '@/lib/auth/config';
+import { isDevLoginEnabled } from '@/lib/auth/dev-login';
 import { safeOAuthCallback } from '@/lib/auth/redirect';
 import { assertRuntimeRole, getDatabase, getPool } from '@/server/database';
+import { devLoginPlugin } from '@/server/dev-login';
 
 export function createGameShelfAuth(config: NonNullable<ReturnType<typeof getGoogleAuthConfig>>, pool: Pool) {
   return betterAuth({
@@ -49,7 +51,8 @@ export function createGameShelfAuth(config: NonNullable<ReturnType<typeof getGoo
         ctx.body.errorCallbackURL = `${config.origin}/login`;
       }),
     },
-    plugins: [nextCookies()],
+    // nextCookies must stay last so it forwards cookies set by earlier plugins.
+    plugins: [...(isDevLoginEnabled() ? [devLoginPlugin()] : []), nextCookies()],
   });
 }
 

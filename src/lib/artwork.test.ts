@@ -27,7 +27,7 @@ before(async () => {
 after(() => rm(root, { recursive: true, force: true }));
 
 const deps = (overrides: Partial<ArtworkHandlerDeps> = {}): ArtworkHandlerDeps => ({
-  isSignedIn: async () => true, getStore: () => store, siteOrigin: () => ORIGIN, ...overrides,
+  access: async () => 'member', getStore: () => store, siteOrigin: () => ORIGIN, ...overrides,
 });
 const upload = (bytes: Uint8Array | ReadableStream<Uint8Array>, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/artwork`, {
   method: 'POST', body: bytes instanceof ReadableStream ? bytes : new Uint8Array(bytes), headers: { origin: ORIGIN, 'content-type': 'image/jpeg', ...headers },
@@ -44,17 +44,21 @@ test('file signatures identify JPEG, PNG and WebP only', () => {
     assert.equal(sniffArtworkType(Buffer.from(bytes, 'latin1')), null, JSON.stringify(bytes));
 });
 
-test('unauthenticated requests cannot upload or read artwork', async () => {
-  const signedOut = deps({ isSignedIn: async () => false });
-  const denied = await handleArtworkUpload(upload(jpeg), signedOut);
-  assert.equal(denied.status, 401);
-  assert.equal(denied.headers.get('cache-control'), 'private, no-store');
-  assert.equal((await readdir(root)).length, 0, 'nothing is written for a signed-out upload');
+test('signed-out, non-member and failed-lookup requests cannot upload or read artwork', async () => {
+  const cases = [['signed-out', 401], ['not-member', 403], ['unavailable', 503]] as const;
+  for (const [access, status] of cases) {
+    const denied = await handleArtworkUpload(upload(jpeg), deps({ access: async () => access }));
+    assert.equal(denied.status, status, access);
+    assert.equal(denied.headers.get('cache-control'), 'private, no-store');
+  }
+  assert.equal((await readdir(root)).length, 0, 'nothing is written for a refused upload');
 
   const { key } = await (await handleArtworkUpload(upload(png), deps())).json();
-  const response = await handleArtworkRequest(new Request(`${ORIGIN}${artworkUrls(key).display}`), { key, variant: 'display.webp' }, signedOut);
-  assert.equal(response.status, 401);
-  assert.equal(response.headers.get('content-type')?.startsWith('image/'), false);
+  for (const [access, status] of cases) {
+    const response = await handleArtworkRequest(new Request(`${ORIGIN}${artworkUrls(key).display}`), { key, variant: 'display.webp' }, deps({ access: async () => access }));
+    assert.equal(response.status, status, access);
+    assert.equal(response.headers.get('content-type')?.startsWith('image/'), false);
+  }
 });
 
 test('cross-site or origin-less uploads are refused before reading the body', async () => {

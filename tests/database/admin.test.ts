@@ -115,7 +115,7 @@ test('the admin desk is owner-granted, session-bound and cannot be reached by na
     await t.test('admins open one round at a time and issue organizer or member invitations', async () => {
       const month = new Date().toISOString().slice(0, 7);
       await createAdminRound(adminSession, { clubId: club.id, month: `${month}-01`, title: 'Desk round', submissionDeadline: deadline, revealAt, maxNominations: 4 });
-      await assert.rejects(createAdminRound(adminSession, { clubId: club.id, month: '2099-01-01', title: 'Too soon', submissionDeadline: deadline, revealAt, maxNominations: 3 }), /open round/);
+      await assert.rejects(createAdminRound(adminSession, { clubId: club.id, month: '2099-01-01', title: 'Too soon', submissionDeadline: deadline, revealAt, maxNominations: 3 }), /current round’s deadline/);
       assert.equal((await getAdminSnapshot(adminSession)).rounds[0].maxNominations, 4);
       const token = await createAdminInvitation(adminSession, { clubId: club.id, role: 'organizer', days: 3 });
       const coSession = await signIn('co-organizer', 'Cory Co');

@@ -185,15 +185,14 @@ try {
   assert.equal((await owner.query('SELECT * FROM game_shelf.invitations WHERE token_hash = $1', [createHash('sha256').update(memberToken).digest('hex')])).rowCount, 1);
   assert.ok(!serverLog.includes(organizerToken) && !serverLog.includes(memberToken), 'Invitation tokens never reach server logs.');
   const month = new Date().toISOString().slice(0, 7);
-  const monthName = new Date().toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
   const opened = await clubPost({ action: 'open-round', month, submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 2 * 86400000).toISOString() });
   assert.equal(opened.status(), 200, await opened.text());
-  const nominate = (title, platforms, extra = {}) => clubPost({ action: 'nominate', ...extra, nomination: { title, mediaType: 'game', cover: '', platforms, hours: 6, note: 'A verification favourite.', color: '#405b4e', ...extra } });
+  const nominate = (title, platforms, extra = {}) => clubPost({ action: 'add-item', ...extra, item: { title, mediaType: 'game', cover: '', platforms, hours: 6, note: 'A verification favourite.', color: '#405b4e', ...extra } });
   assert.equal((await nominate('Alex’s pick', ['PC', 'Switch'])).status(), 200);
   await page.goto('/month');
-  await page.getByRole('button', { name: `Join ${monthName}’s draw`, exact: true }).click();
-  await page.getByRole('button', { name: `You’re in for ${monthName}`, exact: true }).waitFor();
-  assert.equal((await owner.query('SELECT * FROM game_shelf.participants WHERE user_id = $1', [alex.id])).rowCount, 1);
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Leave the games draw', exact: true }).waitFor();
+  assert.equal((await owner.query('SELECT * FROM game_shelf.draw_participants WHERE user_id = $1', [alex.id])).rowCount, 1);
   await page.screenshot({ path: '.impeccable/review/auth/signed-in-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: '.impeccable/review/auth/signed-in-mobile.png', fullPage: true });
@@ -211,11 +210,11 @@ try {
   assert.equal(jamie.role, 'member');
   const forged = await nominate('Jamie’s pick', ['PC'], { contributorId: alex.id, actorId: alex.id, userId: alex.id, id: randomUUID() });
   assert.equal(forged.status(), 200, await forged.text());
-  const { rows: picks } = await owner.query('SELECT id, contributor_id FROM game_shelf.nominations ORDER BY created_at');
-  assert.deepEqual(picks.map(row => row.contributor_id), [alex.id, jamie.id], 'The contributor always comes from the session.');
-  assert.equal((await clubPost({ action: 'remove', nominationId: picks[0].id, actorId: alex.id })).status(), 409);
-  assert.equal((await owner.query('SELECT * FROM game_shelf.nominations WHERE id = $1', [picks[0].id])).rowCount, 1);
-  for (const action of [{ action: 'draw' }, { action: 'invite' }, { action: 'open-round', month, submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 86400000).toISOString() }]) {
+  const { rows: picks } = await owner.query('SELECT id, owner_id FROM game_shelf.shelf_items ORDER BY created_at');
+  assert.deepEqual(picks.map(row => row.owner_id), [alex.id, jamie.id], 'The owner always comes from the session.');
+  assert.equal((await clubPost({ action: 'remove-item', itemId: picks[0].id, actorId: alex.id })).status(), 409);
+  assert.equal((await owner.query('SELECT * FROM game_shelf.shelf_items WHERE id = $1', [picks[0].id])).rowCount, 1);
+  for (const action of [{ action: 'draw', mediaType: 'game' }, { action: 'set-draw-size', mediaType: 'game', perMember: 2 }, { action: 'invite' }, { action: 'open-round', month, submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 86400000).toISOString() }]) {
     const denied = await clubPost({ ...action, actorId: alex.id, role: 'organizer' });
     assert.equal(denied.status(), 403, JSON.stringify(action));
   }
@@ -228,9 +227,9 @@ try {
   assert.equal((await clubPost(JSON.stringify({ action: 'join' }), { 'Content-Type': 'text/plain' })).status(), 415);
   assert.equal((await clubPost('{not json')).status(), 400);
   await page.goto('/month');
-  await page.getByRole('button', { name: `Join ${monthName}’s draw`, exact: true }).click();
-  await page.getByRole('button', { name: `You’re in for ${monthName}`, exact: true }).waitFor();
-  console.log('PASS: members cannot forge contributors, remove others’ nominations, run organizer actions, or call APIs cross-site.');
+  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Leave the games draw', exact: true }).waitFor();
+  console.log('PASS: members cannot forge owners, remove others’ shelf items, run organizer actions, or call APIs cross-site.');
 
   // Single use, expiry and invalid tokens, for a third account.
   await page.waitForLoadState('networkidle');
@@ -251,17 +250,17 @@ try {
   // The organizer runs the draw; the assignment appears only after the reveal time.
   await page.waitForLoadState('networkidle');
   await context.addCookies([await sessionCookie('member-one', 'Alex Smith')]);
-  assert.equal((await clubPost({ action: 'draw' })).status(), 200);
-  assert.equal((await (await context.request.get('/api/club')).json()).snapshot.assignment, null);
+  assert.equal((await clubPost({ action: 'draw', mediaType: 'game' })).status(), 200);
+  assert.deepEqual((await (await context.request.get('/api/club')).json()).snapshot.assignments, []);
   await owner.query("UPDATE game_shelf.rounds SET submission_deadline = now() - interval '2 days', reveal_at = now() - interval '1 day'");
   await page.goto('/month');
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   await page.getByRole('heading', { name: 'Jamie’s pick', exact: true }).waitFor();
   await page.getByLabel('How’s it going?').selectOption('Playing');
   await page.getByText('Your progress was saved.').waitFor();
-  await page.getByLabel('Your playthrough note').fill('Verified through PostgreSQL.');
+  await page.getByLabel('Your note').fill('Verified through PostgreSQL.');
   await page.getByRole('button', { name: 'Save a note', exact: true }).click();
-  await page.getByText('Your playthrough note was saved.').waitFor();
+  await page.getByText('Your note was saved.').waitFor();
   const { rows: [result] } = await owner.query(`SELECT a.progress, n.body FROM game_shelf.assignments a JOIN game_shelf.playthrough_notes n ON n.assignment_id = a.id WHERE a.recipient_id = $1`, [alex.id]);
   assert.deepEqual(result, { progress: 'Playing', body: 'Verified through PostgreSQL.' });
   await page.reload();
