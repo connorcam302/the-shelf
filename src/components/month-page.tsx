@@ -97,7 +97,7 @@ function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: s
 
 function DrawPanel({ draw }: { draw: DrawView }) {
   const { preview, members, meId, setJoined, runDraw, resetDraw, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage,
-    round, roundName, isOrganizer, busy, view, webgl, reducedMotion, shelves } = useClub();
+    round, roundName, isOrganizer, busy, view, webgl, reducedMotion, shelves, setPanel } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
   // Joining changes the panel in place; announcing it here keeps a toast off the Run button.
@@ -149,7 +149,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
         {draw.status === 'open' && <button className={`button ${joined ? 'secondary joined' : 'primary'}`} disabled={busy || (!joined && !ownCount)} onClick={() => void toggleJoin()}>{joined ? `Leave the ${unit.label.toLowerCase()} draw` : `Join the ${unit.label.toLowerCase()} draw`}</button>}
         {(preview || isOrganizer) && <button className="button primary" onClick={() => void runDraw(type)} disabled={!canDraw || busy}>Run the {unit.label.toLowerCase()} draw</button>}
       </div>
-      {draw.status === 'open' && !joined && !ownCount && <p>Put {noun.a} on your shelf in <Link href="/room">your room</Link> to join this draw.</p>}
+      {draw.status === 'open' && !joined && !ownCount && <p>Put {noun.a} on your shelf in <Link href="/room" onClick={() => setPanel(null)}>your room</Link> to join this draw.</p>}
       {participants.length < 2 && <p>At least two members need to join before the draw.</p>}
       {!preview && !isOrganizer && <p>The organizer runs the draw after joining closes.</p>}
       {isOrganizer && draw.status === 'open' && <ShareSize draw={draw} />}
@@ -164,7 +164,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
     main = myItem && <div className="assignment-reveal"><Cover game={myItem} /><div><h3 ref={assignmentHeading} tabIndex={-1}>{myItem.title}</h3>
       <p>{roundName} · From {contributor}’s shelf · {mediaDuration(myItem).toLowerCase()}</p><blockquote>“{myItem.note}”</blockquote>
       <label className="progress-label">How’s it going?<select value={draw.assignment.progress} disabled={busy} onChange={event => void setProgress(event.target.value, type)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
-      <Link className="text-button" href="/collection" onClick={() => { setShowForm(false); changeMediaType(type); setSelectedId(myItem.id); }}>Take a closer look</Link>
+      <Link className="text-button" href="/collection" onClick={() => { setPanel(null); setShowForm(false); changeMediaType(type); setSelectedId(myItem.id); }}>Take a closer look</Link>
       {draw.assignment.canSwap && <SwapAssignment key={myItem.id} draw={draw} title={myItem.title} contributor={contributor} />}</div></div>;
   }
 

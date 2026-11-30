@@ -90,6 +90,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [view, setView] = useState<'3d' | '2d'>('2d');
   const [unwrapped, setUnwrapped] = useState<Record<string, boolean>>({});
   const [showForm, setShowForm] = useState(false);
+  /** A panel popped over the room without changing the route, so the scene behind it stays put. */
+  const [panel, setPanel] = useState<'month' | 'people' | null>(null);
   const [editingDesign, setEditingDesign] = useState<RoomDesign | null>(null);
   /** Screen edges covered by panels over the room while customising (top, right, bottom, left, in px). */
   const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
@@ -464,7 +466,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    createInvitation, revokeInvitation, openRound, showForm, setShowForm, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets };
 }
