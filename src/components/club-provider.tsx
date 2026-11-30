@@ -97,6 +97,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [editingDesign, setEditingDesign] = useState<RoomDesign | null>(null);
   /** Screen edges covered by panels over the room while customising (top, right, bottom, left, in px). */
   const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
+  /** In a member's room, whether the camera has gone up to a shelf; rooms open on the whole room. */
+  const [atShelf, setAtShelf] = useState(false);
   const [message, setMessage] = useState('');
   const draft = drafts[mediaType] ?? emptyDraft(mediaType);
   const setDraft = (update: React.SetStateAction<RecommendationDraft>) => setDrafts(previous => ({ ...previous, [mediaType]: typeof update === 'function' ? update(previous[mediaType] ?? emptyDraft(mediaType)) : update }));
@@ -164,6 +166,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }, [collection, selectedId, mediaType]);
   // Adding to a shelf and customising happen in your own room only.
   useEffect(() => { if (!ownRoom) { setEditingDesign(null); setShowForm(false); } }, [ownRoom]);
+  // Walking into a room shows the whole room first; adding to a shelf goes up to it.
+  useEffect(() => { setAtShelf(false); }, [roomOwnerId]);
+  useEffect(() => { if (showForm) setAtShelf(true); }, [showForm]);
 
   useEffect(() => {
     try {
@@ -477,7 +482,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
     createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
-    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets };
+    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf };
 }
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);
