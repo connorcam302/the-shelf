@@ -15,7 +15,7 @@ type Props = {
 
 const ignoreRemoval = () => {};
 
-export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, recipient = demoMembers[0], roundName = 'October', noun = 'game' }: Props & { recipient?: Member; roundName?: string; noun?: string }) {
+export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, recipient = demoMembers[0], roundName, noun = 'game' }: Props & { recipient?: Member; roundName: string; noun?: string }) {
   const [phase, setPhase] = useState<'idle' | 'anticipation' | 'winner' | 'complete'>(revealed ? 'complete' : 'idle');
   const [run, setRun] = useState<string[] | null>(null);
   const [teasedId, setTeasedId] = useState<string | null>(null);

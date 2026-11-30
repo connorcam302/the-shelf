@@ -44,6 +44,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="login-plank" />
       </div>
     </main>
-    <footer className="site-footer"><span>The Shelf · Monthly game swap</span></footer>
+    <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>
   </div>;
 }

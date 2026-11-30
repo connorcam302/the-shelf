@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ORGANIZER_ACTIONS, invitationLink, parseClubAction, parseNomination, roundMonthName, validCover } from './club-api';
+import { ORGANIZER_ACTIONS, currentMonth, invitationLink, monthTitle, parseClubAction, parseNomination, roundMonthName, validCover } from './club-api';
 
 const game = { title: ' Outer Wilds ', mediaType: 'game', cover: '/covers/outer-wilds.jpg', platforms: ['PC'], hours: 16, note: 'Go in blind.', color: '#405b4e' };
 
@@ -63,7 +63,10 @@ test('invitation links keep the token in the fragment', () => {
   assert.equal(link.search, '');
   assert.equal(link.hash, '#token-value');
   assert.equal(roundMonthName({ month: '2026-12-01' }), 'December');
-  assert.equal(roundMonthName(null), 'October');
+  assert.equal(roundMonthName(null), 'This month');
+  assert.equal(monthTitle('2026-11-01'), 'November 2026');
+  assert.equal(currentMonth(new Date('2026-11-30T23:59:59Z')), '2026-11-01');
+  assert.equal(currentMonth(new Date('2027-01-01T00:00:00Z')), '2027-01-01');
 });
 
 test('members set their own platforms: at least one, known, distinct, never someone else’s', () => {

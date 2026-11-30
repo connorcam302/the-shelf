@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Disc3, Film, Gamepad2 } from 'lucide-react';
+import { Disc3, Film, Gamepad2, History } from 'lucide-react';
 import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
@@ -13,8 +13,10 @@ import { baseShare } from '@/lib/communal-shelf';
 import { needsReview, playTargetText } from '@/lib/reviews';
 import { ReviewCard, ReviewDialog } from './review-form';
 import { PanelLink } from './panel-link';
+import { LocalTime } from './local-time';
 
-const formatTime = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const TIME: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' };
+const Time = ({ value }: { value: string }) => <LocalTime value={value} options={TIME} />;
 const pad = (value: number) => String(value).padStart(2, '0');
 const localInput = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
@@ -33,19 +35,21 @@ export const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
 /** Organizer only. The server and database check the role again. */
 function OpenRoundForm({ draws }: { draws: Record<MediaType, DrawView> }) {
   const { round, openRound, busy, setMessage } = useClub();
+  const { currentMonth } = useClub();
   const next = (() => {
-    const now = new Date();
-    if (!round) return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    if (!round) return currentMonth.slice(0, 7);
     const [year, month] = round.month.split('-').map(Number);
     return month === 12 ? `${year + 1}-01` : `${year}-${pad(month + 1)}`;
   })();
-  const defaults = (() => {
-    const deadline = new Date(Date.now() + 7 * 86400000); deadline.setHours(20, 0, 0, 0);
-    return { deadline: localInput(deadline), reveal: localInput(new Date(deadline.getTime() + 86400000)) };
-  })();
   const [month, setMonth] = useState(next);
-  const [deadline, setDeadline] = useState(defaults.deadline);
-  const [reveal, setReveal] = useState(defaults.reveal);
+  const [deadline, setDeadline] = useState('');
+  const [reveal, setReveal] = useState('');
+  // Suggested times are in the organizer's own time zone, which only the browser knows.
+  useEffect(() => {
+    const suggested = new Date(Date.now() + 7 * 86400000); suggested.setHours(20, 0, 0, 0);
+    setDeadline(previous => previous || localInput(suggested));
+    setReveal(previous => previous || localInput(new Date(suggested.getTime() + 86400000)));
+  }, []);
   const [shares, setShares] = useState<Record<MediaType, number>>(() => Object.fromEntries(MEDIA_TYPES.map(type => [type, draws[type].perMember])) as Record<MediaType, number>);
   const skipped = MEDIA_TYPES.filter(type => draws[type].status === 'closed');
 
@@ -169,7 +173,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   } else if (draw.status !== 'drawn') {
     main = <div className="draw-area"><h3>{joined ? `You’re in the ${unit.label.toLowerCase()} draw` : `Join ${roundName}’s ${unit.label.toLowerCase()} draw`}</h3>
       <p>{draw.status === 'open' ? `Everyone in puts ${draw.perMember} ${draw.perMember === 1 ? noun.one : noun.many} from their own shelf on the communal shelf, picked at random and reshuffled whenever someone joins or leaves. You’ll receive ${noun.a} from someone else.` : 'Joining has closed.'}
-        {!preview && round && ` ${draw.status === 'open' ? `Joining closes ${formatTime(round.submissionDeadline)}.` : ''} Assignments are revealed ${formatTime(round.revealAt)}.`}</p>
+        {!preview && round && <>{draw.status === 'open' && <> Joining closes <Time value={round.submissionDeadline} />.</>} Assignments are revealed <Time value={round.revealAt} />.</>}</p>
       {shortMembers.length > 0 && <p className="share-note">{shortMembers.map(member => member.id === meId ? 'You have' : `${member.name} has`).join(', ')} fewer than {draw.perMember}, so the rest is shared out evenly among the others.</p>}
       <div className="draw-actions">
         {draw.status === 'open' && <button className={`button ${joined ? 'secondary joined' : 'primary'}`} disabled={busy || (!joined && !ownCount)} onClick={() => void toggleJoin()}>{joined ? `Leave the ${unit.label.toLowerCase()} draw` : `Join the ${unit.label.toLowerCase()} draw`}</button>}
@@ -181,7 +185,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
       {isOrganizer && draw.status === 'open' && <ShareSize draw={draw} />}
     </div>;
   } else if (draw.revealPending) {
-    main = <div className="reveal-area"><h3>Your {roundName} {noun.one}</h3><p>The draw is saved. Assignments are revealed {round ? formatTime(round.revealAt) : 'soon'}. Check back then to unwrap your {noun.one}.</p></div>;
+    main = <div className="reveal-area"><h3>Your {roundName} {noun.one}</h3><p>The draw is saved. Assignments are revealed {round ? <Time value={round.revealAt} /> : 'soon'}. Check back then to unwrap your {noun.one}.</p></div>;
   } else if (!draw.assignment) {
     main = <div className="reveal-area"><h3>{roundName}’s {unit.label.toLowerCase()} draw is complete</h3><p>You weren’t part of this draw. Join next month’s to receive {noun.a}.</p></div>;
   } else if (!draw.unwrapped) {
@@ -245,7 +249,7 @@ export default function MonthPage() {
   return <section className="round-layout">
     <div className="round-column">
       <div className="round-title"><div><h2>{round || preview ? `${roundName}’s draws` : 'This month’s draws'}</h2><p>{roundTitle}</p></div>
-        {(round || preview) && <PanelLink panel="history" className="text-button">Past months</PanelLink>}</div>
+        {(round || preview) && <PanelLink panel="history" className="button secondary past-months-link"><History size={16} aria-hidden="true" />Past months</PanelLink>}</div>
       <PastReviewReminder />
       <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
         const Icon = NOUN[type].icon, entry = draws[type];

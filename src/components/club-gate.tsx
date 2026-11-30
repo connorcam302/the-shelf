@@ -25,6 +25,6 @@ export default function ClubGate({ kind, user, isAdmin = false }: { kind: 'outsi
         {!outsider && <Link className="button secondary gate-retry" href="/">Try again</Link>}
       </section>
     </main>
-    <footer className="site-footer"><span>The Shelf · Monthly game swap</span></footer>
+    <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>
   </div>;
 }

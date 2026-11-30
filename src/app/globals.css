@@ -612,7 +612,7 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .home-page { position: absolute; inset: 0; }
 .home-intro { position: absolute; top: clamp(116px, 14vh, 165px); left: 24px; right: 24px; text-align: center; }
 .home-intro h1 { max-width: none; font-size: clamp(36px, 4.1vw, 60px); font-weight: 500; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
-.home-swap { min-height: 48px; margin-top: 26px; padding: 14px 21px; gap: 20px; font-size: 13px; pointer-events: auto; }
+.home-draw { min-height: 48px; margin-top: 26px; padding: 14px 21px; gap: 20px; font-size: 13px; pointer-events: auto; }
 .home-shelves { position: absolute; top: calc(58% + min(11vw, 155px)); left: 7%; right: 7%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; pointer-events: auto; }
 .home-shelves a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 66px; padding: 8px; text-decoration: none; border-radius: 7px; }
 .home-shelves a > span:first-child { display: flex; align-items: center; gap: 16px; font-family: 'Fraunces', Georgia, serif; font-size: 24px; }
@@ -636,7 +636,7 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .home-shell .private-club { display: none; }
   .home-intro { top: clamp(144px, 19vh, 180px); left: 12px; right: 12px; }
   .home-intro h1 { max-width: none; font-size: clamp(29px, 7.5vw, 42px); line-height: 1.18; }
-  .home-swap { margin-top: 22px; padding: 13px 17px; font-size: 12px; gap: 16px; }
+  .home-draw { margin-top: 22px; padding: 13px 17px; font-size: 12px; gap: 16px; }
   .home-shelves { left: 3%; right: 3%; gap: 4px; top: calc(58% + 13vw); }
   .home-shelves a { gap: 7px; padding: 8px 4px; }
   .home-shelves a > span:first-child { font-size: 20px; gap: 8px; }
@@ -651,7 +651,7 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 @media (max-height: 700px) and (min-width: 701px) {
   .home-intro { top: 95px; }
   .home-intro h1 { font-size: 36px; }
-  .home-swap { margin-top: 16px; }
+  .home-draw { margin-top: 16px; }
   .home-shelves { top: calc(58% + 15vh); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1117,3 +1117,53 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 .admin-remove-member { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .admin-remove-member p { margin: 0 0 10px; max-width: 60ch; }
 .admin-remove-member .text-button { display: inline-flex; align-items: center; gap: 6px; }
+/*
+ * Compact phone header and panels that use the screen.
+ * Header tabs stay on one line: on phones they show short labels (the full label is the accessible name).
+ * --room-bottom is where room panels end, above the preview notice and footer.
+ */
+.site-header nav a { white-space: nowrap; }
+.nav-short, .demo-banner-short { display: none; }
+.room-shell { --room-bottom: 68px; }
+.room-shell .room-panel { z-index: 6; bottom: var(--room-bottom); }
+.room-shell .details-panel { bottom: var(--room-bottom); }
+.home-past-months { display: flex; width: fit-content; min-height: 36px; margin: 12px auto 0; padding: 0 12px; font-size: 13px; border-radius: 7px; background: oklch(97% .012 85 / .72); pointer-events: auto; }
+.round-title .past-months-link { flex-shrink: 0; }
+@media (max-width: 1120px) and (min-width: 701px) {
+  /* Over the room the actions stay side by side, clear of the panel below them. */
+  .room-shell .welcome-actions { flex-direction: row; }
+}
+@media (max-width: 700px) {
+  .room-shell { --room-bottom: 52px; }
+  .room-shell > .site-header, .home-shell > .site-header { height: 92px; }
+  .room-shell > .site-header .brand, .home-shell > .site-header .brand { font-size: 24px; height: 52px; }
+  .room-shell > .site-header .header-profile { height: 52px; }
+  .room-shell > .site-header nav, .home-shell > .site-header nav { height: 40px; width: 100%; gap: 10px; justify-content: space-between; }
+  .room-shell > .site-header nav a, .home-shell > .site-header nav a { padding: 0 2px; }
+  .site-header nav .nav-full { display: none; }
+  .site-header nav .nav-short { display: inline; }
+  .room-shell .welcome { top: 112px; }
+  .room-shell .shelf-toolbar { top: 166px; }
+  .room-shell .collection-browse { top: 222px; max-height: calc(100% - 292px); }
+  .room-shell .room-panel, .room-shell .details-panel, .room-shell .room-panel.month-panel.is-revealing { top: 166px; bottom: var(--room-bottom); }
+  /* The overview has no action row, so a panel over it starts under the header. */
+  .home-shell .room-panel, .home-shell .room-panel.month-panel.is-revealing { top: 112px; }
+  .room-shell:not(.home-shell) .demo-banner-full { display: none; }
+  .room-shell:not(.home-shell) .demo-banner-short { display: inline; }
+  .room-shell:not(.home-shell) .demo-banner { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-intro { top: clamp(132px, 17vh, 168px); }
+  .home-past-months { margin-top: 8px; font-size: 12px; }
+}
+@media (max-width: 540px) {
+  .site-header { height: 100px; padding-top: 8px; }
+  .site-header nav { height: 40px; gap: 10px; justify-content: space-between; }
+  .site-header nav a { padding: 0 2px; }
+  .site-header nav .nav-full { display: none; }
+  .site-header nav .nav-short { display: inline; }
+}
+@media (max-width: 360px) {
+  .site-header nav a, .room-shell > .site-header nav a, .home-shell > .site-header nav a { font-size: 11px; }
+}
+@media (max-width: 700px) {
+  .room-shell .room-panel.month-panel.is-presenting-case { top: auto; }
+}

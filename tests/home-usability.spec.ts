@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { openTitleIndex } from './title-index';
+import { previewMonth } from './preview-month';
 
 const key = 'game-shelf-demo-v1';
 // Your own room: two games, Outer Wilds and Firewatch.
@@ -87,7 +88,7 @@ test('a completed draw locks joining, keeps your shelf editable and links to the
   await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
   await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
-  await expect(page.getByText('October’s games draw is complete.', { exact: true })).toBeVisible();
+  await expect(page.getByText(`${previewMonth}’s games draw is complete.`, { exact: true })).toBeVisible();
   await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toBeEnabled();
   await page.getByRole('link', { name: 'See your game', exact: true }).click();

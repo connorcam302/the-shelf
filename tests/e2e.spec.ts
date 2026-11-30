@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { openTitleIndex } from './title-index';
+import { previewMonth } from './preview-month';
 
 // The preview's own shelves: the sample "you" member has two games (Outer Wilds, Firewatch).
 const myGames = demoGames.filter(game => game.contributorId === 'you');
@@ -221,7 +222,7 @@ test.describe('mobile', () => {
     await expect(page.getByLabel('Game title', { exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
     await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'October’s draws', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: `${previewMonth}’s draws`, exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
   });
 });

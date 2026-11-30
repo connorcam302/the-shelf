@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useClub } from './club-provider';
+import { LocalTime } from './local-time';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf } from '@/lib/media';
 import { INVITATION_DAYS, PLATFORMS } from '@/lib/club-api';
 
-const formatDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+const ShortDate = ({ value }: { value: string }) => <LocalTime value={value} options={DATE} />;
 
 function Invitations() {
   const { snapshot, members, createInvitation, revokeInvitation, busy, setMessage } = useClub();
@@ -29,8 +31,8 @@ function Invitations() {
     <button className="button secondary" onClick={invite} disabled={busy}>Create invitation link</button>
     {link && <div className="invitation-link"><label htmlFor="invitation-link">New invitation link</label><input id="invitation-link" readOnly value={link} onFocus={event => event.currentTarget.select()} /><button className="button primary" onClick={copy}>Copy link</button></div>}
     {invitations.length > 0 && <ul className="invitation-list" aria-label="Recent invitations">{invitations.map(invitation => <li key={invitation.id}>
-      <span>Created {formatDate(invitation.createdAt)}</span>
-      <span className={`invitation-status ${invitation.status}`}>{invitation.status === 'pending' ? `Pending · expires ${formatDate(invitation.expiresAt)}`
+      <span>Created <ShortDate value={invitation.createdAt} /></span>
+      <span className={`invitation-status ${invitation.status}`}>{invitation.status === 'pending' ? <>Pending · expires <ShortDate value={invitation.expiresAt} /></>
         : invitation.status === 'accepted' ? `Accepted${invitation.acceptedBy ? ` by ${members.find(member => member.id === invitation.acceptedBy)?.name ?? 'a member'}` : ''}`
         : invitation.status === 'revoked' ? 'Revoked' : 'Expired'}</span>
       {invitation.status === 'pending' && <button className="text-button" disabled={busy} onClick={async () => { if (await revokeInvitation(invitation.id)) setMessage('Invitation revoked.'); }}>Revoke</button>}

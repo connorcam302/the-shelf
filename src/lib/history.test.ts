@@ -5,6 +5,9 @@ import { demoHistory, demoPastRounds, monthsBefore } from './demo-history';
 import { historyMonthName, mergeHistory, parseHistoryCursor, reviewsDue, updateHistoryAssignment, type ClubHistory } from './history';
 import { parseReview } from './reviews';
 
+/** The month the preview runs in these tests; its sample history is the two months before. */
+const PREVIEW_MONTH = '2026-10-01';
+
 test('history cursors accept a round month only', () => {
   assert.equal(parseHistoryCursor('2026-09'), '2026-09-01');
   assert.equal(parseHistoryCursor('2026-09-01'), '2026-09-01');
@@ -25,8 +28,12 @@ test('monthsBefore steps back across years', () => {
   assert.equal(monthsBefore('2026-02-01', 14), '2024-12-01');
 });
 
+test('the preview history follows the current month, across years', () => {
+  assert.deepEqual(demoHistory('2027-01-01').rounds.map(round => [round.month, round.title]), [['2026-12-01', 'December 2026'], ['2026-11-01', 'November 2026']]);
+});
+
 test('the preview history is a believable, private-by-default past', () => {
-  const history = demoHistory();
+  const history = demoHistory(PREVIEW_MONTH);
   assert.deepEqual(history.rounds.map(round => round.month), ['2026-09-01', '2026-08-01'], 'newest first, before the preview month');
   const members = new Map(demoMembers.map(member => [member.id, member]));
   for (const round of history.rounds) {
@@ -57,7 +64,7 @@ test('the preview history is a believable, private-by-default past', () => {
 });
 
 test('reviews due: own finished or stopped assignments without a review', () => {
-  const history = demoHistory();
+  const history = demoHistory(PREVIEW_MONTH);
   const due = reviewsDue(history.rounds, 'you');
   assert.equal(due.length, 1, 'Connor finished last month’s game without reviewing it');
   assert.equal(due[0].mediaType, 'game');
@@ -69,7 +76,7 @@ test('reviews due: own finished or stopped assignments without a review', () => 
 });
 
 test('saving a past review or progress updates just that assignment', () => {
-  const history = demoHistory();
+  const history = demoHistory(PREVIEW_MONTH);
   const [due] = reviewsDue(history.rounds, 'you');
   const draw = history.rounds[0].draws.find(entry => entry.mediaType === 'game')!;
   const pickId = draw.assignments.find(entry => entry.id === due.assignmentId)!.pickId;
@@ -81,11 +88,11 @@ test('saving a past review or progress updates just that assignment', () => {
   assert.equal(edited.rounds[0].draws[0].reviews.filter(entry => entry.assignmentId === due.assignmentId).length, 1, 'editing replaces the review');
   const playing = updateHistoryAssignment(history, due.assignmentId, { progress: 'Playing' });
   assert.deepEqual(reviewsDue(playing.rounds, 'you'), [], 'not finished: no reminder');
-  assert.equal(history.rounds[0].draws[0].reviews.length, demoHistory().rounds[0].draws[0].reviews.length, 'the original is unchanged');
+  assert.equal(history.rounds[0].draws[0].reviews.length, demoHistory(PREVIEW_MONTH).rounds[0].draws[0].reviews.length, 'the original is unchanged');
 });
 
 test('history pages merge newest first without duplicates', () => {
-  const [september, august] = demoHistory().rounds;
+  const [september, august] = demoHistory(PREVIEW_MONTH).rounds;
   const first: ClubHistory = { rounds: [september], hasMore: true };
   const merged = mergeHistory(first, { rounds: [september, august], hasMore: false });
   assert.deepEqual(merged.rounds.map(round => round.id), [september.id, august.id]);

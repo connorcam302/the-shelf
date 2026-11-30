@@ -252,9 +252,22 @@ export function parseClubAction(value: unknown): ClubAction | string {
   }
 }
 
-export function roundMonthName(round: Pick<ClubRound, 'month'> | null, fallback = 'October'): string {
+export function roundMonthName(round: Pick<ClubRound, 'month'> | null, fallback = 'This month'): string {
   if (!round) return fallback;
-  return new Date(`${round.month}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+  return new Date(`${round.month.slice(0, 7)}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+}
+
+/** A round month's full name, e.g. "November 2026". */
+export function monthTitle(month: string): string {
+  return new Date(`${month.slice(0, 7)}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * The first of the current month (YYYY-MM-01, UTC). The browser-local preview runs this month;
+ * the server works it out once per request and passes it down, so the page hydrates with the same month.
+ */
+export function currentMonth(now = new Date()): string {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
 }
 
 export function invitationLink(origin: string, token: string): string {

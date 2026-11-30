@@ -24,6 +24,6 @@ export default async function InvitePage() {
           googleEnabled={Boolean(getGoogleAuthConfig() && process.env.DATABASE_URL)} name={user?.name ?? ''} />
       </section>
     </main>
-    <footer className="site-footer"><span>The Shelf · Monthly game swap</span></footer>
+    <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>
   </div>;
 }

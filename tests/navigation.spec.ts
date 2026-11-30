@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { previewMonth } from './preview-month';
 
 const routes = [
   { path: '/collection', label: 'Communal shelf', heading: 'The communal shelf', title: 'The communal shelf | The Shelf' },
@@ -43,7 +44,7 @@ test('navigation updates history and shares club activity between pages', async 
   await expect(page).toHaveURL('/room/maya');
   await expect(page.getByRole('heading', { name: 'Maya’s room', exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'A Short Hike', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'See October’s games draw', exact: true }).click();
+  await page.getByRole('link', { name: `See ${previewMonth}’s games draw`, exact: true }).click();
   await expect(page).toHaveURL('/month');
   await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();

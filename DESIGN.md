@@ -1,6 +1,6 @@
 ---
 name: The Shelf
-description: A cozy shared bedroom shelf for a private monthly game swap.
+description: A cozy shared bedroom shelf for a private club that shares games, films and music each month.
 colors:
   paper: "oklch(97% 0.012 80)"
   surface: "oklch(99% 0.006 80)"
@@ -252,7 +252,7 @@ Fraunces gives the brand, page title, selected game, and monthly reveal a soft b
 - **Title:** the selected-game title uses the frontmatter title role; it becomes 29px on phones. Other serif titles range from 25px to 32px according to their surface.
 - **Body:** 14px DM Sans is the base. Paragraph line height is 1.65; quotes use 1.8, and form textareas use 1.6. The draw explanation is limited to 55ch.
 - **Label:** enabled action text is 12px at weight 500. Form labels and supporting metadata use 10–12px; supporting quotes become 13px on phones.
-- **Navigation:** 13px by default, weight 600 when active; 11px below 800px, then 12px when the phone navigation takes its own row.
+- **Navigation:** 13px by default, weight 600 when active; 11px below 800px, then 12px when the phone navigation takes its own row (11px at 360px and below). Labels never wrap.
 - **Admin hierarchy:** the page title remains responsive Fraunces at 28–40px; card section titles use 21px Fraunces. Operational copy, metadata, field labels, statuses, counts, and actions render at a 12px minimum in the admin shell.
 
 **The Two Voices Rule.** Use Fraunces for named places, games, and ritual headings; use DM Sans for tasks, facts, and controls.
@@ -269,13 +269,13 @@ In Simple view, the shell is centered at a maximum width of 1600px, with 5% hori
 
 DVD cases remain stored spine-out in small groups; inspection reveals the recommendation on the physical back. In Simple view, the 2D shelf and the submission form pair a flexible room with a 302px details panel across a 22px gap. At 1120px and below, shell padding becomes 4%, the panel becomes 270px, and the gap becomes 16px. At 800px and below, shelf and monthly content become one column, with 2D details following the room and the game index expanding to full width. The header shrinks to 80px and main top padding to 32px.
 
-At 540px and below, shell padding is 20px, the header wraps navigation into its own 46px row within a 118px header, and welcome actions sit side by side. The shelf room is 420px tall; 2D case rows scroll horizontally with 62px cases, preserving recognizable covers. The toolbar stacks, footer stacks, and assignment artwork moves above its text. From 1450px, the room grows to 600px and details artwork to 245px high.
+At 540px and below, shell padding is 20px, the header wraps navigation into its own single-line 40px row within a 100px header, and welcome actions sit side by side. The shelf room is 420px tall; 2D case rows scroll horizontally with 62px cases, preserving recognizable covers. The toolbar stacks, footer stacks, and assignment artwork moves above its text. From 1450px, the room grows to 600px and details artwork to 245px high.
 
 In 3D, the shell fills `100dvh` with a 520px minimum height, clips overflow, and owns one persistent Canvas. The header sits 20px from the top and 28px from the sides, with a 64px height and 20px horizontal inset. Search/display controls sit at top 104px on the left; participation actions sit on the right. The central room remains pointer-accessible through noninteractive layout wrappers. Unit choices sit at bottom 68px; preview disclosure remains at the lower edge. The collection route retains a visually hidden semantic heading directly inside main, so it remains available to assistive technology while the shelf leads visually.
 
 Search expands into a paper overlay at top 162px, left 28px, with a 480px maximum width. Submission opens on the right at the same top edge with a 370px maximum width and bottom 68px. Month and people use internally scrolling route panels above the same room; the month panel reaches 920px, the people panel 650px. Below 1000px, month content becomes one column and its panel reaches 620px. Panel scrolling contains overscroll. Close links return to the shelf; opening a route panel focuses its heading, and Escape closes it when no case is being inspected.
 
-At 700px and below, the room header sits 12px from the edges and becomes 104px high with its own navigation row. Participation actions move to top 128px and search/display controls to 184px. Search and route/submission panels begin at 240px, with 12px side insets; route panels end 76px above the bottom. Unit choices move to bottom 80px and the arrows become bottom-edge controls. At 360px and below, navigation and unit spacing tighten. The room initially prefers 3D at every supported width when reduced motion is off and no saved Simple view choice exists. WebGL failure or reduced motion selects the complete semantic Simple view.
+At 700px and below, the room header sits 12px from the edges and becomes 92px high: a 52px brand row and a single-line 40px navigation row. Participation actions move to top 112px and search/display controls to 166px. Route and submission panels begin at 166px (112px over the overview, which has no action row) and search at 222px, with 12px side insets. Room panels end at `--room-bottom` (68px, or 52px on phones), above the preview notice and footer, and sit above the room's own controls; the preview notice shortens to one line on phones so panels keep that space. Between 701px and 1120px the room's participation actions stay side by side so the panel never covers them. Unit choices move to bottom 80px and the arrows become bottom-edge controls. At 360px and below, navigation and unit spacing tighten. The room initially prefers 3D at every supported width when reduced motion is off and no saved Simple view choice exists. WebGL failure or reduced motion selects the complete semantic Simple view.
 
 Case inspection fits within the remaining reading rectangle rather than the entire canvas. Insets are top/right/bottom/left: desktop `162/28/148/28px`, or `162/28/148/416px` during monthly presentation; phones use `128/12/148/12px`, or `128/12/330/12px` during monthly presentation. The camera-aligned case centers inside that rectangle and uses at most 94% of its width or height. Phone inspection hides the welcome actions and shelf toolbar; navigation and return controls remain reachable. During monthly case presentation, the phone panel docks near the bottom with a 220px maximum height and omits secondary headings/status/sidebar so the winner remains visible. The external Simple view control is hidden during phone inspection; a 44px-minimum-height Simple view button appears within the panel heading beside its title and close link, preserving the exit from 3D without covering the case.
 
@@ -329,7 +329,7 @@ Paper-filled inputs, textareas, and selects use 6px corners, a 1px divider borde
 
 ### Navigation
 
-The three destinations are text buttons. Active navigation combines green text, weight 600, and a 3px underline. Hover uses ink. On phones navigation occupies a separate full-width header row. The game index offers semantic pressed buttons, selected text underlining, and Arrow Left/Right, Home, and End selection.
+The five destinations (The room, Communal shelf, Your room, This month, Our people) are text links. Active navigation combines green text, weight 600, and a 3px underline. Hover uses ink. On phones navigation occupies a separate full-width header row on one line, with short visible labels (The room, Shelf, Your room, Month, People); each link's accessible name stays the full label, which contains the short one. The game index offers semantic pressed buttons, selected text underlining, and Arrow Left/Right, Home, and End selection.
 
 ### View Switch
 
@@ -343,7 +343,7 @@ In Simple view, the details panel is a flat cream surface with 12px corners and 
 
 Opaque paper makes search, submission, month, and people readable above the same room. Search has a close control, persistent field labels, a contributor filter, and a collapsed semantic title index. Opening search focuses its field; Escape restores focus to its opener. Selecting an indexed title closes search and brings its physical case forward. Submission keeps the shared draft and returns focus to its opener on close. Route panels use a close link to the shelf, a focused serif heading (30px desktop, 28px phone), and internal scrolling. Their shared depth treatment is separation from the scene, not an invitation to shadow every ordinary panel.
 
-Past months is a 760px panel, opened from a text link beside the month's heading or from the sage review reminder below it. Each month is a native disclosure (newest open) with a serif month name and a muted summary; each draw lists who received what as 56px covers (44px on phones) beside plain sentences, progress in words, and the shared review card with spoilers folded. The member's own assignment sits on a cream inset with its progress select and Write/Edit review action; a reminder link scrolls to it (instantly under reduced motion) and focuses it. The communal shelf is a second, collapsed disclosure of titles and contributors. Empty, loading, error and “Show earlier months” states are plain text with secondary buttons.
+Past months is a 760px panel, opened from a secondary “Past months” button (history icon) beside the month's heading, a “Look back at past months” link under the overview's call to action, or the sage review reminder in This month. Each month is a native disclosure (newest open) with a serif month name and a muted summary; each draw lists who received what as 56px covers (44px on phones) beside plain sentences, progress in words, and the shared review card with spoilers folded. The member's own assignment sits on a cream inset with its progress select and Write/Edit review action; a reminder link scrolls to it (instantly under reduced motion) and focuses it. The communal shelf is a second, collapsed disclosure of titles and contributors. Empty, loading, error and “Show earlier months” states are plain text with secondary buttons.
 
 ### Scene Loading
 
@@ -365,7 +365,7 @@ Draw feedback is inline so no notification covers Unwrap or Skip. Once revealed,
 
 ### Feedback
 
-In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. Keep the visible demo banner and contextual preview wording; visual documentation must not imply accounts, invitations, or shared persistence already exist.
+In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. Keep the visible demo banner and contextual preview wording (on phones in the room it reads “Local preview · Sample data · Saved on this device”); visual documentation must not imply accounts, invitations, or shared persistence already exist.
 
 ### Admin Operations Desk
 

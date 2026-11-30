@@ -11,14 +11,20 @@ import { PANEL_CONTENT, PanelLink } from './room-panels';
 import { MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
-/** Places in the room are routes; panels pop over whichever place is showing (see room-panels). */
-const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] = [
-  { href: '/', label: 'The room' },
-  { href: '/collection', label: 'Communal shelf' },
-  { href: '/room', label: 'Your room' },
-  { panel: 'month' },
-  { panel: 'people' },
+/**
+ * Places in the room are routes; panels pop over whichever place is showing (see room-panels).
+ * `short` is the visible label on phones, where the tabs share one line; the full label stays the
+ * link's accessible name and contains the short one.
+ */
+const navigation: (({ href: string; label: string } | { panel: RoomPanelId }) & { short: string })[] = [
+  { href: '/', label: 'The room', short: 'The room' },
+  { href: '/collection', label: 'Communal shelf', short: 'Shelf' },
+  { href: '/room', label: 'Your room', short: 'Your room' },
+  { panel: 'month', short: 'Month' },
+  { panel: 'people', short: 'People' },
 ];
+const NavLabel = ({ label, short }: { label: string; short: string }) => label === short ? label
+  : <><span className="nav-full">{label}</span><span className="nav-short" aria-hidden="true">{short}</span></>;
 
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
@@ -71,11 +77,11 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
       <nav aria-label="Main navigation">
         {navigation.map(item => {
           if ('panel' in item) {
-            const active = shownPanel === item.panel;
-            return <PanelLink key={item.panel} panel={item.panel} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>{ROOM_PANELS[item.panel].title}</PanelLink>;
+            const active = shownPanel === item.panel, label = ROOM_PANELS[item.panel].title;
+            return <PanelLink key={item.panel} panel={item.panel} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} aria-label={label}><NavLabel label={label} short={item.short} /></PanelLink>;
           }
           const active = !overlay && (item.href === '/room' ? ownRoom : pathname === item.href);
-          return <Link key={item.href} href={item.href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
+          return <Link key={item.href} href={item.href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} aria-label={item.label} onClick={() => { setShowForm(false); setPanel(null); }}><NavLabel label={item.label} short={item.short} /></Link>;
         })}
       </nav>
       <div className="header-profile"><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
@@ -92,7 +98,9 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       {!home && !editingDesign && isLocked && shownPanel === 'month' && <p className="draw-state" id="draw-state">{lockNotice}</p>}
 
-      {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
+      {/* Phones in the room get the one-line version, so panels keep their space above it. */}
+      {preview && <div className="demo-banner">{home ? <span>Local preview · Sample collection · Saved on this device</span>
+        : <><span className="demo-banner-full">Local preview. Members and recommendations are sample data. Changes are saved on this device.</span><span className="demo-banner-short">Local preview · Sample data · Saved on this device</span></>}</div>}
 
       {routePanel && immersive ? <section hidden={!!overlay} className={panelClass(routePanel)} aria-labelledby={overlay ? undefined : 'room-panel-title'}>
         <div className="room-panel-heading"><h1 id={overlay ? undefined : 'room-panel-title'} ref={overlay ? undefined : panelHeading} tabIndex={-1}>{ROOM_PANELS[routePanel].title}</h1><Link href="/collection" className="icon-button" aria-label="Close panel and return to the shelf"><X size={20} /></Link></div>

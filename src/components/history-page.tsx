@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useClub } from './club-provider';
 import Cover from './cover';
+import { LocalTime } from './local-time';
 import { NOUN, PROGRESS_LABEL } from './month-page';
 import { ReviewCard, ReviewDialog } from './review-form';
 import { PROGRESS_STATES } from '@/lib/club-api';
@@ -11,7 +12,7 @@ import { historyMonthName, type HistoryAssignment, type HistoryDraw, type Histor
 import { MEDIA_UNITS } from '@/lib/media';
 import { needsReview } from '@/lib/reviews';
 
-const formatDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+const DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
 const assignmentAnchor = (id: string) => `past-assignment-${id}`;
 
 /** One person's assignment in a past draw: what, from whom, how far they got and their review. */
@@ -77,13 +78,16 @@ function PastDraw({ draw, nameOf, memberOf }: { draw: HistoryDraw; nameOf: (id: 
 }
 
 function PastRound({ round, open, onToggle, nameOf, memberOf }: { round: HistoryRound; open: boolean; onToggle: (open: boolean) => void; nameOf: (id: string) => string; memberOf: (id: string) => Member | undefined }) {
+  // The server's month for this request, so the year is dropped the same way in both renders.
+  const { currentMonth } = useClub();
+  const today = new Date(`${currentMonth}T12:00:00Z`);
   const ran = round.draws.filter(draw => draw.status === 'drawn' || draw.status === 'archived');
   const reviews = round.draws.reduce((total, draw) => total + draw.reviews.length, 0);
   return <li className="past-round">
     <details open={open} onToggle={event => onToggle(event.currentTarget.open)}>
-      <summary><h2>{historyMonthName(round.month)}</h2>
+      <summary><h2>{historyMonthName(round.month, today)}</h2>
         <span className="past-round-summary">{ran.length ? `${ran.map(draw => MEDIA_UNITS[draw.mediaType].label.toLowerCase()).join(', ')} · ${reviews} ${reviews === 1 ? 'review' : 'reviews'}` : 'No draws ran'}</span></summary>
-      <p className="past-round-meta">{round.title} · Revealed {formatDate(round.revealAt)}</p>
+      <p className="past-round-meta">{round.title} · Revealed <LocalTime value={round.revealAt} options={DATE} /></p>
       {round.draws.map(draw => <PastDraw key={draw.id} draw={draw} nameOf={nameOf} memberOf={memberOf} />)}
     </details>
   </li>;
