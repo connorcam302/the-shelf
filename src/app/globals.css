@@ -483,6 +483,17 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .room-shell { position: relative; isolation: isolate; width: 100%; max-width: none; height: 100dvh; min-height: 520px; margin: 0; padding: 0; overflow: hidden; background: var(--room-wall); }
 .room-world { position: absolute; inset: 0; z-index: 0; }
 .room-world > .scene-wrap { inset: 0; }
+/* Moving between rooms: the old room pushes in and dims to the wall (ease-in, 320ms), the next is
+   swapped in behind the veil, then settles from slightly further back as the veil lifts (620ms). */
+.room-world > .scene-wrap { transform-origin: 50% 56%; transition: transform 620ms var(--ease); }
+.room-world[data-passage='leaving'] > .scene-wrap { transform: scale(1.05); transition: transform 320ms cubic-bezier(.55, 0, .8, .35); }
+.room-world[data-passage='arriving'] > .scene-wrap { transform: scale(.975); transition: none; }
+.room-passage { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: var(--room-wall); opacity: 0; pointer-events: none; transition: opacity 620ms var(--ease); }
+.room-passage span { font-family: 'Fraunces', Georgia, serif; font-size: clamp(22px, 3vw, 30px); font-weight: 500; color: var(--ink); opacity: 0; transform: translateY(6px); transition: opacity 240ms var(--ease), transform 240ms var(--ease); }
+.room-world[data-passage='leaving'] > .room-passage { opacity: 1; transition: opacity 320ms cubic-bezier(.55, 0, .8, .35); }
+.room-world[data-passage='arriving'] > .room-passage { opacity: 1; transition: none; }
+.room-world[data-passage='arriving'] > .room-passage span { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .room-world > .scene-wrap, .room-passage, .room-passage span { transform: none !important; transition: none !important; } }
 .room-shell > .site-header { position: absolute; top: 20px; left: 28px; right: 28px; z-index: 10; height: 64px; padding: 0 20px; background: var(--paper); border: 0; border-radius: 10px; }
 .room-shell > .site-header nav { gap: 28px; }
 .room-shell > .site-header nav a.active::after { bottom: 0; }
@@ -613,12 +624,13 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .home-intro h1 { max-width: none; font-size: clamp(36px, 4.1vw, 60px); font-weight: 500; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
 .home-swap { min-height: 48px; margin-top: 26px; padding: 14px 21px; gap: 20px; font-size: 13px; pointer-events: auto; }
 .home-shelves { position: absolute; top: calc(58% + min(11vw, 155px)); left: 7%; right: 7%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; pointer-events: auto; }
-.home-shelves a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 66px; padding: 8px; text-decoration: none; border-radius: 7px; }
-.home-shelves a > span:first-child { display: flex; align-items: center; gap: 16px; font-family: 'Fraunces', Georgia, serif; font-size: 24px; }
+.home-shelves :is(a, button) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 66px; padding: 8px; text-decoration: none; border-radius: 7px; }
+.home-shelves :is(a, button) > span:first-child { display: flex; align-items: center; gap: 16px; font-family: 'Fraunces', Georgia, serif; font-size: 24px; }
 .home-shelf-count { font-size: 11px; color: var(--ink); }
-.home-shelves a:hover { background: var(--paper); }
-.home-shelves a:hover svg { transform: translateX(3px); }
+.home-shelves :is(a, button):hover { background: var(--paper); }
+.home-shelves :is(a, button):hover svg { transform: translateX(3px); }
 .home-shelves svg { transition: transform 180ms var(--ease); }
+.room-shelves button { border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 .home-shell .demo-banner { position: absolute; bottom: 30px; right: 48px; left: auto; z-index: 4; max-width: none; padding: 0; margin: 0; background: transparent; color: var(--ink); font-size: 10px; border-radius: 0; }
 .home-shell .site-footer { display: none; }
 .home-simple-room { position: absolute; top: 43%; bottom: 26%; left: 8%; right: 8%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12%; align-items: end; }
@@ -637,8 +649,8 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .home-intro h1 { max-width: none; font-size: clamp(29px, 7.5vw, 42px); line-height: 1.18; }
   .home-swap { margin-top: 22px; padding: 13px 17px; font-size: 12px; gap: 16px; }
   .home-shelves { left: 3%; right: 3%; gap: 4px; top: calc(58% + 13vw); }
-  .home-shelves a { gap: 7px; padding: 8px 4px; }
-  .home-shelves a > span:first-child { font-size: 20px; gap: 8px; }
+  .home-shelves :is(a, button) { gap: 7px; padding: 8px 4px; }
+  .home-shelves :is(a, button) > span:first-child { font-size: 20px; gap: 8px; }
   .home-shelves svg { width: 14px; }
   .home-shelf-count { font-size: 10px; }
   .home-shell .demo-banner { bottom: 22px; left: 24px; right: 24px; font-size: 9px; text-align: left; }
@@ -655,20 +667,20 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 }
 @media (prefers-reduced-motion: reduce) {
   .home-shelves svg { transition: none; }
-  .home-shelves a:hover svg { transform: none; }
+  .home-shelves :is(a, button):hover svg { transform: none; }
 }
 
 /* The 3D overview pins each shelf link to the floor in front of its cabinet. */
 :root[data-room-labels="anchored"] .home-shelves { position: fixed; inset: 0; display: block; pointer-events: none; }
-:root[data-room-labels="anchored"] .home-shelves a { position: absolute; pointer-events: auto; transform: translate(-50%, 0); background: oklch(97% .012 85 / .72); backdrop-filter: blur(6px); }
-:root[data-room-labels="anchored"] .home-shelves a:nth-child(1) { left: clamp(72px, var(--room-label-game-x), calc(100vw - 72px)); top: var(--room-label-game-y); }
-:root[data-room-labels="anchored"] .home-shelves a:nth-child(2) { left: clamp(72px, var(--room-label-film-x), calc(100vw - 72px)); top: var(--room-label-film-y); }
-:root[data-room-labels="anchored"] .home-shelves a:nth-child(3) { left: clamp(72px, var(--room-label-music-x), calc(100vw - 72px)); top: var(--room-label-music-y); }
+:root[data-room-labels="anchored"] .home-shelves :is(a, button) { position: absolute; pointer-events: auto; transform: translate(-50%, 0); background: oklch(97% .012 85 / .72); backdrop-filter: blur(6px); }
+:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(1) { left: clamp(72px, var(--room-label-game-x), calc(100vw - 72px)); top: var(--room-label-game-y); }
+:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(2) { left: clamp(72px, var(--room-label-film-x), calc(100vw - 72px)); top: var(--room-label-film-y); }
+:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(3) { left: clamp(72px, var(--room-label-music-x), calc(100vw - 72px)); top: var(--room-label-music-y); }
 /* Phones: too narrow to stagger, so one row level with the floor's front edge. */
 @media (max-width: 700px) {
   :root[data-room-labels="anchored"] .home-shelves { position: fixed; inset: auto 3% auto 3%; top: var(--room-label-film-y); display: grid; pointer-events: auto; }
-  :root[data-room-labels="anchored"] .home-shelves a { position: static; transform: none; min-height: 0; gap: 3px; padding: 6px 4px; }
-  :root[data-room-labels="anchored"] .home-shelves a > span:first-child { font-size: 18px; gap: 6px; }
+  :root[data-room-labels="anchored"] .home-shelves :is(a, button) { position: static; transform: none; min-height: 0; gap: 3px; padding: 6px 4px; }
+  :root[data-room-labels="anchored"] .home-shelves :is(a, button) > span:first-child { font-size: 18px; gap: 6px; }
 }
 /* While the camera pulls back out of a shelf, the home copy waits, then fades in. */
 .home-intro, .home-shelves { transition: opacity .45s var(--ease); }

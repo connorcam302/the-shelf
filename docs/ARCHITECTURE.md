@@ -45,7 +45,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | --- | --- | --- |
 | `/` | `home-page.tsx` | The room overview (3D zoomed out, or a simple landing in 2D). |
 | `/collection` | `shelf-page.tsx` | The communal shelf: this month's picks for each draw. Browse games/films/music and inspect cases. |
-| `/room`, `/room/[memberId]` | `room-page.tsx` + `shelf-page.tsx` + `room-editor.tsx` | A member's room and own shelves. In your own room you add and take off items, and customise colours and furniture on a floor plan. |
+| `/room`, `/room/[memberId]` | `room-page.tsx` + `shelf-page.tsx` + `room-editor.tsx` | A member's room and own shelves. In 3D it opens on the whole room (`atShelf` false in `ClubProvider`, reset on entering each room); floor labels take you up to a shelf. In your own room you add and take off items, and customise colours and furniture on a floor plan. |
 | `/month` | `month-page.tsx` + `monthly-reveal.tsx` | The games, films and music draws: join each, run it, unwrap the assignment, swap one you've already had, track progress and notes. Opens as a panel over the room in 3D. |
 | `/people` | `people-page.tsx` | Members directory. Also a panel over the room. |
 | `/login` | `app/login/page.tsx` | Google sign-in. |
@@ -71,7 +71,7 @@ Key points:
 - **One canvas for the whole app.** `RoomWorld` lives in the shell, so client navigation never tears down WebGL. Routes that need custom scene choreography (e.g. the monthly reveal) render `<RoomPresentation …/>` (`club-scene.tsx`), which pushes props into `ClubProvider.scenePresentation`; `RoomWorld` uses those instead of its defaults and restores them on unmount. Don't add a second `<Canvas>`.
 - **Client-only 3D.** `ShelfScene` is imported with `ssr: false`. If it throws, `SceneBoundary` falls back to Simple view (`changeView('2d')`).
 - **3D vs Simple view.** `view` is `'3d' | '2d'`, persisted in `localStorage['game-shelf-view']`. 3D is chosen on first load only when WebGL2 is available and `prefers-reduced-motion` is off; turning reduced motion on later switches to Simple view (`club-provider.tsx`). Every workflow must work in Simple view — it is a first-class path, not a fallback (see `PRODUCT.md` accessibility principles).
-- **Scene pieces.** `shelf-scene.tsx` owns the camera, cases and inspection; `shelf-dressing.tsx`, `media-dressing.tsx` and `room-furnishings.tsx` are static set dressing; geometry constants are in `src/lib/shelf-layout.ts`; camera travel easing is `cameraJourney()` in `src/lib/media.ts`. The canvas is demand-rendered, so animations must invalidate frames rather than assume a render loop.
+- **Scene pieces.** `shelf-scene.tsx` owns the camera, cases and inspection; `shelf-dressing.tsx`, `media-dressing.tsx` and `room-furnishings.tsx` are static set dressing; geometry constants are in `src/lib/shelf-layout.ts`; camera travel easing is `cameraJourney()` in `src/lib/media.ts`. The canvas is demand-rendered, so animations must invalidate frames rather than assume a render loop. Changing whose room is shown (`roomOwnerId`) plays `useRoomPassage()` in `room-world.tsx`: it holds the previous room's props while a veil covers the scene, swaps, and lifts once `ShelfScene` reports via `onLoadingChange` that the new cases are ready.
 
 ## Client state and persistence
 

@@ -107,6 +107,8 @@ export type ShelfProps = {
   teasedId?: string | null;
   interactive?: boolean;
   onReady?: () => void;
+  /** Told whenever the scene starts or finishes assembling a new set of cases behind its loader. */
+  onLoadingChange?: (loading: boolean) => void;
   labels?: ShelfLabels;
   /** The room's paint and furniture; the default room when absent. */
   design?: RoomDesign;
@@ -1007,6 +1009,8 @@ export default function ShelfScene(props: ShelfProps) {
   const onSceneReady = useCallback(() => { setRenderedGames(props.games); props.onReady?.(); }, [props.games, props.onReady]);
   const progress = (loaded + Number(renderedGames === props.games)) / (assetCount + 1) * 100;
   useEffect(() => { if (!loading) props.onReady?.(); }, [loading, props.onReady]);
+  const { onLoadingChange } = props;
+  useEffect(() => { onLoadingChange?.(loading); }, [loading, onLoadingChange]);
   const sceneElement = useRef<HTMLDivElement>(null);
   // Returning home from a shelf: hide the home copy before the route's first
   // paint. The camera clears this once it has pulled back to the room.
