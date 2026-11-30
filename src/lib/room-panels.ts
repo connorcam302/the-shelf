@@ -10,6 +10,7 @@
 export const ROOM_PANELS = {
   month: { href: '/month', title: 'This month', className: 'month-panel' },
   people: { href: '/people', title: 'Our people', className: 'people-panel' },
+  history: { href: '/history', title: 'Past months', className: 'history-panel' },
 } as const satisfies Record<string, { href: `/${string}`; title: string; className: string }>;
 
 export type RoomPanelId = keyof typeof ROOM_PANELS;

@@ -12,6 +12,8 @@ import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
 import { REVIEWABLE_PROGRESS, parseReview, type ClubReview, type ReviewInput } from '@/lib/reviews';
 import { DEFAULT_ROOM_DESIGN, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
+import { mergeHistory, reviewsDue, updateHistoryAssignment, type ClubHistory, type HistoryResponse, type PastReviewDue } from '@/lib/history';
+import { demoHistory } from '@/lib/demo-history';
 
 export type RecommendationDraft = { title: string; creator: string; catalogGame: GameSearchResult | null; platforms: string[]; hours: string; note: string; coverFile: File | null };
 const emptyDraft = (type: MediaType = 'game'): RecommendationDraft => ({ title: '', creator: '', catalogGame: null, platforms: ['PC'], hours: type === 'game' ? '10' : type === 'film' ? '120' : '45', note: '', coverFile: null });
@@ -51,7 +53,12 @@ type LocalState = {
   consumed: Partial<Record<MediaType, string[]>>; unwrapped: Partial<Record<MediaType, boolean>>; design: RoomDesign | null;
   /** The preview member's review of each draw's assignment. */
   reviews?: Partial<Record<MediaType, ClubReview>>;
+  /** The preview member's progress and reviews on the sample past months, by assignment ID. */
+  past?: LocalPast;
 };
+type LocalPast = { progress: Record<string, string>; reviews: Record<string, ClubReview> };
+/** Past months: not loaded, loading, loaded, or the last load failed. */
+export type HistoryStatus = 'idle' | 'loading' | 'ready' | 'error';
 /** The pre-rooms local save, which had one round-level game draw. */
 type LegacyState = { seedVersion?: number; collectionSeedVersion?: number; games: Game[]; joined?: boolean; removedNominations?: RemovedNomination[] };
 
@@ -90,6 +97,12 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [localUnwrapped, setLocalUnwrapped] = useState<Partial<Record<MediaType, boolean>>>({});
   const [localReviews, setLocalReviews] = useState<Partial<Record<MediaType, ClubReview>>>({});
   const [localDesign, setLocalDesign] = useState<RoomDesign | null>(null);
+  const [localPast, setLocalPast] = useState<LocalPast>({ progress: {}, reviews: {} });
+  /** Past months from the history API, loaded when first shown (club mode). */
+  const [loadedHistory, setLoadedHistory] = useState<{ roundId: string | null; history: ClubHistory } | null>(null);
+  const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
+  /** A past assignment the Past months panel should bring into view, e.g. from a review reminder. */
+  const [historyTarget, setHistoryTarget] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<MediaType>('game');
   const [drafts, setDrafts] = useState<Partial<Record<MediaType, RecommendationDraft>>>({});
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -189,6 +202,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
               setLocalDraws(state.draws); setLocalProgress(state.progress ?? {}); setLocalNotes(state.notes ?? {});
               setLocalConsumed(state.consumed ?? {}); setLocalUnwrapped(state.unwrapped ?? {});
               setLocalReviews(state.reviews && typeof state.reviews === 'object' ? state.reviews : {});
+              if (state.past && typeof state.past.progress === 'object' && typeof state.past.reviews === 'object') setLocalPast({ progress: state.past.progress ?? {}, reviews: state.past.reviews ?? {} });
               const design = roomDesignOrDefault(state.design);
               setLocalDesign(state.design ? design : null);
             } else {
@@ -222,10 +236,41 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   useEffect(() => {
     if (!ready || !preview) return;
     const state: LocalState = { roomsVersion: 1, games: localCollection, removedNominations, draws: localDraws, progress: localProgress,
-      notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign, reviews: localReviews };
+      notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign, reviews: localReviews, past: localPast };
     try { localStorage.setItem(storageKey, JSON.stringify(state)); }
     catch { setMessage('Your browser storage is full. These changes are available for this session only.'); }
-  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, localReviews, removedNominations, ready, storageKey, preview]);
+  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, localReviews, localPast, removedNominations, ready, storageKey, preview]);
+
+  // Past months. The preview shows its sample months with this device's own changes; a member's
+  // club loads them from the history API when the panel first opens, and again after a new round.
+  const previewHistory = useMemo(() => {
+    if (!preview) return null;
+    let history = demoHistory();
+    for (const [id, progress] of Object.entries(localPast.progress)) history = updateHistoryAssignment(history, id, { progress });
+    for (const [id, review] of Object.entries(localPast.reviews)) history = updateHistoryAssignment(history, id, { review });
+    return history;
+  }, [preview, localPast]);
+  const currentRoundId = snapshot?.round?.id ?? null;
+  const history = preview ? previewHistory : loadedHistory?.roundId === currentRoundId ? loadedHistory.history : null;
+  const pastReviewsDue: PastReviewDue[] = preview ? reviewsDue(previewHistory?.rounds ?? [], PREVIEW_ID) : snapshot?.pastReviewsDue ?? [];
+
+  const historyRequest = useRef(false);
+  const loadHistory = useCallback(async (more = false) => {
+    if (mode !== 'club' || historyRequest.current) return;
+    const before = more ? loadedHistory?.history.rounds.at(-1)?.month.slice(0, 7) : undefined;
+    historyRequest.current = true;
+    setHistoryStatus('loading');
+    try {
+      const response = await fetch(`/api/club/history${before ? `?before=${before}` : ''}`, { cache: 'no-store' });
+      if (response.status === 401) { window.location.reload(); return; }
+      const result = await response.json().catch(() => ({})) as HistoryResponse;
+      if (!response.ok || !result.history) { setHistoryStatus('error'); return; }
+      const page = result.history;
+      setLoadedHistory(previous => ({ roundId: currentRoundId, history: more && previous?.roundId === currentRoundId ? mergeHistory(previous.history, page) : page }));
+      setHistoryStatus('ready');
+    } catch { setHistoryStatus('error'); }
+    finally { historyRequest.current = false; }
+  }, [mode, loadedHistory, currentRoundId]);
 
   // Unwrapping is a per-device presentation choice; the assignment itself lives in PostgreSQL.
   const assignmentIds = (snapshot?.assignments ?? []).map(assignment => assignment.id).join();
@@ -469,6 +514,43 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     return !!await send({ action: 'review', assignmentId: assignment.id, review });
   }
 
+  /** Applies a change to the member's own past assignment to the loaded history. */
+  function changeHistory(assignmentId: string, change: Parameters<typeof updateHistoryAssignment>[2]) {
+    setLoadedHistory(previous => previous && { ...previous, history: updateHistoryAssignment(previous.history, assignmentId, change) });
+  }
+
+  /** Progress on the member's own assignment in a past month, from Past months. */
+  async function setPastProgress(assignmentId: string, next: string): Promise<boolean> {
+    if (preview) { setLocalPast(previous => ({ ...previous, progress: { ...previous.progress, [assignmentId]: next } })); return true; }
+    if (!await send({ action: 'progress', assignmentId, progress: next as never })) return false;
+    changeHistory(assignmentId, { progress: next });
+    setMessage('Your progress was saved.');
+    return true;
+  }
+
+  /**
+   * The member's review of their own assignment in a past month; saving again edits it. Like this
+   * month's, it records the title as consumed. The database checks it is theirs and revealed.
+   */
+  async function savePastReview(assignmentId: string, type: MediaType, input: ReviewInput): Promise<boolean> {
+    const draw = history?.rounds.flatMap(round => round.draws).find(entry => entry.assignments.some(candidate => candidate.id === assignmentId));
+    const assignment = draw?.assignments.find(entry => entry.id === assignmentId);
+    if (!draw || !assignment || assignment.recipientId !== meId) return false;
+    const review = parseReview(input, type);
+    if (typeof review === 'string') { setMessage(review); return false; }
+    if (!REVIEWABLE_PROGRESS.includes(assignment.progress)) { setMessage('Mark it finished or stopped before reviewing it.'); return false; }
+    const saved: ClubReview = { ...review, assignmentId, reviewerId: meId, pickId: assignment.pickId, mediaType: type, updatedAt: new Date().toISOString() };
+    if (preview) {
+      const item = draw.picks.find(pick => pick.id === assignment.pickId);
+      setLocalPast(previous => ({ ...previous, reviews: { ...previous.reviews, [assignmentId]: saved } }));
+      if (item) setLocalConsumed(previous => ({ ...previous, [type]: [...new Set([...(previous[type] ?? []), normalizeTitle(item.title)])] }));
+      return true;
+    }
+    if (!await send({ action: 'review', assignmentId, review })) return false;
+    changeHistory(assignmentId, { review: saved });
+    return true;
+  }
+
   async function saveRoom(design: RoomDesign): Promise<boolean> {
     if (preview) { setLocalDesign(design); return true; }
     return !!await send({ action: 'save-room', design });
@@ -513,7 +595,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets,
-    saveReview };
+    saveReview,
+    // Past months.
+    history, historyStatus: preview ? 'ready' as HistoryStatus : historyStatus, loadHistory, pastReviewsDue, setPastProgress, savePastReview, historyTarget, setHistoryTarget };
 }
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);

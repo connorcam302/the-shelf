@@ -79,7 +79,7 @@ try {
   const page = await context.newPage();
   await mkdir('.impeccable/review/auth', { recursive: true });
 
-  for (const path of ['/', '/collection', '/month', '/people']) {
+  for (const path of ['/', '/collection', '/month', '/people', '/history']) {
     const response = await context.request.get(path, { maxRedirects: 0 });
     assert.equal(response.status(), 307);
     assert.equal(new URL(response.headers().location, baseUrl).pathname, '/login');
@@ -87,6 +87,7 @@ try {
   }
   assert.equal((await context.request.get('/api/games?q=Hades')).status(), 401);
   assert.equal((await context.request.get('/api/club')).status(), 401);
+  assert.equal((await context.request.get('/api/club/history')).status(), 401);
   assert.equal((await context.request.post('/api/club', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: '{"action":"join"}' })).status(), 401);
   assert.equal((await context.request.post('/api/invitations/accept', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: '{"token":"x"}' })).status(), 401);
   await page.goto('/login?next=/month');
@@ -139,7 +140,7 @@ try {
   await context.addCookies([originalCookie]);
   await page.setViewportSize({ width: 1440, height: 900 });
   // Signed in is not the same as invited: every club page shows a gate and no club data.
-  for (const route of ['/', '/collection', '/month', '/people']) {
+  for (const route of ['/', '/collection', '/month', '/people', '/history']) {
     await page.goto(route);
     await page.getByRole('heading', { name: 'You’re not a member yet', exact: true }).waitFor();
   }

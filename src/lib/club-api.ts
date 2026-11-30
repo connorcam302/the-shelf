@@ -1,6 +1,7 @@
 import type { Game, Member } from './club';
 import { MEDIA_TYPES, type MediaType } from './media';
 import { parseReview, type ClubReview, type ReviewInput } from './reviews';
+import type { PastReviewDue } from './history';
 
 // Shared by the member API routes and ClubProvider. The client never sends an
 // actor, contributor, club or round ID: the server derives them from the session.
@@ -75,6 +76,8 @@ export type ClubSnapshot = {
   draws: ClubDraw[];
   /** The actor's own assignments, only once each draw is revealed. */
   assignments: ClubAssignment[];
+  /** The actor's own finished or stopped assignments in earlier rounds that still need a review (at most 10). */
+  pastReviewsDue: PastReviewDue[];
   /** Organizers only. */
   invitations: ClubInvitation[] | null;
 };

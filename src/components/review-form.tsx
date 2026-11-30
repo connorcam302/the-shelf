@@ -6,7 +6,7 @@ import { useClub } from './club-provider';
 import type { Game, Member } from '@/lib/club';
 import type { MediaType } from '@/lib/media';
 import { MAX_HOURS_PLAYED, MAX_RATING, REVIEW_AMOUNTS, REVIEW_MAX_LENGTH, amountLabel, parseReview, ratingLabel,
-  type ClubReview, type ReviewAmount } from '@/lib/reviews';
+  type ClubReview, type ReviewAmount, type ReviewInput } from '@/lib/reviews';
 
 const VERB: Record<MediaType, { did: string; consumed: string }> = {
   game: { did: 'play', consumed: 'played' },
@@ -49,7 +49,9 @@ function StarRating({ value, onChange }: { value: number | null; onChange: (valu
  * consumed, so it won't be drawn for the member again; saving again edits the review. It opens when
  * mounted: render it only while the member is reviewing.
  */
-export function ReviewDialog({ onClose, mediaType, item, existing }: { onClose: () => void; mediaType: MediaType; item: Game; existing: ClubReview | null }) {
+export function ReviewDialog({ onClose, mediaType, item, existing, onSave }: { onClose: () => void; mediaType: MediaType; item: Game; existing: ClubReview | null;
+  /** Saves somewhere other than this month's assignment of `mediaType` (a past month's, from history). */
+  onSave?: (review: ReviewInput) => Promise<boolean> }) {
   const { saveReview, busy, setMessage } = useClub();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -73,7 +75,7 @@ export function ReviewDialog({ onClose, mediaType, item, existing }: { onClose: 
     const review = parseReview({ rating, body, amount, hoursPlayed: hours.trim() === '' ? null : Number(hours), recommend, spoiler }, mediaType);
     if (typeof review === 'string') { setError(review); return; }
     setError('');
-    if (await saveReview(review, mediaType)) {
+    if (await (onSave ? onSave(review) : saveReview(review, mediaType))) {
       onClose();
       setMessage(existing ? 'Your review was updated.' : `Thanks. Your review is saved, and ${item.title} won’t be drawn for you again.`);
     }

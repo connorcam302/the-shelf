@@ -1,12 +1,12 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, DrizzleQueryError, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { assignmentReviews, assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, roomLayouts, rounds,
   shelfItems, users } from '@/db/schema';
 import type { Member } from '@/lib/club';
 import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot, type PerMember } from '@/lib/club-api';
 import { MEDIA_TYPES } from '@/lib/media';
-import type { ClubReview } from '@/lib/reviews';
+import { REVIEWABLE_PROGRESS, type ClubReview } from '@/lib/reviews';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, insertRound, toGame } from './club-repository';
 
@@ -51,6 +51,13 @@ export async function acceptInvitation(sessionToken: string, token: string, plat
 const invitationStatus = (row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
   row.acceptedAt ? 'accepted' : row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= Date.now() ? 'expired' : 'pending';
 
+/** A review row, shaped for the UI. */
+export const toReview = (row: typeof assignmentReviews.$inferSelect): ClubReview => ({
+  assignmentId: row.assignmentId, reviewerId: row.reviewerId, pickId: row.pickId, mediaType: row.mediaType, rating: row.rating,
+  body: row.body, amount: row.amount as ClubReview['amount'], hoursPlayed: row.hoursPlayed, recommend: row.recommend, spoiler: row.spoiler,
+  updatedAt: row.updatedAt.toISOString(),
+});
+
 type Membership = { clubId: string; clubName: string; role: 'organizer' | 'member' };
 
 export async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
@@ -79,7 +86,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName }, me: { id: actorId, role: membership.role }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
-      round: null, draws: [], assignments: [], invitations: null,
+      round: null, draws: [], assignments: [], pastReviewsDue: [], invitations: null,
     };
     const [round] = await transaction.select().from(rounds).where(eq(rounds.clubId, membership.clubId)).orderBy(desc(rounds.month)).limit(1);
     if (round) {
@@ -96,11 +103,6 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
       // RLS shows reviews to the club only once their draw is revealed (009).
       const reviewRows = drawIds.length ? await transaction.select().from(assignmentReviews).where(inArray(assignmentReviews.drawId, drawIds))
         .orderBy(asc(assignmentReviews.createdAt), asc(assignmentReviews.assignmentId)) : [];
-      const toReview = (row: typeof reviewRows[number]): ClubReview => ({
-        assignmentId: row.assignmentId, reviewerId: row.reviewerId, pickId: row.pickId, mediaType: row.mediaType, rating: row.rating,
-        body: row.body, amount: row.amount as ClubReview['amount'], hoursPlayed: row.hoursPlayed, recommend: row.recommend, spoiler: row.spoiler,
-        updatedAt: row.updatedAt.toISOString(),
-      });
       snapshot.draws = MEDIA_TYPES.flatMap(type => drawRows.filter(row => row.draw.mediaType === type)).map(({ draw, open, revealed }): ClubDraw => ({
         id: draw.id, mediaType: draw.mediaType, perMember: draw.perMember, status: draw.status, open, revealed,
         participantIds: participantRows.filter(row => row.drawId === draw.id).map(row => row.userId),
@@ -125,6 +127,17 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
           // Notes about an item swapped away stay with that item, out of the current assignment.
           notes: notes.filter(note => note.assignmentId === row.id && note.pickId === row.pickId).map(({ id, body, spoiler }) => ({ id, body, spoiler })) };
       });
+      // Earlier months' own assignments, finished or stopped but not reviewed: the month page nudges
+      // towards them in Past months. Only the actor's own, revealed ones (assignment_read, 008).
+      snapshot.pastReviewsDue = (await transaction.select({ assignmentId: assignments.id, roundId: rounds.id, roundTitle: rounds.title,
+        mediaType: draws.mediaType, title: drawPicks.title, progress: assignments.progress }).from(assignments)
+        .innerJoin(draws, eq(draws.id, assignments.drawId)).innerJoin(rounds, eq(rounds.id, draws.roundId))
+        .innerJoin(drawPicks, eq(drawPicks.id, assignments.pickId))
+        .leftJoin(assignmentReviews, eq(assignmentReviews.assignmentId, assignments.id))
+        .where(and(eq(assignments.recipientId, actorId), eq(assignments.clubId, membership.clubId), lt(rounds.month, round.month),
+          inArray(assignments.progress, [...REVIEWABLE_PROGRESS]), isNull(assignmentReviews.assignmentId),
+          sql`game_shelf_private.draw_revealed(${draws.id})`))
+        .orderBy(desc(rounds.month), asc(draws.mediaType)).limit(10));
     }
     if (membership.role === 'organizer') {
       const rows = await transaction.select({

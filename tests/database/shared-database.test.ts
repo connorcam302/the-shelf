@@ -249,9 +249,17 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.match((await runSeed()).stdout, /already exists/);
       assert.equal((await owner!.query('SELECT note FROM game_shelf.shelf_items WHERE id=$1', [demoItem])).rows[0].note, 'Preserved edit');
       assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf.shelf_items WHERE club_id=$1', [demoClub])).rows[0].n, before);
+      const demoRound = '00000000-0000-4000-8000-000000000002';
       const picks = (await owner!.query(`SELECT d.media_type, count(p.id)::int AS n FROM game_shelf.draws d LEFT JOIN game_shelf.draw_picks p ON p.draw_id = d.id
-        WHERE d.club_id=$1 GROUP BY 1 ORDER BY 1`, [demoClub])).rows;
+        WHERE d.round_id=$1 GROUP BY 1 ORDER BY 1`, [demoRound])).rows;
       assert.deepEqual(picks.map(row => row.n), [12, 12, 12], 'each demo communal shelf has three from each of four members');
+      // Two past months before it, revealed and reviewed, for Past months; seeded once.
+      const past = (await owner!.query(`SELECT r.month, count(DISTINCT a.id)::int AS assignments, count(DISTINCT v.assignment_id)::int AS reviews
+        FROM game_shelf.rounds r LEFT JOIN game_shelf.assignments a ON a.round_id = r.id LEFT JOIN game_shelf.assignment_reviews v ON v.assignment_id = a.id
+        WHERE r.club_id=$1 AND r.id <> $2 GROUP BY 1 ORDER BY 1 DESC`, [demoClub, demoRound])).rows;
+      assert.deepEqual(past.map(row => [row.assignments, row.reviews]), [[12, 7], [4, 4]]);
+      assert.equal((await owner!.query(`SELECT count(*)::int AS n FROM game_shelf.draws d JOIN game_shelf.rounds r ON r.id = d.round_id
+        WHERE r.club_id=$1 AND r.id <> $2 AND d.status NOT IN ('archived', 'skipped')`, [demoClub, demoRound])).rows[0].n, 0, 'past draws are closed');
     });
 
     await t.test('application refuses an owner connection that would bypass row security', async () => {

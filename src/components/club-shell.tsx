@@ -101,7 +101,8 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       {overlay && Overlay && <section className={panelClass(overlay)} aria-labelledby="room-panel-title"
         // Following a link out of a popped-over panel closes it, even when the link leads to the route already showing.
-        onClickCapture={event => { if ((event.target as Element).closest('a[href^="/"]')) setPanel(null); }}>
+        // Links to another panel (PanelLink) swap the panel themselves; closing here first would unmount the link mid-click.
+        onClickCapture={event => { const link = (event.target as Element).closest('a[href^="/"]'); if (link && !panelForPath(link.getAttribute('href')!.split(/[?#]/)[0])) setPanel(null); }}>
         <div className="room-panel-heading"><h1 id="room-panel-title" ref={panelHeading} tabIndex={-1}>{ROOM_PANELS[overlay].title}</h1><button type="button" className="icon-button" aria-label="Close panel" onClick={() => setPanel(null)}><X size={20} /></button></div>
         <Overlay />
       </section>}

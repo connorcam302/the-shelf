@@ -12,6 +12,7 @@ import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } 
 import { baseShare } from '@/lib/communal-shelf';
 import { needsReview } from '@/lib/reviews';
 import { ReviewCard, ReviewDialog } from './review-form';
+import { PanelLink } from './panel-link';
 
 const formatTime = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -23,7 +24,7 @@ export const NOUN: Record<MediaType, { one: string; a: string; many: string; con
   music: { one: 'album', a: 'an album', many: 'albums', consumed: 'heard', icon: Disc3 },
 };
 /** Progress is stored with the game words; films and albums read naturally. */
-const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
+export const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
   game: {},
   film: { Playing: 'Watching', Finished: 'Watched' },
   music: { Playing: 'Listening', Finished: 'Listened' },
@@ -201,6 +202,21 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   </div>;
 }
 
+/**
+ * An earlier month's assignment the member finished or stopped but never reviewed. The month page
+ * moves on when a new round opens, so this points back to it in Past months.
+ */
+function PastReviewReminder() {
+  const { pastReviewsDue, setHistoryTarget } = useClub();
+  const [first, ...others] = pastReviewsDue;
+  if (!first) return null;
+  return <aside className="review-reminder past-review-reminder" aria-labelledby="past-review-reminder-title">
+    <p id="past-review-reminder-title">You {first.progress === 'Finished' ? 'finished' : 'stopped'} <strong>{first.title}</strong>, your {NOUN[first.mediaType].one} from {first.roundTitle}, but haven’t reviewed it yet.
+      {others.length > 0 && ` ${others.length === 1 ? 'One more earlier assignment is' : `${others.length} more earlier assignments are`} waiting too.`} A quick review lets the club know how it went.</p>
+    <PanelLink panel="history" className="button secondary" onClick={() => setHistoryTarget(first.assignmentId)}>Review {first.title} in Past months</PanelLink>
+  </aside>;
+}
+
 export default function MonthPage() {
   const { preview, members, meId, draws, mediaType, changeMediaType, isOrganizer, round, roundName, roundTitle } = useClub();
   const draw = draws[mediaType];
@@ -209,7 +225,9 @@ export default function MonthPage() {
 
   return <section className="round-layout">
     <div className="round-column">
-      <div className="round-title"><div><h2>{round || preview ? `${roundName}’s draws` : 'This month’s draws'}</h2><p>{roundTitle}</p></div></div>
+      <div className="round-title"><div><h2>{round || preview ? `${roundName}’s draws` : 'This month’s draws'}</h2><p>{roundTitle}</p></div>
+        {(round || preview) && <PanelLink panel="history" className="text-button">Past months</PanelLink>}</div>
+      <PastReviewReminder />
       <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
         const Icon = NOUN[type].icon, entry = draws[type];
         const state = entry.status === 'drawn' ? (entry.assignment ? (needsReview(entry.assignment.progress, entry.assignment.review) ? 'Review it' : 'Yours to open') : 'Drawn') : entry.participantIds.includes(meId) ? 'You’re in' : entry.status === 'open' ? 'Open' : entry.status === 'closed' ? 'Closed' : '';
