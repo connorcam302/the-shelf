@@ -6,6 +6,7 @@ import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Membe
 import { DEFAULT_PER_MEMBER, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
 import { MEDIA_TYPES, mediaTypeOf, type MediaType } from '@/lib/media';
+import { parseReview, type ReviewInput } from '@/lib/reviews';
 import { withActor, type ActorTransaction } from './database';
 
 export class ClubDataError extends Error {
@@ -237,6 +238,25 @@ export async function rejectAssignment(actorId: string, assignmentId: string): P
   return withActor(actorId, async transaction => {
     const { rows } = await transaction.execute<{ pick: string }>(sql`SELECT game_shelf_private.reject_assignment(${assignmentId}) AS pick`);
     return rows[0].pick;
+  });
+}
+
+/**
+ * Saves the actor's review of their own revealed assignment, marked Finished or Stopped, and
+ * records its title as consumed so they are never drawn it again. Calling it again edits the
+ * review. save_review (migration 009) checks ownership, the reveal and the progress, and writes
+ * both rows in this transaction.
+ */
+export async function saveReview(actorId: string, assignmentId: string, input: ReviewInput): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const [assignment] = await transaction.select({ mediaType: draws.mediaType }).from(assignments)
+      .innerJoin(draws, eq(draws.id, assignments.drawId))
+      .where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
+    if (!assignment) throw new ClubDataError('Your assignment is unavailable until the reveal.', 403);
+    const review = parseReview(input, assignment.mediaType);
+    if (typeof review === 'string') throw new ClubDataError(review);
+    await transaction.execute(sql`SELECT game_shelf_private.save_review(${assignmentId}, ${review.rating}, ${review.body},
+      ${review.amount}, ${review.hoursPlayed}::integer, ${review.recommend}, ${review.spoiler})`);
   });
 }
 

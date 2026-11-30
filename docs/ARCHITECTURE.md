@@ -16,7 +16,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | --- | --- |
 | `src/app/` | Routes. Each club `page.tsx` is a thin server component that calls `requireMember()` and renders a client component from `src/components/`. |
 | `src/app/api/auth/[...all]/` | Better Auth handler (OAuth redirects, callback, session, sign-out). |
-| `src/app/api/club/` | Member API. `GET` returns the actor's club snapshot; `POST {action}` adds/removes shelf items, joins/leaves a media type's draw, sets its share size, draws, swaps a consumed assignment, saves progress/notes and room designs, opens rounds and manages invitations. Actor from the session only. |
+| `src/app/api/club/` | Member API. `GET` returns the actor's club snapshot; `POST {action}` adds/removes shelf items, joins/leaves a media type's draw, sets its share size, draws, swaps a consumed assignment, saves progress/notes, "finished it" reviews and room designs, opens rounds and manages invitations. Actor from the session only. |
 | `src/app/api/admin/` | Admin desk API. `GET` returns the admin snapshot; `POST {action}` creates/updates/links members, creates rounds, issues/revokes invitations and runs draws. Owner-granted admins only. |
 | `src/app/api/invitations/accept/` | `POST {token, platforms}`: accepts an invitation for the signed-in Google account. |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
@@ -27,7 +27,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/auth.ts` | Better Auth instance factory (`getAuth()`), bound to the shared `pg` pool. |
 | `src/lib/auth/` | Auth config from env (`config.ts`), session helpers (`server.ts`), safe redirect handling (`redirect.ts`), user shaping and storage keys (`user.ts`). |
 | `src/components/` | All client UI: shell, provider, pages, 3D scene parts. |
-| `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), communal-shelf sampling and swaps (`communal-shelf.ts`), room designs (`room-design.ts`), member API types and request validation (`club-api.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
+| `src/lib/` | Pure, testable logic and demo data: draw engine (`club.ts`), communal-shelf sampling and swaps (`communal-shelf.ts`), room designs (`room-design.ts`), member API types and request validation (`club-api.ts`), review validation and wording (`reviews.ts`), media types (`media.ts`), shelf geometry (`shelf-layout.ts`), reveal timing (`reveal.ts`), IGDB client (`igdb.ts`), demo catalogues. Unit tests sit next to them as `*.test.ts`. |
 | `src/server/` | Server-only DB access: pool + actor transactions (`database.ts`), club repository (`club-repository.ts`), artwork file store (`artwork-store.ts`, sharp + filesystem) and asset records (`artwork-repository.ts`), membership, invitations and snapshots (`club-membership.ts`), admin desk operations (`admin-repository.ts`), per-request member and admin access resolution (`club-access.ts`), page guard (`require-member.tsx`), API helpers (`member-api.ts`). |
 | `src/db/schema.ts` | Drizzle table mappings (types for queries only — not the source of truth for schema). |
 | `db/migrations/` | Numbered, checksummed SQL migrations. **Authoritative** schema, RLS, grants, triggers. |
@@ -46,7 +46,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `/` | `home-page.tsx` | The room overview (3D zoomed out, or a simple landing in 2D). |
 | `/collection` | `shelf-page.tsx` | The communal shelf: this month's picks for each draw. Browse games/films/music and inspect cases. |
 | `/room`, `/room/[memberId]` | `room-page.tsx` + `shelf-page.tsx` + `room-editor.tsx` | A member's room and own shelves. In your own room you add and take off items, and customise colours and furniture on a floor plan. |
-| `/month` | `month-page.tsx` + `monthly-reveal.tsx` | The games, films and music draws: join each, run it, unwrap the assignment, swap one you've already had, track progress and notes. Opens as a panel over the room in 3D. |
+| `/month` | `month-page.tsx` + `monthly-reveal.tsx` + `review-form.tsx` | The games, films and music draws: join each, run it, unwrap the assignment, swap one you've already had, track progress and notes, and review it when finished or stopped (a modal dialog over whatever is showing, with a reminder until it's done). Opens as a panel over the room in 3D. |
 | `/people` | `people-page.tsx` | Members directory. Also a panel over the room. |
 | `/login` | `app/login/page.tsx` | Google sign-in. |
 | `/admin` | `app/admin/page.tsx` + `admin-panel.tsx` | Club administration desk (Overview, People & access, Rounds). A 404 for anyone who isn't an owner-granted admin; it renders outside the room shell. |
@@ -83,7 +83,7 @@ Key points:
 | `club` | A verified session that resolves to a club member | A `ClubSnapshot` rendered by the layout, replaced by the snapshot every `/api/club` response returns. Re-fetched when the tab becomes visible. No club data in `localStorage`. |
 | `closed` | Signed out, not a member, or the club failed to load | None. The shell renders only the page (sign-in, invite or gate). Production never falls back to `preview`. |
 
-Components call provider actions (`setJoined`, `setDrawSize`, `addRecommendation`, `removeNomination`, `undoRemoval`, `runDraw`, `rejectAssignment`, `reveal`, `setProgress`, `addNote`, `saveRoom`, `createInvitation`, `revokeInvitation`, `openRound`; the draw actions take a media type) rather than setting state directly; each does the local thing in preview and calls the member API in club mode. Use `meId` (never `'you'`) to recognise the viewer, and `roundName`/`roundTitle` for month copy. The 3D scene receives contributor names and the viewer through the `labels` prop.
+Components call provider actions (`setJoined`, `setDrawSize`, `addRecommendation`, `removeNomination`, `undoRemoval`, `runDraw`, `rejectAssignment`, `reveal`, `setProgress`, `addNote`, `saveReview`, `saveRoom`, `createInvitation`, `revokeInvitation`, `openRound`; the draw actions take a media type) rather than setting state directly; each does the local thing in preview and calls the member API in club mode. Use `meId` (never `'you'`) to recognise the viewer, and `roundName`/`roundTitle` for month copy. The 3D scene receives contributor names and the viewer through the `labels` prop.
 
 Other `localStorage` keys: `game-shelf-view` (`'3d'`/`'2d'`) and `game-shelf-unwrapped:<assignment id>` (whether this device has played the unwrap presentation; the assignment itself lives in PostgreSQL).
 
@@ -107,7 +107,7 @@ The signed-in user is an identity. Club membership comes only from accepting an 
 
 - `getPool()` creates one global `pg` pool from `DATABASE_URL` (the restricted `game_shelf_runtime` role). The owner URL (`MIGRATION_DATABASE_URL`) is used only by migration/role scripts and tests.
 - `withActor(actorId, fn)` opens a transaction, asserts the connection is not an owner/superuser/RLS-bypassing role, sets the actor id transaction-locally, and passes a typed Drizzle transaction to `fn`. All member queries must go through that transaction so RLS applies.
-- `club-repository.ts` exposes the shelf, round, draw participation, communal-shelf, draw, swap, progress, notes and room-design operations, each taking an `actorId` first.
+- `club-repository.ts` exposes the shelf, round, draw participation, communal-shelf, draw, swap, progress, notes, review and room-design operations, each taking an `actorId` first.
 
 Schema changes: add a new numbered SQL file in `db/migrations/` and update `src/db/schema.ts` in the same change. Never edit an applied migration (its checksum is verified). There is no Drizzle Kit `push`/generate workflow.
 

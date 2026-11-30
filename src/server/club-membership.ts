@@ -1,11 +1,12 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
-import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, roomLayouts, rounds,
+import { assignmentReviews, assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, roomLayouts, rounds,
   shelfItems, users } from '@/db/schema';
 import type { Member } from '@/lib/club';
 import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot, type PerMember } from '@/lib/club-api';
 import { MEDIA_TYPES } from '@/lib/media';
+import type { ClubReview } from '@/lib/reviews';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, insertRound, toGame } from './club-repository';
 
@@ -92,10 +93,19 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         .from(drawParticipants).where(inArray(drawParticipants.drawId, drawIds)).orderBy(asc(drawParticipants.joinedAt)) : [];
       const pickRows = drawIds.length ? await transaction.select().from(drawPicks).where(inArray(drawPicks.drawId, drawIds))
         .orderBy(asc(drawPicks.position), asc(drawPicks.id)) : [];
+      // RLS shows reviews to the club only once their draw is revealed (009).
+      const reviewRows = drawIds.length ? await transaction.select().from(assignmentReviews).where(inArray(assignmentReviews.drawId, drawIds))
+        .orderBy(asc(assignmentReviews.createdAt), asc(assignmentReviews.assignmentId)) : [];
+      const toReview = (row: typeof reviewRows[number]): ClubReview => ({
+        assignmentId: row.assignmentId, reviewerId: row.reviewerId, pickId: row.pickId, mediaType: row.mediaType, rating: row.rating,
+        body: row.body, amount: row.amount as ClubReview['amount'], hoursPlayed: row.hoursPlayed, recommend: row.recommend, spoiler: row.spoiler,
+        updatedAt: row.updatedAt.toISOString(),
+      });
       snapshot.draws = MEDIA_TYPES.flatMap(type => drawRows.filter(row => row.draw.mediaType === type)).map(({ draw, open, revealed }): ClubDraw => ({
         id: draw.id, mediaType: draw.mediaType, perMember: draw.perMember, status: draw.status, open, revealed,
         participantIds: participantRows.filter(row => row.drawId === draw.id).map(row => row.userId),
         picks: pickRows.filter(row => row.drawId === draw.id).map(toGame),
+        reviews: revealed ? reviewRows.filter(row => row.drawId === draw.id).map(toReview) : [],
       }));
       const revealedIds = drawRows.filter(row => row.revealed).map(row => row.draw.id);
       // RLS already hides assignments before reveal; the explicit check keeps organizers' ordinary view private too.
@@ -108,8 +118,10 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         .orderBy(asc(playthroughNotes.createdAt), asc(playthroughNotes.id)) : [];
       snapshot.assignments = mine.map((row): ClubAssignment => {
         const draw = drawRows.find(entry => entry.draw.id === row.drawId)!.draw;
+        const reviewRow = reviewRows.find(entry => entry.assignmentId === row.id);
+        const review = reviewRow ? toReview(reviewRow) : null;
         return { id: row.id, drawId: row.drawId, mediaType: draw.mediaType, gameId: row.pickId, contributorId: row.contributorId,
-          progress: row.progress, canSwap: draw.status === 'drawn',
+          progress: row.progress, canSwap: draw.status === 'drawn' && !review, review,
           // Notes about an item swapped away stay with that item, out of the current assignment.
           notes: notes.filter(note => note.assignmentId === row.id && note.pickId === row.pickId).map(({ id, body, spoiler }) => ({ id, body, spoiler })) };
       });
