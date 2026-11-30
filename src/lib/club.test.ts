@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoGames, demoMembers, drawAssignments, generateAssignments, normalizeTitle, seededRandom, upgradeDemoGames,
+import { assignPairedItems, choosePairing, demoGames, demoMembers, drawAssignments, generateAssignments, normalizeTitle, seededRandom, upgradeDemoGames,
   DEFAULT_PAIRING_HISTORY_ROUNDS, DEMO_SEED_VERSION, type Assignment, type Game, type Member, type PastPairing } from './club';
 import { existsSync } from 'node:fs';
 
@@ -319,4 +319,70 @@ test('the repeat search limit bounds work without weakening hard rules or the mi
   assert.ok(stoppedEarly > 20 && minimalAnyway > 100, JSON.stringify({ stoppedEarly, minimalAnyway }));
   assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: -1 }), /zero or more/);
   assert.throws(() => drawAssignments([member('a'), member('b')], [game('a1', 'a'), game('b1', 'b')], { repeatSearchLimit: Number.NaN }), /zero or more/);
+});
+
+// ---- Pairing first: choosePairing, then assignPairedItems ----
+
+test('the pairing is chosen first: a derangement with a receivable, distinctly titled item reserved for each pair', () => {
+  const members = [member('a'), member('b'), member('c', ['Switch'])];
+  const games = [game('a1', 'a', 'Shared'), game('a2', 'a', 'Switch game', ['Switch']), game('b1', 'b', 'shared!'), game('b2', 'b', 'Other'), game('c1', 'c')];
+  for (let seed = 0; seed < 30; seed += 1) {
+    const { pairings, repeatedPairings, repeatsMinimal } = choosePairing(members, games, { random: seededRandom(seed) });
+    assert.deepEqual(pairings.map((p) => p.recipientId), ['a', 'b', 'c']);
+    assert.equal(new Set(pairings.map((p) => p.contributorId)).size, 3);
+    assert.ok(pairings.every((p) => p.recipientId !== p.contributorId));
+    // c can only play a's Switch game, so a gives to c.
+    assert.deepEqual(pairings.find((p) => p.recipientId === 'c'), { recipientId: 'c', contributorId: 'a', itemId: 'a2' });
+    const reserved = pairings.map((p) => games.find((g) => g.id === p.itemId)!);
+    assert.ok(reserved.every((g, i) => g.contributorId === pairings[i].contributorId));
+    assert.equal(new Set(reserved.map((g) => normalizeTitle(g.title))).size, 3);
+    assert.deepEqual(repeatedPairings, []);
+    assert.equal(repeatsMinimal, true);
+  }
+});
+
+test('a pairing is only made where the contributor has something the recipient can receive', () => {
+  // b has consumed everything a owns, so b can't be paired with a; with three people that leaves one cycle.
+  const members = [member('a'), member('b'), member('c')];
+  const games = [game('a1', 'a', 'Alpha'), game('b1', 'b'), game('c1', 'c')];
+  for (let seed = 0; seed < 20; seed += 1) {
+    const { pairings } = choosePairing(members, games, { consumedTitles: { b: [normalizeTitle('Alpha')] }, random: seededRandom(seed) });
+    assert.deepEqual(pairings.map((p) => `${p.recipientId}<${p.contributorId}`), ['a<b', 'b<c', 'c<a']);
+  }
+  assert.throws(() => choosePairing([member('a'), member('b')], [game('a1', 'a', 'Alpha'), game('b1', 'b')], { consumedTitles: { b: ['alpha'] } }), /No compatible game for b/);
+});
+
+test('items follow the pairing: each recipient gets a random receivable item from their paired contributor', () => {
+  const members = [member('a'), member('b'), member('c')];
+  const games = [game('a1', 'a'), game('a2', 'a'), game('a3', 'a', 'Xbox only', ['Xbox']), game('b1', 'b'), game('b2', 'b'), game('c1', 'c'), game('c2', 'c')];
+  const pairing = [{ recipientId: 'a', contributorId: 'c' }, { recipientId: 'b', contributorId: 'a' }, { recipientId: 'c', contributorId: 'b' }];
+  const fromA = new Set<string>();
+  for (let seed = 0; seed < 40; seed += 1) {
+    const assignments = assignPairedItems(members, games, pairing, { random: seededRandom(seed) })!;
+    assert.deepEqual(assignments.map((a) => `${a.recipientId}<${a.contributorId}`), ['a<c', 'b<a', 'c<b']);
+    assert.ok(assignments.every((a) => games.find((g) => g.id === a.gameId)!.contributorId === a.contributorId));
+    fromA.add(assignments[1].gameId);
+  }
+  assert.deepEqual([...fromA].sort(), ['a1', 'a2'], 'random among eligible, never an incompatible game');
+  // Unique titles: two contributors' only items share a title.
+  const clash = [game('a1', 'a', 'Same'), game('b1', 'b', 'same'), game('c1', 'c')];
+  assert.equal(assignPairedItems(members, clash, pairing), null);
+  // Not a pairing: someone gives to themselves, or a contributor gives twice.
+  assert.equal(assignPairedItems(members, games, [{ recipientId: 'a', contributorId: 'a' }, { recipientId: 'b', contributorId: 'c' }, { recipientId: 'c', contributorId: 'b' }]), null);
+  assert.equal(assignPairedItems(members, games, [{ recipientId: 'a', contributorId: 'b' }, { recipientId: 'b', contributorId: 'a' }, { recipientId: 'c', contributorId: 'a' }]), null);
+});
+
+test('equally good pairings are chosen at random, reproducibly with a seed', () => {
+  const members = ['a', 'b', 'c', 'd'].map((id) => member(id));
+  const games = members.flatMap((m) => [game(`${m.id}1`, m.id), game(`${m.id}2`, m.id)]);
+  const recentPairings = [past('a', 'b'), past('b', 'a')];
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 60; seed += 1) {
+    const result = choosePairing(members, games, { recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(result.repeatedPairings, []);
+    assert.deepEqual(choosePairing(members, games, { recentPairings, random: seededRandom(seed) }), result);
+    seen.add(result.pairings.map((p) => p.contributorId).join());
+  }
+  // Four of the nine derangements of four people avoid both a<b and b<a; each turns up.
+  assert.equal(seen.size, 4);
 });

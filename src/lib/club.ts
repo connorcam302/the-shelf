@@ -172,26 +172,37 @@ function shuffled<T>(items: T[], random: () => number): T[] {
 
 const pairingKey = (recipientId: string, contributorId: string) => JSON.stringify([recipientId, contributorId]);
 
-/** Size of a maximum bipartite matching (Kuhn's algorithm) from recipients (array index) to string keys. */
-function maximumMatching(edges: string[][]): number {
+/**
+ * A matching that gives every row (array index) its own key (Kuhn's algorithm), as key → row,
+ * or null when some row cannot be matched. Rows and keys are tried in the order given.
+ */
+function perfectMatching(edges: readonly (readonly string[])[]): Map<string, number> | null {
+  const { owner, size } = matchRows(edges);
+  return size === edges.length ? owner : null;
+}
+
+/** Size of a maximum bipartite matching from rows to keys. */
+const matchingSize = (edges: readonly (readonly string[])[]) => matchRows(edges).size;
+
+function matchRows(edges: readonly (readonly string[])[]): { owner: Map<string, number>; size: number } {
   const owner = new Map<string, number>();
-  function augment(recipient: number, seen: Set<string>): boolean {
-    for (const contributor of edges[recipient]) {
-      if (seen.has(contributor)) continue;
-      seen.add(contributor);
-      const current = owner.get(contributor);
+  function augment(row: number, seen: Set<string>): boolean {
+    for (const key of edges[row]) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const current = owner.get(key);
       if (current === undefined || augment(current, seen)) {
-        owner.set(contributor, recipient);
+        owner.set(key, row);
         return true;
       }
     }
     return false;
   }
   let size = 0;
-  for (let recipient = 0; recipient < edges.length; recipient += 1) {
-    if (augment(recipient, new Set())) size += 1;
+  for (let row = 0; row < edges.length; row += 1) {
+    if (augment(row, new Set())) size += 1;
   }
-  return size;
+  return { owner, size };
 }
 
 /**
@@ -242,7 +253,7 @@ function minimumAssignmentCost(costs: number[][]): number {
   return total;
 }
 
-type Candidate = { game: Game; title: string; repeat?: PastPairing };
+type Candidate = { game: Game; title: string };
 
 const NOUNS: Record<MediaType, { one: string; many: string }> = {
   game: { one: 'game', many: 'games' },
@@ -267,10 +278,31 @@ export function generateAssignments(members: Member[], games: Game[], options: D
 }
 
 /**
- * Finds a complete draw that satisfies every hard rule and, among those, repeats as few
- * recent recipient→contributor pairings as possible. Throws without a partial result.
+ * One recipient→contributor pair of a draw's pairing. itemId is an item from the contributor that
+ * the recipient can receive, reserved so that every recipient has one and no two share a title.
  */
-export function drawAssignments(members: Member[], games: Game[], options: DrawOptions = {}): DrawResult {
+export type Pairing = { recipientId: string; contributorId: string; itemId: string };
+
+export type PairingResult = {
+  /** In the order of the members passed in. */
+  pairings: Pairing[];
+  /** Recent pairings this pairing repeats, each with its most recent occurrence. */
+  repeatedPairings: PastPairing[];
+  /** As DrawResult.repeatsMinimal. */
+  repeatsMinimal: boolean;
+};
+
+type Pool = {
+  mediaType: MediaType;
+  random: () => number;
+  /** Per recipient, per contributor: the contributor's items the recipient can receive, shuffled. */
+  receivable: Map<string, Map<string, Candidate[]>>;
+  repeatOf: (recipientId: string, contributorId: string) => PastPairing | undefined;
+  historyRounds: number;
+};
+
+/** Validates a draw's inputs and works out who can receive what. Throws the draw's explainable errors. */
+function preparePool(members: readonly Member[], games: readonly Game[], options: DrawOptions): Pool {
   const random = options.random ?? Math.random;
   const mediaType = options.mediaType ?? 'game';
   const noun = NOUNS[mediaType];
@@ -303,88 +335,123 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
       recent.set(key, { recipientId: pairing.recipientId, contributorId: pairing.contributorId, roundsAgo: pairing.roundsAgo });
     }
   }
-  const candidates = new Map(members.map((member) => {
+  const receivable = new Map(members.map((member) => {
     const consumed = options.consumedTitles?.[member.id];
-    const compatible: Candidate[] = shuffled(activeGames.filter((game) => canReceive(member, game, mediaType, consumed)), random).map((game) => ({ game, title: normalizeTitle(game.title), repeat: recent.get(pairingKey(member.id, game.contributorId)) }));
-    // Fresh pairings first; when a repeat is needed, try the least recent one first.
-    compatible.sort((a, b) => (a.repeat ? historyRounds + 1 - a.repeat.roundsAgo : 0) - (b.repeat ? historyRounds + 1 - b.repeat.roundsAgo : 0));
-    return [member.id, compatible];
+    const byContributor = new Map<string, Candidate[]>();
+    for (const game of shuffled(activeGames.filter((game) => canReceive(member, game, mediaType, consumed)), random)) {
+      if (!byContributor.has(game.contributorId)) byContributor.set(game.contributorId, []);
+      byContributor.get(game.contributorId)!.push({ game, title: normalizeTitle(game.title) });
+    }
+    return [member.id, byContributor];
   }));
-  const stranded = members.filter((member) => candidates.get(member.id)?.length === 0);
+  const stranded = members.filter((member) => receivable.get(member.id)!.size === 0);
   if (stranded.length) {
     throw new Error(mediaType === 'game'
       ? `No compatible game for ${stranded.map((member) => member.name).join(', ')}. Add a game from another person on a platform they can play.`
       : `No ${noun.one} for ${stranded.map((member) => member.name).join(', ')} that they haven’t already seen or heard. Add more ${noun.many} from other people.`);
   }
+  return { mediaType, random, receivable, historyRounds, repeatOf: (recipientId, contributorId) => recent.get(pairingKey(recipientId, contributorId)) };
+}
 
+function impossibleDraw(mediaType: MediaType): Error {
+  const noun = NOUNS[mediaType];
+  return new Error(mediaType === 'game'
+    ? 'A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.'
+    : `A fair draw is not possible with this shelf. Add different ${noun.many}, then try again. Nobody has been assigned ${noun.one === 'album' ? 'an album' : 'a film'}.`);
+}
+
+/**
+ * Step one of a draw: who gets whose media. Chooses a recipient→contributor pairing in which
+ * nobody gets their own, every member gives to exactly one other and receives from exactly one,
+ * and each recipient is paired only with a contributor who has something they can receive
+ * (`canReceive`), with distinct titles across the whole pairing. Among such pairings it repeats as
+ * few recent pairings as possible (options.recentPairings within options.historyRounds), chosen at
+ * random among equally good ones. Each pair carries one reserved item proving it can be drawn.
+ * Throws the draw's explainable errors when no pairing exists.
+ */
+export function choosePairing(members: Member[], items: Game[], options: DrawOptions = {}): PairingResult {
+  const pool = preparePool(members, items, options);
+  const { random, receivable, repeatOf, historyRounds } = pool;
+  const weight = (repeat: PastPairing | undefined) => repeat ? historyRounds + 1 - repeat.roundsAgo : 0;
+  // Contributors each recipient may be paired with: fresh pairings first; when a repeat is needed,
+  // the least recent one first; otherwise in random order.
+  const contributorsFor = new Map(members.map((member) => {
+    const contributors = shuffled([...receivable.get(member.id)!.keys()], random);
+    contributors.sort((a, b) => weight(repeatOf(member.id, a)) - weight(repeatOf(member.id, b)));
+    return [member.id, contributors];
+  }));
+  const titlesFor = new Map(members.map((member) => [member.id, new Map([...receivable.get(member.id)!].map(([contributorId, candidates]) =>
+    [contributorId, [...new Set(candidates.map(({ title }) => title))]]))]));
   const order = shuffled(members, random);
-  // Search for a complete draw that repeats at most `maxRepeats` recent pairings.
+
   let steps = 0;
   let stepLimit = Infinity;
   const exhausted = Symbol('repeat search limit');
-  function solve(maxRepeats: number): { recipientId: string; candidate: Candidate }[] | null {
+  /** A pairing that repeats at most `maxRepeats` recent pairings, with a title for each recipient. */
+  function solve(maxRepeats: number): { paired: Map<string, string>; titleOf: Map<string, string> } | null {
+    const paired = new Map<string, string>();
+    const titleOf = new Map<string, string>();
     const usedContributors = new Set<string>();
     const usedTitles = new Set<string>();
-    const chosen: { recipientId: string; candidate: Candidate }[] = [];
     function search(remaining: Member[], budget: number): boolean {
       if (!remaining.length) return true;
       steps += 1;
       if (steps > stepLimit) throw exhausted;
       const options = remaining.map((member) => ({
         member,
-        choices: candidates.get(member.id)!.filter((candidate) =>
-          !usedContributors.has(candidate.game.contributorId) && !usedTitles.has(candidate.title) &&
-          (!candidate.repeat || budget > 0),
-        ),
+        choices: contributorsFor.get(member.id)!.flatMap((contributorId) => {
+          if (usedContributors.has(contributorId) || (budget <= 0 && repeatOf(member.id, contributorId))) return [];
+          const titles = titlesFor.get(member.id)!.get(contributorId)!.filter((title) => !usedTitles.has(title));
+          return titles.length ? [{ contributorId, titles }] : [];
+        }),
       }));
+      if (options.some(({ choices }) => !choices.length)) return false;
       // Prune with relaxations of the three-way recipient/contributor/title matching. Ignoring titles,
-      // every completion is a perfect recipient→contributor assignment, so it repeats at least as many
-      // pairings as the cheapest one (fresh pair 0, repeat-only pair 1). Every completion also needs
-      // perfect recipient→title and contributor→title matchings.
-      const contributorIds = [...new Set(options.flatMap(({ choices }) => choices.map(({ game }) => game.contributorId)))];
-      if (contributorIds.length < remaining.length) return false;
-      const fewestRepeats = minimumAssignmentCost(options.map(({ choices }) => contributorIds.map((contributorId) => {
-        const pair = choices.filter(({ game }) => game.contributorId === contributorId);
-        return !pair.length ? Infinity : pair.some((choice) => !choice.repeat) ? 0 : 1;
-      })));
+      // every completion is a perfect assignment of the remaining recipients to free contributors, so
+      // it repeats at least as many pairings as the cheapest one (fresh 0, repeat 1). Every completion
+      // also needs perfect recipient→title and contributor→title matchings.
+      const columns = [...new Set(options.flatMap(({ choices }) => choices.map(({ contributorId }) => contributorId)))];
+      if (columns.length < remaining.length) return false;
+      const fewestRepeats = minimumAssignmentCost(options.map(({ member, choices }) => columns.map((id) =>
+        !choices.some(({ contributorId }) => contributorId === id) ? Infinity : repeatOf(member.id, id) ? 1 : 0)));
       if (fewestRepeats > budget) return false;
-      if (maximumMatching(options.map(({ choices }) => [...new Set(choices.map(({ title }) => title))])) < remaining.length) return false;
-      // Every participant contributes exactly once, so each unused contributor also needs its own title.
+      if (matchingSize(options.map(({ choices }) => [...new Set(choices.flatMap(({ titles }) => titles))])) < remaining.length) return false;
       const titlesByContributor = new Map<string, Set<string>>();
       for (const { choices } of options) {
-        for (const { game, title } of choices) {
-          if (!titlesByContributor.has(game.contributorId)) titlesByContributor.set(game.contributorId, new Set());
-          titlesByContributor.get(game.contributorId)!.add(title);
+        for (const { contributorId, titles } of choices) {
+          if (!titlesByContributor.has(contributorId)) titlesByContributor.set(contributorId, new Set());
+          for (const title of titles) titlesByContributor.get(contributorId)!.add(title);
         }
       }
-      if (maximumMatching([...titlesByContributor.values()].map((titles) => [...titles])) < remaining.length) return false;
-      // Pick the recipient with the fewest currently valid choices first.
+      if (matchingSize([...titlesByContributor.values()].map((titles) => [...titles])) < remaining.length) return false;
+      // Pair the recipient with the fewest currently valid contributors first; contributors in their
+      // (fresh-first, otherwise random) order, then that contributor's titles in random order.
       options.sort((a, b) => a.choices.length - b.choices.length);
       const next = options[0];
       const rest = remaining.filter((member) => member.id !== next.member.id);
-      for (const candidate of next.choices) {
-        usedContributors.add(candidate.game.contributorId);
-        usedTitles.add(candidate.title);
-        chosen.push({ recipientId: next.member.id, candidate });
-        if (search(rest, budget - (candidate.repeat ? 1 : 0))) return true;
-        chosen.pop();
-        usedTitles.delete(candidate.title);
-        usedContributors.delete(candidate.game.contributorId);
+      for (const { contributorId, titles } of next.choices) {
+        paired.set(next.member.id, contributorId);
+        usedContributors.add(contributorId);
+        for (const title of titles) {
+          titleOf.set(next.member.id, title);
+          usedTitles.add(title);
+          if (search(rest, budget - (repeatOf(next.member.id, contributorId) ? 1 : 0))) return true;
+          usedTitles.delete(title);
+          titleOf.delete(next.member.id);
+        }
+        usedContributors.delete(contributorId);
+        paired.delete(next.member.id);
       }
       return false;
     }
-    return search(order, maxRepeats) ? chosen : null;
+    return search(order, maxRepeats) ? { paired, titleOf } : null;
   }
 
   let best = solve(members.length);
-  if (!best) {
-    throw new Error(mediaType === 'game'
-      ? 'A fair draw is not possible with these submissions. Add different titles or games on more shared platforms, then try again. Nobody has been assigned a game.'
-      : `A fair draw is not possible with this shelf. Add different ${noun.many}, then try again. Nobody has been assigned ${noun.one === 'album' ? 'an album' : 'a film'}.`);
-  }
-  // The first draw already prefers fresh pairings. Keep asking for a draw with fewer repeats;
-  // the first impossible request proves the current draw uses the fewest possible.
-  const repeatsIn = (draw: NonNullable<typeof best>) => draw.filter(({ candidate }) => candidate.repeat).length;
+  if (!best) throw impossibleDraw(pool.mediaType);
+  // The first pairing already prefers fresh pairs. Keep asking for one with fewer repeats;
+  // the first impossible request proves the current pairing uses the fewest possible.
+  const repeatsIn = ({ paired }: NonNullable<typeof best>) => [...paired].filter(([recipientId, contributorId]) => repeatOf(recipientId, contributorId)).length;
   const limit = options.repeatSearchLimit ?? DEFAULT_REPEAT_SEARCH_LIMIT;
   if (!(limit >= 0)) throw new Error('The repeat search limit must be zero or more.');
   steps = 0;
@@ -400,11 +467,57 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
     if (error !== exhausted) throw error;
     repeatsMinimal = false;
   }
-  const byRecipient = new Map(best.map((choice) => [choice.recipientId, choice.candidate]));
-  const ordered = members.map((member) => ({ recipientId: member.id, candidate: byRecipient.get(member.id)! }));
+  const { paired, titleOf } = best;
+  const reserved = new Map(members.map((member) => [member.id, receivable.get(member.id)!.get(paired.get(member.id)!)!
+    .find((candidate) => candidate.title === titleOf.get(member.id))!.game.id]));
+  const pairings = members.map((member) => ({ recipientId: member.id, contributorId: paired.get(member.id)!, itemId: reserved.get(member.id)! }));
   return {
-    assignments: ordered.map(({ recipientId, candidate }) => ({ recipientId, contributorId: candidate.game.contributorId, gameId: candidate.game.id })),
-    repeatedPairings: ordered.flatMap(({ candidate }) => candidate.repeat ? [{ ...candidate.repeat }] : []),
+    pairings,
+    repeatedPairings: pairings.flatMap(({ recipientId, contributorId }) => {
+      const repeat = repeatOf(recipientId, contributorId);
+      return repeat ? [{ ...repeat }] : [];
+    }),
     repeatsMinimal,
   };
+}
+
+/**
+ * Step three of a draw: gives each recipient one item, chosen at random, from their paired
+ * contributor's items that they can receive, with no title given to two recipients. Returns null
+ * when `pairing` is not a complete pairing of `members` (everyone gives once and receives once,
+ * never their own) or no such choice exists.
+ */
+export function assignPairedItems(members: Member[], items: Game[], pairing: readonly Pick<Pairing, 'recipientId' | 'contributorId'>[],
+  options: Pick<DrawOptions, 'mediaType' | 'consumedTitles' | 'random'> = {}): Assignment[] | null {
+  const random = options.random ?? Math.random;
+  const mediaType = options.mediaType ?? 'game';
+  const ids = new Set(members.map((member) => member.id));
+  const contributorOf = new Map(pairing.map(({ recipientId, contributorId }) => [recipientId, contributorId]));
+  if (ids.size !== members.length || pairing.length !== members.length || contributorOf.size !== members.length
+    || new Set(pairing.map(({ contributorId }) => contributorId)).size !== members.length
+    || pairing.some(({ recipientId, contributorId }) => recipientId === contributorId || !ids.has(recipientId) || !ids.has(contributorId))) return null;
+  const order = shuffled(members, random);
+  const eligible = order.map((member) => shuffled(items.filter((item) => item.contributorId === contributorOf.get(member.id)
+    && canReceive(member, item, mediaType, options.consumedTitles?.[member.id])), random));
+  const titles = perfectMatching(eligible.map((list) => [...new Set(list.map((item) => normalizeTitle(item.title)))]));
+  if (!titles) return null;
+  const chosen = new Map<string, Game>();
+  for (const [title, index] of titles) chosen.set(order[index].id, eligible[index].find((item) => normalizeTitle(item.title) === title)!);
+  return members.map((member) => {
+    const item = chosen.get(member.id)!;
+    return { recipientId: member.id, contributorId: item.contributorId, gameId: item.id };
+  });
+}
+
+/**
+ * Finds a complete draw in two steps: first the pairing (`choosePairing`), which repeats as few
+ * recent recipient→contributor pairings as possible, then one item per recipient from their paired
+ * contributor (`assignPairedItems`). Throws without a partial result.
+ */
+export function drawAssignments(members: Member[], games: Game[], options: DrawOptions = {}): DrawResult {
+  const { pairings, repeatedPairings, repeatsMinimal } = choosePairing(members, games, options);
+  // The reserved items already form a valid choice, so a random one always exists.
+  const assignments = assignPairedItems(members, games, pairings, options)
+    ?? pairings.map(({ recipientId, contributorId, itemId }) => ({ recipientId, contributorId, gameId: itemId }));
+  return { assignments, repeatedPairings, repeatsMinimal };
 }

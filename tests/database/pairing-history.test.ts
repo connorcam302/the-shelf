@@ -132,6 +132,42 @@ test('database draws avoid recent pairings within each club’s configured windo
       assert.deepEqual(draw.repeatedPairings, []);
       assert.ok([cycleA, cycleB].some(cycle => cycle.join() === named(draw.assignments).join()));
     });
+
+    await t.test('communal shelves are built pairing-first from the club history, whoever changes them (010)', async () => {
+      await setPairingHistoryRounds(alice, club, 3);
+      const june = await openRound(6);
+      const juneDraw = await gameDraw(june.id);
+      // Members may not read each other's pairings, but the shelf builder gets the club's history,
+      // limited to this open draw's participants and its window.
+      const historyFor = (actor: string) => withActor(actor, transaction => transaction.execute<{ recipient_id: string; contributor_id: string; rounds_ago: number }>(
+        sql`SELECT * FROM game_shelf_private.draw_pairing_history(${juneDraw})`));
+      const forBob = await historyFor(bob);
+      assert.deepEqual(forBob.rows.map(row => row.rounds_ago).sort(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
+      await assert.rejects(historyFor(outsider), /unavailable/);
+      await setDrawParticipation(carol, 'game', false);
+      assert.ok((await historyFor(bob)).rows.every(row => row.recipient_id !== carol && row.contributor_id !== carol));
+      await setDrawParticipation(carol, 'game', true);
+      // Carol now only plays on Switch, and only one of Alice's eight games runs there. Every
+      // re-selection pairs Carol with Alice first, so Alice's one-item share is always that game.
+      await owner!.query("UPDATE game_shelf.users SET platforms = '{Switch}' WHERE id = $1", [carol]);
+      for (let index = 0; index < 6; index += 1) {
+        await addShelfItem(alice, { title: `PC only ${index}`, cover: '', platforms: ['PC'], hours: 5, note: 'Worth playing.', color: '#405b4e' });
+      }
+      await addShelfItem(alice, { title: 'Switch only', cover: '', platforms: ['Switch'], hours: 5, note: 'Worth playing.', color: '#405b4e' });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await setDrawParticipation(bob, 'game', false);
+        await setDrawParticipation(bob, 'game', true);
+        const picks = (await owner!.query('SELECT title, contributor_id FROM game_shelf.draw_picks WHERE draw_id = $1', [juneDraw])).rows;
+        assert.equal(picks.length, 3);
+        assert.deepEqual(picks.filter(pick => pick.contributor_id === alice).map(pick => pick.title), ['Switch only']);
+      }
+      const result = await drawType(alice, 'game', june.id);
+      const toCarol = (await owner!.query('SELECT p.title FROM game_shelf.assignments a JOIN game_shelf.draw_picks p ON p.id = a.pick_id WHERE a.draw_id = $1 AND a.recipient_id = $2', [juneDraw, carol])).rows;
+      assert.deepEqual(toCarol.map(row => row.title), ['Switch only']);
+      assert.equal(result.repeatsMinimal, true);
+      // After the draw, the shelf builder's history is closed for this draw.
+      assert.equal((await historyFor(bob)).rows.length, 0);
+    });
   } finally {
     await closeDatabase();
     process.env.DATABASE_URL = previousUrl;
