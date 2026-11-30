@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import sharp from 'sharp';
-import { ARTWORK_MAX_BYTES, artworkUrls, handleArtworkRequest, handleArtworkUpload, readBodyWithLimit, sniffArtworkType, type ArtworkHandlerDeps, type ArtworkStore } from './artwork';
+import { ARTWORK_MAX_BYTES, ARTWORK_UPLOAD_LIMITS, artworkUrls, createSlidingWindowLimiter, handleArtworkRequest, handleArtworkUpload, readBodyWithLimit, sniffArtworkType, type ArtworkHandlerDeps, type ArtworkStore } from './artwork';
 import { artworkKey, createFileArtworkStore } from '../server/artwork-store';
 
 const ORIGIN = 'https://shelf.test';
@@ -181,4 +181,68 @@ test('stored artwork is served with private immutable caching, and only for vali
   }
   const outsider = await handleArtworkRequest(new Request(`${ORIGIN}/x`), { key, variant: 'display.webp' }, deps({ canRead: async () => false }));
   assert.equal(outsider.status, 404);
+});
+
+test('the sliding-window limiter enforces each window per key and reports when a slot frees', () => {
+  let clock = 1_000_000;
+  const limiter = createSlidingWindowLimiter([{ max: 3, windowMs: 60_000 }, { max: 5, windowMs: 3_600_000 }], () => clock);
+  for (let i = 0; i < 3; i += 1) { assert.deepEqual(limiter.take('ada'), { allowed: true }); clock += 10_000; }
+  // Uploads at 0s, 10s and 20s: the first leaves the one-minute window at 60s, 30s from now.
+  assert.deepEqual(limiter.take('ada'), { allowed: false, retryAfterSeconds: 30 });
+  assert.deepEqual(limiter.take('grace'), { allowed: true }, 'other members are unaffected');
+  // Refused attempts are not counted, so retrying after Retry-After succeeds.
+  clock += 30_000;
+  assert.deepEqual(limiter.take('ada'), { allowed: true });
+  clock += 60_000;
+  assert.deepEqual(limiter.take('ada'), { allowed: true });
+  // Five within the hour (at 0, 10, 20, 60 and 120 seconds): the hourly window now decides, freeing when the first upload is an hour old.
+  const denied = limiter.take('ada');
+  assert.equal(denied.allowed, false);
+  assert.equal(!denied.allowed && denied.retryAfterSeconds, 3600 - 120);
+  clock += 3_600_000;
+  assert.deepEqual(limiter.take('ada'), { allowed: true });
+});
+
+test('the configured artwork limits allow a burst of 20 per 10 minutes and 100 per day', () => {
+  let clock = 0;
+  const limiter = createSlidingWindowLimiter(ARTWORK_UPLOAD_LIMITS, () => clock);
+  for (let i = 0; i < 20; i += 1) assert.equal(limiter.take('ada').allowed, true);
+  assert.deepEqual(limiter.take('ada'), { allowed: false, retryAfterSeconds: 600 });
+  for (let burst = 1; burst < 5; burst += 1) {
+    clock += 10 * 60 * 1000;
+    for (let i = 0; i < 20; i += 1) assert.equal(limiter.take('ada').allowed, true, `burst ${burst}, upload ${i}`);
+  }
+  clock += 10 * 60 * 1000;
+  const daily = limiter.take('ada');
+  assert.equal(daily.allowed, false);
+  assert.equal(!daily.allowed && daily.retryAfterSeconds, 24 * 60 * 60 - 50 * 60);
+});
+
+test('rate-limited uploads get 429 with Retry-After and a readable message, before the body is read', async () => {
+  let clock = 0;
+  const limiter = createSlidingWindowLimiter([{ max: 2, windowMs: 10 * 60 * 1000 }], () => clock);
+  let member = 'ada';
+  const limited = deps({ takeUploadSlot: async () => limiter.take(member) });
+  assert.equal((await handleArtworkUpload(upload(jpeg), limited)).status, 201);
+  assert.equal((await handleArtworkUpload(upload(png), limited)).status, 201);
+
+  const request = upload(jpeg);
+  const refused = await handleArtworkUpload(request, limited);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.headers.get('retry-after'), '600');
+  assert.equal(refused.headers.get('cache-control'), 'private, no-store');
+  assert.match((await refused.json()).error, /uploaded a lot of cover art recently\. Try again in about 10 minutes\./);
+  assert.equal(request.bodyUsed, false, 'the body is not read once the limit is hit');
+
+  member = 'grace';
+  assert.equal((await handleArtworkUpload(upload(webp), limited)).status, 201, 'limits are per member');
+  member = 'ada';
+  clock += 10 * 60 * 1000;
+  assert.equal((await handleArtworkUpload(upload(webp), limited)).status, 201, 'the window slides');
+
+  // Members are identified first: refused sessions never consume a slot.
+  let taken = 0;
+  const counting = deps({ access: async () => 'not-member', takeUploadSlot: async () => { taken += 1; return { allowed: true }; } });
+  assert.equal((await handleArtworkUpload(upload(jpeg), counting)).status, 403);
+  assert.equal(taken, 0);
 });

@@ -1,5 +1,5 @@
 import 'server-only';
-import type { ArtworkAccess, ArtworkHandlerDeps } from '@/lib/artwork';
+import { ARTWORK_UPLOAD_LIMITS, createSlidingWindowLimiter, type ArtworkAccess, type ArtworkHandlerDeps } from '@/lib/artwork';
 import { getSiteOrigin } from '@/lib/auth/config';
 import { canActorReadArtwork, recordMemberArtworkAsset } from '@/server/artwork-repository';
 import { getArtworkStore } from '@/server/artwork-store';
@@ -21,6 +21,10 @@ const ACCESS: Record<Awaited<ReturnType<typeof getClubAccess>>['kind'], ArtworkA
   preview: 'signed-out',
 };
 
+// One process serves the club (a single Dokploy container), so upload counts are
+// kept in memory: they reset on restart and would not be shared across replicas.
+const uploadLimiter = createSlidingWindowLimiter(ARTWORK_UPLOAD_LIMITS);
+
 /** Uploads are recorded against the member's club; images are served only to members of a club that recorded them. */
 export const artworkDeps: ArtworkHandlerDeps = {
   access: async () => ACCESS[(await getClubAccess()).kind],
@@ -30,6 +34,11 @@ export const artworkDeps: ArtworkHandlerDeps = {
     const actorId = await memberId();
     if (!actorId) throw new Error('Artwork upload requires club membership.');
     return (await recordMemberArtworkAsset(actorId, stored)).id;
+  },
+  takeUploadSlot: async () => {
+    const actorId = await memberId();
+    if (!actorId) throw new Error('Artwork upload requires club membership.');
+    return uploadLimiter.take(actorId);
   },
   canRead: async key => {
     const actorId = await memberId();

@@ -21,7 +21,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/app/api/invitations/accept/` | `POST {token, platforms}`: accepts an invitation for the signed-in Google account. |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
 | `src/app/api/health/` | Database readiness probe used by the Dokploy healthcheck. |
-| `src/app/api/artwork/` | `POST` cover-art upload and `GET [key]/[variant].webp` serving, both requiring a verified session. Logic lives in `src/lib/artwork.ts`. |
+| `src/app/api/artwork/` | `POST` cover-art upload and `GET [key]/[variant].webp` serving, both restricted to club members; uploads are rate-limited per member in memory. Logic lives in `src/lib/artwork.ts`. |
 | `src/app/auth/actions.ts` | Server actions for sign-in / sign-out. |
 | `src/proxy.ts` | Next 16 proxy: sets `Cache-Control: private, no-store` on club pages and APIs. It does **not** do auth — each page/API verifies the session itself. |
 | `src/auth.ts` | Better Auth instance factory (`getAuth()`), bound to the shared `pg` pool. |
@@ -123,7 +123,7 @@ Schema changes: add a new numbered SQL file in `db/migrations/` and update `src/
 - **Admin desk.** Administrators are a separate, owner-granted allowlist (`game_shelf_private.admin_accounts`, migration 007, `bun run db:grant-admin`), independent of club roles. `getAdminAccess()` checks the session; every `admin_*` function then takes the session token and re-checks the session and allowlist inside PostgreSQL, so naming an account or member ID never grants admin rights. Admins can add members, edit names/initials/platforms/roles (a club keeps at least one organizer), link or unlink a signed-in Google account to a member, open rounds (one open round per club), issue member or organizer invitation links and revoke them. Draws from the desk run as the admin's own organizer membership under RLS. `/api/admin` uses the same `sameOriginJson()` checks and fixed error messages.
 - **Errors.** `errorResponse()` maps repository/PostgreSQL errors to fixed messages and logs only error codes. Session tokens and invitation tokens are never logged.
 
-Not yet built: removing members entirely (owner SQL), members editing their own platforms, multiple clubs per account (the oldest membership is used), shared discussion, scoping artwork uploads and reads to club members (see [DATABASE.md](DATABASE.md#artwork-storage)), scheduled automation and history of past rounds (the UI shows the latest round only).
+Not yet built: removing members entirely (owner SQL), members editing their own platforms, multiple clubs per account (the oldest membership is used), shared discussion, scheduled automation and history of past rounds (the UI shows the latest round only).
 
 ## Security headers
 

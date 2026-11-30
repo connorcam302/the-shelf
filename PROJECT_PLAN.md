@@ -4,7 +4,7 @@
 
 The initial local prototype is implemented. It includes the responsive Three.js bedroom shelf, real demo box art, complete 2D shelf, game submissions and uploads, monthly opt-in, unique contributor/title assignment, reveal, progress, and local playthrough notes. Browser data persists on this device. The technical foundation uses Next.js, TypeScript, React Three Fiber, and Three.js.
 
-The first shelf milestone is complete, with the local workflows needed to evaluate the experience. Direct Google authentication through Better Auth, PostgreSQL sessions, protected pages/API and sign-out are implemented; Google OAuth credentials and Dokploy environment configuration are still needed to activate and verify a real login. Shared discussions, scheduled reveal, pairing history, and multi-month history remain pending; invitations, membership authorization and shared PostgreSQL data are implemented (see the 29 November 2026 update). The application is self-hosted on Dokploy at gameshelf.connorcampbell.dev. See README.md for startup instructions, Google sign-in setup and prototype boundaries.
+The first shelf milestone is complete, with the local workflows needed to evaluate the experience. Direct Google authentication through Better Auth, PostgreSQL sessions, protected pages/API and sign-out are implemented; Google OAuth credentials and Dokploy environment configuration are still needed to activate and verify a real login. Shared discussions, scheduled reveal, and multi-month history remain pending; pairing history and self-hosted artwork storage are implemented; invitations, membership authorization and shared PostgreSQL data are implemented (see the 29 November 2026 update). The application is self-hosted on Dokploy at gameshelf.connorcampbell.dev. See README.md for startup instructions, Google sign-in setup and prototype boundaries.
 
 ## Build Progress: 29 November 2026 (personal rooms)
 
@@ -62,7 +62,7 @@ These choices are recommended but not yet treated as irreversible product decisi
 - **3D rendering:** Three.js through React Three Fiber and Drei.
 - **Application data:** Self-hosted PostgreSQL.
 - **Authentication:** Better Auth with direct Google sign-in and restricted PostgreSQL session storage; private, single-use invitations and server-side membership authorization.
-- **File storage:** Self-hosted storage for member avatars and user-supplied box art; implementation pending.
+- **File storage:** Self-hosted storage for member avatars and user-supplied box art; box art is implemented (local volume, club-scoped, rate-limited uploads; see `docs/DATABASE.md`), member avatars are pending.
 - **Deployment:** Dokploy, with the application at https://gameshelf.connorcampbell.dev.
 - **Testing:** Vitest for unit tests and Playwright for end-to-end and accessibility checks.
 
@@ -542,10 +542,10 @@ Connor confirmed self-hosting on Dokploy. Direct PostgreSQL is the database choi
 The shared database foundation is implemented and verified locally: versioned migrations, eight domain tables, restricted runtime credentials, membership-scoped row security, nomination limits, complete atomic draws, reveal privacy and a transactional server repository.
 Local Docker setup and production Dokploy Compose files are included; see `docs/DATABASE.md`.
 The existing browser-local UI still needs verified Google accounts mapped to database members and authenticated member APIs connected before it can save to shared storage.
-Shared invitations, discussions, optimized artwork storage, scheduled reveals and pairing history remain pending.
+Shared invitations, discussions, optimized artwork storage, scheduled reveals and pairing history remain pending. (Later updates: invitations, artwork storage and pairing history are now implemented; see the 29 November 2026 update.)
 
 ## Club foundation update: 29 November 2026
 
 Invitations, club membership authorization and the shared-data UI switch are implemented. Verified Google accounts become members only by accepting a hashed, expiring, single-use invitation; the first organizer is bootstrapped by an owner-run script and organizers invite members with copyable links. Signed-in non-members see a “not a member” page. Member API routes resolve the actor from the verified session inside PostgreSQL and call the repository under the restricted role and row security; organizer-only operations (invitations, opening rounds, running the draw) are checked by the server and the database. The shelf UI now reads and writes nominations, opt-in, draw, reveal, progress and notes through those APIs for members, while the unconfigured development preview keeps browser-local demo data and production fails closed.
 An owner-granted admin desk at `/admin` (migration 007) adds member creation, role and platform editing, account linking, round creation and organizer/member invitation links, with every operation re-verified against the live session inside PostgreSQL.
-Remaining: invitation email delivery, member removal and self-service platform editing, shared discussion, scheduled draw/reveal automation, multi-month history, pairing history and artwork storage.
+Remaining: invitation email delivery, member removal and self-service platform editing, shared discussion, scheduled draw/reveal automation, multi-month history, and an in-app setting for the pairing-history window. Pairing history (migration 006: `clubs.pairing_history_rounds`, default 3, set with `setPairingHistoryRounds()`) and self-hosted artwork storage (migration 005, club-scoped and rate-limited per member) are implemented.

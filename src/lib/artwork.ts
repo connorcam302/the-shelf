@@ -57,7 +57,8 @@ export async function readBodyWithLimit(body: ReadableStream<Uint8Array> | null,
   return bytes;
 }
 
-const json = (body: unknown, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store', ...headers } });
 
 /** Who is asking, from a verified session: a club member, nobody, a non-member, or unknown because the lookup failed. */
 export type ArtworkAccess = 'member' | 'signed-out' | 'not-member' | 'unavailable';
@@ -77,9 +78,65 @@ export type ArtworkHandlerDeps = {
   siteOrigin: () => string | null;
   /** Optional per-image check for serving, e.g. that the reader's club recorded it; defaults to any member. */
   canRead?: (key: string) => Promise<boolean>;
-  /** Optional asset record (e.g. recordArtworkAsset); its id is returned as `assetId`. */
+  /** Optional asset record (e.g. recordMemberArtworkAsset); its id is returned as `assetId`. */
   recordAsset?: (stored: StoredArtwork) => Promise<string>;
+  /** Optional per-uploader rate limit, checked once the uploader is known to be a member and before the body is read. */
+  takeUploadSlot?: () => Promise<RateLimitDecision>;
 };
+
+/** Per-member upload limits: a burst window and a rolling daily cap. Every accepted attempt counts, including ones later rejected as invalid. */
+export const ARTWORK_UPLOAD_LIMITS = [
+  { max: 20, windowMs: 10 * 60 * 1000 },
+  { max: 100, windowMs: 24 * 60 * 60 * 1000 },
+] as const;
+
+export type RateLimitDecision = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+export type RateLimitWindow = { max: number; windowMs: number };
+
+/**
+ * In-memory sliding-window limiter keyed by an id (the member). State lives in this
+ * process only: it resets on restart and is not shared between replicas, which suits
+ * the single-container deployment. Refused attempts are not recorded, so waiting out
+ * Retry-After always works.
+ */
+export function createSlidingWindowLimiter(windows: readonly RateLimitWindow[], now: () => number = Date.now) {
+  const longest = Math.max(...windows.map(window => window.windowMs));
+  const hits = new Map<string, number[]>();
+  let lastSweep = 0;
+  const prune = (time: number) => {
+    if (time - lastSweep < longest) return;
+    lastSweep = time;
+    for (const [key, times] of hits) if (!times.length || times[times.length - 1] <= time - longest) hits.delete(key);
+  };
+  return {
+    take(key: string): RateLimitDecision {
+      const time = now();
+      prune(time);
+      const times = (hits.get(key) ?? []).filter(at => at > time - longest);
+      let waitMs = 0;
+      for (const { max, windowMs } of windows) {
+        const inWindow = times.filter(at => at > time - windowMs);
+        // Times are ascending; the slot frees when the oldest one that keeps the count at `max` expires.
+        if (inWindow.length >= max) waitMs = Math.max(waitMs, inWindow[inWindow.length - max] + windowMs - time);
+      }
+      if (waitMs > 0) {
+        hits.set(key, times);
+        return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
+      }
+      times.push(time);
+      hits.set(key, times);
+      return { allowed: true };
+    },
+  };
+}
+
+function waitDescription(seconds: number): string {
+  if (seconds < 90) return 'about a minute';
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 90) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return `about ${hours} hour${hours === 1 ? '' : 's'}`;
+}
 
 /**
  * POST /api/artwork. The body is the raw image file (not multipart), so the size
@@ -99,6 +156,13 @@ export async function handleArtworkUpload(request: Request, deps: ArtworkHandler
   const declaredLength = Number(request.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > ARTWORK_MAX_BYTES) return json({ error: 'Choose an image smaller than 2 MB.' }, 413);
   try {
+    if (deps.takeUploadSlot) {
+      const slot = await deps.takeUploadSlot();
+      if (!slot.allowed) {
+        const error = `You’ve uploaded a lot of cover art recently. Try again in ${waitDescription(slot.retryAfterSeconds)}.`;
+        return json({ error }, 429, { 'Retry-After': String(slot.retryAfterSeconds) });
+      }
+    }
     const bytes = await readBodyWithLimit(request.body, ARTWORK_MAX_BYTES);
     if (!bytes.length) return json({ error: 'Choose an image to upload.' }, 400);
     const type = sniffArtworkType(bytes);
