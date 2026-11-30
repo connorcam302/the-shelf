@@ -10,7 +10,7 @@ type DevAccount = { id: string; name: string; email: string; description: string
 export default function DevSignIn({ accounts, next, initialError }: { accounts: DevAccount[]; next: string; initialError: string }) {
   const [state, action, pending] = useActionState(signInAsDevUser, { error: '' });
   const error = state.error || initialError;
-  return <form action={action} className="login-form dev-sign-in" aria-describedby={error ? 'login-error' : undefined}>
+  return <form action={action} className="login-form dev-sign-in">
     <input type="hidden" name="next" value={next} />
     <p className="dev-sign-in-label"><span className="dev-sign-in-badge">Dev login</span> Choose a dummy account</p>
     {accounts.length ? <ul className="dev-sign-in-list">

@@ -39,7 +39,8 @@ function Invitations() {
   </section>;
 }
 
-export default function PeoplePage() {
+/** `onVisit` lets the shell close its pop-over panel once a room has been chosen. */
+export default function PeoplePage({ onVisit }: { onVisit?: () => void } = {}) {
   const router = useRouter();
   const { shelves, mediaType, changeMediaType, setShowForm, members, meId, preview, isOrganizer, snapshot } = useClub();
   const counts = (memberId: string) => MEDIA_TYPES.map(type => {
@@ -50,7 +51,7 @@ export default function PeoplePage() {
   return <section className="people-section"><p>{preview ? 'These member profiles and rooms are sample data.' : `${members.length} ${members.length === 1 ? 'member' : 'members'} of ${snapshot?.club.name}.`}</p><div className="people-list">{members.map(member => <article key={member.id}><span className="friend-avatar large">{member.initials}</span><div><h3>{member.name}{member.id === meId ? ' (you)' : ''}</h3><p>{member.platforms.join(' · ')}</p><span>{counts(member.id)}</span></div><button className="text-button" onClick={() => {
     const owned = shelves.filter(item => item.contributorId === member.id);
     if (!owned.some(item => mediaTypeOf(item) === mediaType) && owned.length) changeMediaType(mediaTypeOf(owned[0]));
-    setShowForm(false); router.push(member.id === meId ? '/room' : `/room/${member.id}`);
+    setShowForm(false); onVisit?.(); router.push(member.id === meId ? '/room' : `/room/${member.id}`);
   }}>{member.id === meId ? 'Your room' : 'Visit room'}</button></article>)}</div>
     {!preview && isOrganizer && <Invitations />}
   </section>;
