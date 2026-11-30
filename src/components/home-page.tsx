@@ -1,14 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { useClub } from './club-provider';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
 
 export default function HomePage() {
-  const router = useRouter();
-  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId, setPanel } = useClub();
+  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId, openPanel } = useClub();
   // The home page's swap is the games draw, whichever shelf was last browsed.
   const games = draws.game, joined = games.participantIds.includes(meId), drawState = games.status, isLocked = drawState !== 'open';
 
@@ -20,8 +18,7 @@ export default function HomePage() {
   function joinSwap() {
     changeMediaType('game');
     if (!isLocked && !joined) void setJoined(true, 'game');
-    // In the room, the month panel pops over the overview instead of moving the scene.
-    if (view === '3d') setPanel('month'); else router.push('/month');
+    openPanel('month');
   }
 
   return <div className="home-page">

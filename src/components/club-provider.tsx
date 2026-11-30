@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { demoGames, demoMembers, generateAssignments, normalizeTitle, upgradeDemoGames, type Game, type Assignment, type Member } from '@/lib/club';
 import type { ShelfLabels, ShelfProps } from './shelf-scene';
 import type { GameSearchResult } from '@/lib/igdb-types';
@@ -9,6 +9,7 @@ import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection, type MediaType } from '@/lib/media';
 import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
+import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
 import { DEFAULT_ROOM_DESIGN, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
 
 export type RecommendationDraft = { title: string; creator: string; catalogGame: GameSearchResult | null; platforms: string[]; hours: string; note: string; coverFile: File | null };
@@ -70,6 +71,7 @@ function roomOwnerFor(pathname: string, meId: string): string | null {
 function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null) {
   const preview = mode === 'preview';
   const pathname = usePathname();
+  const router = useRouter();
   const storageKey = clubStorageKey();
   const [snapshot, setSnapshot] = useState<ClubSnapshot | null>(initialSnapshot);
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [unwrapped, setUnwrapped] = useState<Record<string, boolean>>({});
   const [showForm, setShowForm] = useState(false);
   /** A panel popped over the room without changing the route, so the scene behind it stays put. */
-  const [panel, setPanel] = useState<'month' | 'people' | null>(null);
+  const [panel, setPanel] = useState<RoomPanelId | null>(null);
   const [editingDesign, setEditingDesign] = useState<RoomDesign | null>(null);
   /** Screen edges covered by panels over the room while customising (top, right, bottom, left, in px). */
   const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
@@ -458,6 +460,13 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setSelectedId(collection.find(item => mediaTypeOf(item) === next)?.id || '');
   }
 
+  /** Opens a panel: over the current scene in the room, or by navigating to its route in 2D. */
+  function openPanel(id: RoomPanelId) {
+    setShowForm(false);
+    if (view !== '3d') { router.push(ROOM_PANELS[id].href); return; }
+    setInspectedId(null); setPanel(id);
+  }
+
   function changeView(next: '3d' | '2d') {
     setView(next);
   }
@@ -466,7 +475,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets };
 }

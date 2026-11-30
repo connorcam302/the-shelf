@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Maximize2, Minimize2, Paintbrush, ZoomIn, ZoomOut } from 'lucide-react';
 import { useClub } from './club-provider';
+import { PanelLink } from './room-panels';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
 import { roomDesignOrDefault } from '@/lib/room-design';
@@ -73,7 +73,7 @@ export default function RoomPage() {
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); setSceneInsets(null); };
   }, [customising, width, tall, setSceneInsets]);
   const owner = members.find(member => member.id === roomOwnerId);
-  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <Link href="/people">See everyone’s rooms</Link>.</p></section>;
+  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <PanelLink panel="people">See everyone’s rooms</PanelLink>.</p></section>;
 
   if (ownRoom && editingDesign) {
     const saved = roomDesignOrDefault(rooms[meId]);
