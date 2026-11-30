@@ -10,7 +10,7 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 
 - PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), monthly rounds with one draw per media type (`draws`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, room designs (`room_layouts`) and private playthrough notes.
 - Row-level security scoped to a member ID supplied by trusted server code.
-- Restricted runtime access, separate from the database owner used for migrations.
+- Three database roles: the `postgres` cluster superuser (first-start setup and backups only), the non-superuser `game_shelf_owner` that owns the schemas and runs migrations, and the restricted `game_shelf_runtime` login the app uses. See [Database roles](#database-roles).
 - Database constraints for unique recipients, contributors, picks and normalized titles per draw, no self-assignment, platform compatibility for games, shelf capacity, fair communal-shelf shares and complete draws.
 - Round locks prevent a submission or participation change racing with a draw. A saved draw cannot be reopened.
 - Assignment results stay inaccessible to recipients until the round's reveal time. Organizers can inspect results through their privileged database access; the ordinary round-state reader withholds results until reveal for everyone.
@@ -48,7 +48,9 @@ bun run db:seed
 bun run dev
 ```
 
-`db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
+`db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions. Like production, migrations run as the non-superuser `game_shelf_owner`; locally it can also create databases so the database tests can make throwaway copies.
+
+**Upgrading a local database created before 30 November 2026.** Older local volumes made `game_shelf_owner` the superuser. To match production, recreate the local database (this deletes local data): `bun run db:stop`, `docker compose --env-file .env.local -f compose.database.yml down -v`, remove the `# Local shared PostgreSQL` block from `.env.local`, then run `bun run db:setup` again.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
 `db:seed` is optional: it inserts four sample members with full shelves, and a current-month round whose games, films and music draws everyone has joined, and preserves existing data on subsequent runs. It never runs during production deployment.
 Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
@@ -74,18 +76,18 @@ The `Dockerfile` and `compose.dokploy.yml` are the whole deployment; no CI or re
 
 1. Create a **Docker Compose** service in your Dokploy project, connect the repository, and choose `compose.dokploy.yml` as its Compose path.
 2. In the service's **Environment** tab, add the settings from `.env.dokploy.example`:
-   - `POSTGRES_PASSWORD` and `DATABASE_APP_PASSWORD`: generate each independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs. Deploy refuses to start without them.
+   - `POSTGRES_PASSWORD`, `DATABASE_OWNER_PASSWORD` and `DATABASE_APP_PASSWORD`: generate each independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs. Deploy refuses to start without them. See [Database roles](#database-roles) for what each one is.
    - `AUTH_URL` (the public `https://` origin), `AUTH_SECRET` (`openssl rand -base64 32`, at least 32 characters), `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. See the Google sign-in instructions in `README.md`. Without all four the app still starts and `/api/health` is OK, but every club page redirects to `/login` and sign-in is unavailable (fail-closed).
    - Optionally `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
 3. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
-4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–008 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
+4. Deploy. On its first start with an empty volume, the database runs `db/init/01-owner-role.sh` to create the non-superuser `game_shelf_owner`; it reports healthy only after that. The one-shot `migrate` service applies migrations 001–008 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
 5. Check `/api/health` for HTTP 200 (`{"status":"ok","database":"ready"}`). This checks database readiness, separately from Google login configuration.
 6. Create the first organizer invitation and open it in the organizer's browser (see [Bootstrapping the club](#bootstrapping-the-club) and the commands below).
 7. After you have signed in once with Google, grant yourself the admin desk with `db:grant-admin` (commands below), then open `/admin`.
 
 ### Running owner commands on the server
 
-The owner scripts need the owner connection, which only the `migrate` service has. Either:
+The owner scripts need the owner connection, which only the `migrate` service has. Run them there, never in the `app` container: that keeps the owner password out of the app container's shell history and process list.
 
 - **Server shell (SSH).** Dokploy keeps the service's checkout and its generated `.env` in `/etc/dokploy/compose/<app-name>/code` and deploys it with the service's **App Name** as the Compose project name. From that directory, run a one-off `migrate` container (it also has `AUTH_URL`, so printed links use the public origin):
 
@@ -95,16 +97,22 @@ The owner scripts need the owner connection, which only the `migrate` service ha
   ```
 
   Always pass `-p <app-name>`. Without it Compose uses a different project, with new empty volumes.
-- **Dokploy's container terminal.** Open a terminal in the running `app` container and pass the owner URL to that one command only, so the long-running app process never receives it:
-
-  ```sh
-  MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:invite-organizer --club-name "The Shelf"
-  MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:grant-admin --email you@example.com
-  ```
 
 The database has no published production port. Only the application receives a public domain.
 The named `postgres_data` volume preserves database contents across container replacements.
-Keep both database password settings stable across deploys. Changing an environment value does not update a password stored in an existing PostgreSQL volume or role; rotate it through PostgreSQL first and update settings together.
+Keep all three database password settings stable across deploys. Changing an environment value does not update a password stored in an existing PostgreSQL volume or role; rotate it through PostgreSQL first (`ALTER ROLE … PASSWORD …` as `postgres`) and update settings together.
+
+### Database roles
+
+| Role | Superuser | Used by | Can |
+| --- | --- | --- | --- |
+| `postgres` | Yes | `db/init` on first start; `pg_dump`/restore from the server shell | Everything. No service connects as it. |
+| `game_shelf_owner` | No (`CREATEROLE` only) | `migrate` service: migrations, `db:role`, owner scripts | Owns the database, schemas, tables and `SECURITY DEFINER` functions; creates `game_shelf_app` and `game_shelf_runtime`. |
+| `game_shelf_runtime` | No | `app` | Member of `game_shelf_app`: row-level-secured DML and the granted functions only. |
+
+Because the schema owner is not a superuser, the database's privileged functions run without superuser rights, and a leaked migration password cannot read server files or run programs through PostgreSQL. `db/init` runs only when the data volume is empty; an existing volume keeps the roles it was created with.
+
+**What the database does and doesn't protect against.** Row-level security, column grants and the owner-defined functions stop a *member* from reading or changing data they shouldn't, even through a buggy API route, because the actor comes from a verified session inside PostgreSQL. They do **not** protect against someone who controls the app server or its runtime connection: Better Auth needs the runtime role to read and write `game_shelf_auth.session`, so such an attacker could read session tokens or create a session for any account, including an admin, and every session check would accept it. Treat the app container and `DATABASE_URL` as fully trusted for identity.
 
 For later releases, redeploy from Dokploy. Each deploy rebuilds the image and starts the `migrate` container again, and `app` is only (re)started after it exits successfully; already-applied migrations are skipped by checksum. To run the same sequence by hand from the server shell:
 
@@ -147,7 +155,7 @@ When adding or changing a column, add a SQL migration and update the Drizzle map
 There is no Drizzle Kit migration or `push` workflow: the existing migration history and checksums are preserved.
 The migration and role-provisioning scripts continue to use `pg` directly for database administration.
 
-Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from accepting an invitation through `game_shelf_private.accept_invitation()`, which runs as the owner and re-verifies the Better Auth session inside the transaction.
+Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from accepting an invitation through `game_shelf_private.accept_invitation()`, which runs as the owner and re-verifies the Better Auth session inside the transaction. This guards against members and buggy API routes, not against a compromised app server; see [Database roles](#database-roles).
 `withActor()` passes a typed Drizzle transaction to its callback and uses the same pooled connection for the runtime-role check, transaction-local actor setting, all queries and `COMMIT`/`ROLLBACK`; actor state is not reused for the next request.
 Use that callback's transaction for every member query. Round-state reads use repeatable-read isolation, and draws hold the round's row lock until the complete draw commits.
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
@@ -168,18 +176,23 @@ Configure scheduled database backups in Dokploy and retain an off-server copy. A
 For the bundled Compose deployment, from the server shell in the service's code directory (`<app-name>` is the Dokploy App Name; see [Running owner commands on the server](#running-owner-commands-on-the-server)):
 
 ```sh
-docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_dump -U game_shelf_owner -d game_shelf -Fc > game-shelf.dump
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_dump -U postgres -d game_shelf -Fc > game-shelf.dump
 ```
 
 For recovery, restore into a **fresh** database rather than overwriting the live club:
 
 ```sh
-docker compose -p <app-name> -f compose.dokploy.yml exec -T database createdb -U game_shelf_owner game_shelf_restore
-docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_restore -U game_shelf_owner -d game_shelf_restore < game-shelf.dump
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database createdb -U postgres -O game_shelf_owner game_shelf_restore
+docker compose -p <app-name> -f compose.dokploy.yml exec -T database pg_restore -U postgres -d game_shelf_restore < game-shelf.dump
 ```
 
 The destination cluster needs the `game_shelf_app` group and a restricted runtime login before restore, because the dump contains grants to that group. Recreate login passwords separately; database dumps do not include cluster roles.
-Check restored migrations, row-security grants and readiness before switching the app's connection URL. Store dumps privately: they contain club data.
+Check restored migrations, row-security grants and readiness before switching the app's connection URL.
+
+**Backups are secrets.** A dump contains live login sessions (`game_shelf_auth.session` tokens) and encrypted OAuth tokens as well as club data. Anyone holding a recent dump could reuse a session until it expires. So:
+
+- Encrypt dumps before they leave the server (for example `gpg --symmetric` or `age`), and keep the off-server copy somewhere only you can read.
+- After restoring a dump anywhere, sign everyone out before the restored club goes live, so sessions copied in the dump stop working: `DELETE FROM game_shelf_auth.session;` as `postgres`. If a dump may have leaked, do the same on the live database and also rotate `AUTH_SECRET` (this signs everyone out and invalidates signed cookies).
 
 Uploaded artwork lives on the `artwork_data` volume, not in the database, so back it up as well, at the same time as the dump:
 
@@ -197,10 +210,10 @@ A database restore without the matching artwork leaves asset records whose image
 
 ### Covers uploaded before club-scoped artwork
 
-Uploaded images are served only to members of a club that recorded them, and a shelf item can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in the `app` container (it has the artwork volume), passing the owner URL to that command only:
+Uploaded images are served only to members of a club that recorded them, and a shelf item can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in a one-off `migrate` container (it has the owner connection and read-only access to the artwork volume):
 
 ```sh
-MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:backfill-artwork
+docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:backfill-artwork
 ```
 
 It records each such image for its shelf item's or communal-shelf pick's club, attributed to the owner, and links it, including in past draws. It lists items whose image file is missing. Re-running it is safe.

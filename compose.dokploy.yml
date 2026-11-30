@@ -4,12 +4,17 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: game_shelf
-      POSTGRES_USER: game_shelf_owner
+      # Cluster superuser: used only by db/init on first start and for backups. No service connects as it.
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}
+      # Non-superuser schema owner for migrations and owner scripts; created by db/init/01-owner-role.sh.
+      DATABASE_OWNER_PASSWORD: ${DATABASE_OWNER_PASSWORD:?Set DATABASE_OWNER_PASSWORD in Dokploy}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U game_shelf_owner -d game_shelf"]
+      # TCP, so the check fails while init scripts run against the socket-only bootstrap server.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d game_shelf"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -19,10 +24,14 @@ services:
     restart: "no"
     command: ["sh", "-c", "bun run db:migrate && bun run db:role"]
     environment:
-      MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Dokploy}@database:5432/game_shelf
+      MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${DATABASE_OWNER_PASSWORD:?Set DATABASE_OWNER_PASSWORD in Dokploy}@database:5432/game_shelf
       DATABASE_URL: postgresql://game_shelf_runtime:${DATABASE_APP_PASSWORD:?Set DATABASE_APP_PASSWORD in Dokploy}@database:5432/game_shelf
       # Origin for links printed by db:invite-organizer when run in this service.
       AUTH_URL: ${AUTH_URL:-https://gameshelf.connorcampbell.dev}
+      # Read-only, for db:backfill-artwork, so every owner command runs in this service.
+      ARTWORK_STORAGE_DIR: /app/data/artwork
+    volumes:
+      - artwork_data:/app/data/artwork:ro
     depends_on:
       database:
         condition: service_healthy

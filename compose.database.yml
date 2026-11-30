@@ -5,14 +5,19 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: game_shelf
-      POSTGRES_USER: game_shelf_owner
+      # Mirrors production: postgres is the superuser, used only by db/init; migrations use game_shelf_owner.
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bun run db:setup first}
+      DATABASE_OWNER_PASSWORD: ${DATABASE_OWNER_PASSWORD:?Run bun run db:setup first}
+      # Lets database tests create and drop throwaway databases. Never set in production.
+      GAME_SHELF_LOCAL_TESTS: "true"
     ports:
       - "127.0.0.1:${DATABASE_LOCAL_PORT:-55432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U game_shelf_owner -d game_shelf"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d game_shelf"]
       interval: 2s
       timeout: 3s
       retries: 30
