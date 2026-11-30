@@ -7,7 +7,7 @@ import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
 import { useClub, type DrawView } from './club-provider';
-import { MAX_PER_MEMBER, PROGRESS_STATES } from '@/lib/club-api';
+import { MAX_PAIRING_WINDOW, MAX_PER_MEMBER, PROGRESS_STATES } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
 import { needsReview, playTargetText } from '@/lib/reviews';
@@ -82,6 +82,24 @@ function ShareSize({ draw }: { draw: DrawView }) {
     <label>{noun.many[0].toUpperCase() + noun.many.slice(1)} from each member<input type="number" min={1} max={MAX_PER_MEMBER} value={value} onChange={event => setValue(Number(event.target.value))} /></label>
     <button className="button secondary" disabled={busy || value === draw.perMember || value < 1 || value > MAX_PER_MEMBER}>Update and reshuffle</button>
   </form>;
+}
+
+/** Organizer only: how many earlier rounds the draw avoids repeating who-gives-to-whom from. */
+function PairingWindow() {
+  const { pairingWindow, setPairingWindow, busy, setMessage } = useClub();
+  const [value, setValue] = useState(pairingWindow);
+  useEffect(() => setValue(pairingWindow), [pairingWindow]);
+  const valid = Number.isInteger(value) && value >= 0 && value <= MAX_PAIRING_WINDOW;
+  return <details className="pairing-window"><summary>Draw settings</summary>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      if (await setPairingWindow(value)) setMessage(value ? `Draws now avoid repeating pairings from the last ${value} ${value === 1 ? 'round' : 'rounds'}.` : 'Draws no longer look at earlier pairings.');
+    }}>
+      <label>Avoid repeat pairings for<input type="number" min={0} max={MAX_PAIRING_WINDOW} value={value} onChange={event => setValue(Number(event.target.value))} /> rounds</label>
+      <p>Avoid giving someone a person they’ve received from in the last {valid ? value : 'N'} {value === 1 ? 'round' : 'rounds'}. When there’s no other way, the draw repeats as few as it can. 0 turns this off.</p>
+      <button className="button secondary" disabled={busy || !valid || value === pairingWindow}>Save</button>
+    </form>
+  </details>;
 }
 
 /** Self-declared: they must already have consumed it. The replacement comes from the same person. */
@@ -236,6 +254,7 @@ export default function MonthPage() {
       })}</nav>
       <DrawPanel key={mediaType} draw={draw} />
       {!preview && isOrganizer && (draw.status === 'none' || allSettled) && <OpenRoundForm draws={draws} />}
+      {isOrganizer && <PairingWindow />}
     </div>
     <aside className="round-sidebar"><h3>Who’s in for {unit.label.toLowerCase()}?</h3>
       <p>{draw.participantIds.length} {draw.participantIds.length === 1 ? 'friend' : 'friends'} · {draw.picks.length} on the communal shelf</p>

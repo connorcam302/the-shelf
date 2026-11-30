@@ -1,7 +1,10 @@
 import 'server-only';
 import { sql } from 'drizzle-orm';
-import { assertRuntimeRole } from './database';
+import type { Game, Member, PastPairing } from '@/lib/club';
+import type { MediaType } from '@/lib/media';
+import { assertRuntimeRole, type ActorTransaction } from './database';
 import { hashInvitationToken, newInvitationToken, sessionQuery } from './club-membership';
+import { communalShelfIds, uuidArray } from './club-repository';
 
 // Every call passes the caller's verified session token. PostgreSQL re-checks the
 // session and the owner-managed admin allowlist inside each function.
@@ -10,6 +13,8 @@ export type AdminClub = { id: string; name: string; createdAt: string; memberCou
 export type AdminMember = {
   id: string; clubId: string; displayName: string; initials: string; platforms: string[];
   role: 'organizer' | 'member'; joinedAt: string; accountId: string | null; email: string | null;
+  /** The signed-in administrator's own membership (012), which they can't remove. */
+  isSelf?: boolean;
 };
 export type AdminRound = {
   id: string; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string;
@@ -47,9 +52,16 @@ export async function createAdminMember(sessionToken: string, input: { clubId: s
     ${input.initials}, ${platformArray(input.platforms)}, ${input.role}) AS result`);
 }
 
+/** Edits a member; any open game draw they are in is re-selected for their (possibly new) platforms. */
 export async function updateAdminMember(sessionToken: string, input: { clubId: string; memberId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }) {
-  await call(sql`SELECT game_shelf_private.admin_update_member(${sessionToken}, ${input.clubId}::uuid, ${input.memberId}::uuid,
-    ${input.displayName}, ${input.initials}, ${platformArray(input.platforms)}, ${input.role}) AS result`);
+  await sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    await transaction.execute(sql`SELECT game_shelf_private.admin_update_member(${sessionToken}, ${input.clubId}::uuid, ${input.memberId}::uuid,
+      ${input.displayName}, ${input.initials}, ${platformArray(input.platforms)}, ${input.role})`);
+    const { rows: [row] } = await transaction.execute<{ result: string[] }>(
+      sql`SELECT game_shelf_private.admin_member_open_draws(${sessionToken}, ${input.memberId}::uuid) AS result`);
+    for (const drawId of row.result) await reselectAsAdmin(transaction, sessionToken, drawId);
+  });
 }
 
 export async function linkAdminMember(sessionToken: string, memberId: string, accountId: string | null) {
@@ -71,4 +83,44 @@ export async function createAdminInvitation(sessionToken: string, input: { clubI
 
 export async function revokeAdminInvitation(sessionToken: string, invitationId: string) {
   await call(sql`SELECT game_shelf_private.admin_revoke_invitation(${sessionToken}, ${invitationId}::uuid) AS result`);
+}
+
+type DrawInputs = {
+  open: boolean; mediaType: MediaType; perMember: number; historyRounds: number;
+  participants: Member[];
+  items: { id: string; ownerId: string; title: string; creator: string; platforms: string[]; hours: number | string }[];
+  consumed: { memberId: string; title: string }[];
+  history: PastPairing[];
+};
+
+/**
+ * Re-selects a draw's communal shelf as an administrator, who need not belong to the club: the
+ * same shelf builder as a member's reselect(), fed by admin_draw_inputs and written through
+ * admin_replace_draw_picks (012), which re-check the session and apply replace_draw_picks' checks.
+ */
+async function reselectAsAdmin(transaction: ActorTransaction, sessionToken: string, drawId: string): Promise<void> {
+  const { rows: [row] } = await transaction.execute<{ result: DrawInputs }>(
+    sql`SELECT game_shelf_private.admin_draw_inputs(${sessionToken}, ${drawId}::uuid) AS result`);
+  const inputs = row.result;
+  if (!inputs.open) return;
+  const consumedTitles: Record<string, string[]> = {};
+  for (const entry of inputs.consumed) (consumedTitles[entry.memberId] ??= []).push(entry.title);
+  const items: Game[] = inputs.items.map(item => ({ id: item.id, title: item.title, contributorId: item.ownerId, cover: '', mediaType: inputs.mediaType,
+    ...(inputs.mediaType !== 'game' ? { creator: item.creator } : {}), platforms: item.platforms, hours: Number(item.hours), note: '', color: '#405b4e' }));
+  const picks = communalShelfIds({ participants: inputs.participants, items, perMember: inputs.perMember, mediaType: inputs.mediaType,
+    consumedTitles, recentPairings: inputs.history, historyRounds: inputs.historyRounds });
+  await transaction.execute(sql`SELECT game_shelf_private.admin_replace_draw_picks(${sessionToken}, ${drawId}::uuid, ${uuidArray(picks)}::uuid[])`);
+}
+
+/**
+ * Removes a member from a club (admin_remove_member, 012): their membership ends but their history
+ * stays. The draws they left are re-selected in the same transaction, so they stay runnable.
+ */
+export async function removeAdminMember(sessionToken: string, input: { clubId: string; memberId: string }): Promise<void> {
+  await sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows: [row] } = await transaction.execute<{ result: string[] }>(sql`SELECT game_shelf_private.admin_remove_member(${sessionToken},
+      ${input.clubId}::uuid, ${input.memberId}::uuid) AS result`);
+    for (const drawId of row.result) await reselectAsAdmin(transaction, sessionToken, drawId);
+  });
 }

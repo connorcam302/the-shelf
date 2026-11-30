@@ -7,7 +7,7 @@ import type { ShelfLabels, ShelfProps } from './shelf-scene';
 import type { GameSearchResult } from '@/lib/igdb-types';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
+import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, parsePlatforms, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
 import { REVIEWABLE_PROGRESS, parseReview, type ClubReview, type ReviewInput } from '@/lib/reviews';
@@ -55,6 +55,10 @@ type LocalState = {
   reviews?: Partial<Record<MediaType, ClubReview>>;
   /** The preview member's progress and reviews on the sample past months, by assignment ID. */
   past?: LocalPast;
+  /** The preview member's own platforms, once changed. */
+  platforms?: string[];
+  /** The preview club's pairing window, once changed. */
+  pairingWindow?: number;
 };
 type LocalPast = { progress: Record<string, string>; reviews: Record<string, ClubReview> };
 /** Past months: not loaded, loading, loaded, or the last load failed. */
@@ -71,8 +75,9 @@ const byType = <T,>(make: (type: MediaType) => T) => Object.fromEntries(MEDIA_TY
  * the shelf is chosen for a pairing picked first, so each contributor offers something their
  * recipient can receive; the preview has no earlier rounds, so no pairing history.
  */
-function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER, consumed: readonly string[] = []): LocalDraw {
-  const participants = demoMembers.filter(member => participantIds.includes(member.id));
+function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER, consumed: readonly string[] = [],
+  members: readonly Member[] = demoMembers): LocalDraw {
+  const participants = members.filter(member => participantIds.includes(member.id));
   const { picks } = selectCommunalShelf({ participants, items: collection.filter(item => mediaTypeOf(item) === type), perMember, mediaType: type,
     consumedTitles: { [PREVIEW_ID]: consumed } });
   return { participantIds, perMember, pickIds: picks.map(pick => pick.id), status: 'open', assignments: [] };
@@ -103,6 +108,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [localReviews, setLocalReviews] = useState<Partial<Record<MediaType, ClubReview>>>({});
   const [localDesign, setLocalDesign] = useState<RoomDesign | null>(null);
   const [localPast, setLocalPast] = useState<LocalPast>({ progress: {}, reviews: {} });
+  const [localPlatforms, setLocalPlatforms] = useState<string[] | null>(null);
+  const [localPairingWindow, setLocalPairingWindow] = useState(3);
   /** Past months from the history API, loaded when first shown (club mode). */
   const [loadedHistory, setLoadedHistory] = useState<{ roundId: string | null; history: ClubHistory } | null>(null);
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('idle');
@@ -134,8 +141,12 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const meId = preview ? PREVIEW_ID : snapshot?.me.id ?? '';
   const round = snapshot?.round ?? null;
   const members: Member[] = useMemo(() => preview
-    ? demoMembers.map(member => member.id === PREVIEW_ID && user ? { ...member, name: user.name, initials: user.initials } : member)
-    : snapshot?.members ?? [], [preview, user, snapshot?.members]);
+    ? demoMembers.map(member => member.id === PREVIEW_ID ? { ...member, ...(user ? { name: user.name, initials: user.initials } : {}), ...(localPlatforms ? { platforms: localPlatforms } : {}) } : member)
+    : snapshot?.members ?? [], [preview, user, snapshot?.members, localPlatforms]);
+  /** Members an administrator removed: named in earlier months only. */
+  const formerMembers: Member[] = useMemo(() => preview ? [] : snapshot?.formerMembers ?? [], [preview, snapshot?.formerMembers]);
+  /** Earlier drawn rounds whose pairings the draw avoids repeating. */
+  const pairingWindow = preview ? localPairingWindow : snapshot?.club.pairingHistoryRounds ?? 3;
   /** Everyone's own shelves; contributorId is the owner. */
   const shelves = preview ? localCollection : snapshot?.shelves ?? [];
   const isOrganizer = preview || snapshot?.me.role === 'organizer';
@@ -208,6 +219,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
               setLocalConsumed(state.consumed ?? {}); setLocalUnwrapped(state.unwrapped ?? {});
               setLocalReviews(state.reviews && typeof state.reviews === 'object' ? state.reviews : {});
               if (state.past && typeof state.past.progress === 'object' && typeof state.past.reviews === 'object') setLocalPast({ progress: state.past.progress ?? {}, reviews: state.past.reviews ?? {} });
+              const platforms = parsePlatforms(state.platforms);
+              if (state.platforms && typeof platforms !== 'string') setLocalPlatforms(platforms);
+              if (Number.isInteger(state.pairingWindow) && state.pairingWindow! >= 0 && state.pairingWindow! <= 24) setLocalPairingWindow(state.pairingWindow!);
               const design = roomDesignOrDefault(state.design);
               setLocalDesign(state.design ? design : null);
             } else {
@@ -241,10 +255,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   useEffect(() => {
     if (!ready || !preview) return;
     const state: LocalState = { roomsVersion: 1, games: localCollection, removedNominations, draws: localDraws, progress: localProgress,
-      notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign, reviews: localReviews, past: localPast };
+      notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign, reviews: localReviews, past: localPast,
+      ...(localPlatforms ? { platforms: localPlatforms } : {}), pairingWindow: localPairingWindow };
     try { localStorage.setItem(storageKey, JSON.stringify(state)); }
     catch { setMessage('Your browser storage is full. These changes are available for this session only.'); }
-  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, localReviews, localPast, removedNominations, ready, storageKey, preview]);
+  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, localReviews, localPast, localPlatforms, localPairingWindow, removedNominations, ready, storageKey, preview]);
 
   // Past months. The preview shows its sample months with this device's own changes; a member's
   // club loads them from the history API when the panel first opens, and again after a new round.
@@ -339,8 +354,31 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setLocalDraws(previous => {
       const next = { ...previous[type], ...change };
       if (next.status !== 'open') return previous;
-      return { ...previous, [type]: sampleDraw(type, collectionNow, next.participantIds, next.perMember, localConsumed[type]) };
+      return { ...previous, [type]: sampleDraw(type, collectionNow, next.participantIds, next.perMember, localConsumed[type], members) };
     });
+  }
+
+  /**
+   * The member's own platforms (at least one). Open game draws they're in are reshuffled for them,
+   * so the communal shelf still offers something they can play.
+   */
+  async function setPlatforms(next: string[]): Promise<boolean> {
+    const platforms = parsePlatforms(next);
+    if (typeof platforms === 'string') { setMessage(platforms); return false; }
+    if (preview) {
+      const updated = members.map(member => member.id === PREVIEW_ID ? { ...member, platforms } : member);
+      setLocalPlatforms(platforms);
+      setLocalDraws(previous => previous.game.status !== 'open' || !previous.game.participantIds.includes(PREVIEW_ID) ? previous
+        : { ...previous, game: sampleDraw('game', localCollection, previous.game.participantIds, previous.game.perMember, localConsumed.game, updated) });
+      return true;
+    }
+    return !!await send({ action: 'set-platforms', platforms });
+  }
+
+  /** Organizer only: the pairing window, 0–24 earlier rounds. */
+  async function setPairingWindow(rounds: number): Promise<boolean> {
+    if (preview) { setLocalPairingWindow(rounds); return true; }
+    return !!await send({ action: 'set-pairing-window', rounds });
   }
 
   async function setJoined(next: boolean, type: MediaType = mediaType): Promise<boolean> {
@@ -445,7 +483,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   /** Preview only: shared draws are permanent once saved. */
   function resetDraw(type: MediaType = mediaType) {
     if (!preview) return;
-    setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds, previous[type].perMember, localConsumed[type]) }));
+    setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds, previous[type].perMember, localConsumed[type], members) }));
     setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
     setLocalReviews(previous => ({ ...previous, [type]: undefined }));
     setMessage('Demo draw reset. Your shelves and notes are still saved.');
@@ -601,6 +639,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets,
     saveReview,
+    // Member management.
+    formerMembers, setPlatforms, pairingWindow, setPairingWindow,
     // Past months.
     history, historyStatus: preview ? 'ready' as HistoryStatus : historyStatus, loadHistory, pastReviewsDue, setPastProgress, savePastReview, historyTarget, setHistoryTarget };
 }

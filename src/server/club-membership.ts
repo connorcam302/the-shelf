@@ -58,13 +58,14 @@ export const toReview = (row: typeof assignmentReviews.$inferSelect): ClubReview
   updatedAt: row.updatedAt.toISOString(),
 });
 
-type Membership = { clubId: string; clubName: string; role: 'organizer' | 'member' };
+type Membership = { clubId: string; clubName: string; role: 'organizer' | 'member'; pairingHistoryRounds: number };
 
 export async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
   // One club per member in this release: the oldest membership is the active club.
-  const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, role: memberships.role })
+  const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, role: memberships.role,
+    pairingHistoryRounds: clubs.pairingHistoryRounds })
     .from(memberships).innerJoin(clubs, eq(clubs.id, memberships.clubId))
-    .where(eq(memberships.userId, actorId)).orderBy(asc(memberships.joinedAt), asc(clubs.id)).limit(1);
+    .where(and(eq(memberships.userId, actorId), isNull(memberships.leftAt))).orderBy(asc(memberships.joinedAt), asc(clubs.id)).limit(1);
   if (!membership) throw new ClubDataError('You are not a member of this club.', 403);
   return membership;
 }
@@ -76,15 +77,22 @@ export async function currentMembership(transaction: ActorTransaction, actorId: 
 export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
   return withActor(actorId, async transaction => {
     const membership = await currentMembership(transaction, actorId);
-    const members: Member[] = await transaction.select({ id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms })
+    // Current members, and former ones (removed by an administrator, 012) only so earlier months can name them.
+    const everyone = await transaction.select({ id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms,
+      leftAt: memberships.leftAt })
       .from(users).innerJoin(memberships, eq(memberships.userId, users.id))
       .where(eq(memberships.clubId, membership.clubId)).orderBy(asc(memberships.joinedAt), asc(users.id));
-    const shelves = await transaction.select().from(shelfItems).where(eq(shelfItems.clubId, membership.clubId))
-      .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id));
-    const roomRows = await transaction.select({ ownerId: roomLayouts.ownerId, design: roomLayouts.design }).from(roomLayouts)
-      .where(eq(roomLayouts.clubId, membership.clubId));
+    const members: Member[] = everyone.filter(row => !row.leftAt).map(({ leftAt: _left, ...member }) => member);
+    const formerMembers: Member[] = everyone.filter(row => row.leftAt).map(({ leftAt: _left, ...member }) => member);
+    const current = new Set(members.map(member => member.id));
+    // A removed member's own shelves and room stay in the database but leave the club's view.
+    const shelves = (await transaction.select().from(shelfItems).where(eq(shelfItems.clubId, membership.clubId))
+      .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id))).filter(row => current.has(row.ownerId));
+    const roomRows = (await transaction.select({ ownerId: roomLayouts.ownerId, design: roomLayouts.design }).from(roomLayouts)
+      .where(eq(roomLayouts.clubId, membership.clubId))).filter(row => current.has(row.ownerId));
     const snapshot: ClubSnapshot = {
-      club: { id: membership.clubId, name: membership.clubName }, me: { id: actorId, role: membership.role }, members,
+      club: { id: membership.clubId, name: membership.clubName, pairingHistoryRounds: membership.pairingHistoryRounds },
+      me: { id: actorId, role: membership.role }, members, formerMembers,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
       round: null, draws: [], assignments: [], pastReviewsDue: [], invitations: null,
     };

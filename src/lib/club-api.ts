@@ -64,9 +64,14 @@ export type ClubInvitation = {
 };
 
 export type ClubSnapshot = {
-  club: { id: string; name: string };
+  club: { id: string; name: string;
+    /** Earlier drawn rounds whose pairings the draw avoids repeating (0–24; 0 turns it off). */
+    pairingHistoryRounds: number };
   me: { id: string; role: 'organizer' | 'member' };
+  /** Current members. */
   members: Member[];
+  /** Members an administrator removed. Only for naming them in earlier months; they have no access. */
+  formerMembers?: Member[];
   /** Every member's own shelves. contributorId is the owner. */
   shelves: Game[];
   /** Saved room designs by member ID; members without one use the default room. Validated with parseRoomDesign. */
@@ -101,11 +106,24 @@ export type ClubAction =
   | { action: 'save-room'; design: unknown }
   | { action: 'open-round'; month: string; submissionDeadline: string; revealAt: string; perMember?: PerMember }
   | { action: 'invite' }
-  | { action: 'revoke-invitation'; invitationId: string };
+  | { action: 'revoke-invitation'; invitationId: string }
+  | { action: 'set-platforms'; platforms: Platform[] }
+  | { action: 'set-pairing-window'; rounds: number };
+
+export type Platform = typeof PLATFORMS[number];
+/** The pairing window: how many earlier drawn rounds count as recent (clubs.pairing_history_rounds, 006). */
+export const MAX_PAIRING_WINDOW = 24;
+
+/** One to four distinct known platforms, in the usual order; otherwise an error message. */
+export function parsePlatforms(value: unknown): Platform[] | string {
+  if (!Array.isArray(value) || value.some(platform => !(PLATFORMS as readonly unknown[]).includes(platform)) || new Set(value).size !== value.length) return 'Choose valid platforms.';
+  if (!value.length) return 'Choose at least one platform.';
+  return PLATFORMS.filter(platform => value.includes(platform));
+}
 
 export type ClubResponse = { snapshot?: ClubSnapshot; invitationUrl?: string; error?: string };
 
-export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['draw', 'set-draw-size', 'open-round', 'invite', 'revoke-invitation']);
+export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['draw', 'set-draw-size', 'open-round', 'invite', 'revoke-invitation', 'set-pairing-window']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -199,6 +217,13 @@ export function parseClubAction(value: unknown): ClubAction | string {
       const review = parseReview(value.review);
       return typeof review === 'string' ? review : { action: 'review', assignmentId: id, review };
     }
+    case 'set-platforms': {
+      const platforms = parsePlatforms(value.platforms);
+      return typeof platforms === 'string' ? platforms : { action: 'set-platforms', platforms };
+    }
+    case 'set-pairing-window':
+      return Number.isInteger(value.rounds) && Number(value.rounds) >= 0 && Number(value.rounds) <= MAX_PAIRING_WINDOW
+        ? { action: 'set-pairing-window', rounds: Number(value.rounds) } : `Choose between 0 and ${MAX_PAIRING_WINDOW} recent rounds.`;
     case 'save-room':
       // The design itself is validated by parseRoomDesign on the server.
       return isRecord(value.design) ? { action: 'save-room', design: value.design } : 'That room design isn’t valid.';

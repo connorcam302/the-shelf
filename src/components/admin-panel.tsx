@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UsersRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UserMinus, UsersRound } from 'lucide-react';
 import type { AuthUser } from '@/lib/auth/user';
 import type { AdminMember, AdminSnapshot } from '@/server/admin-repository';
 
@@ -167,6 +167,29 @@ function MemberRow({ member, accounts, pending, mutate, memberPayload }: {
         <Field label="Verified sign-in"><select name="accountId" defaultValue={member.accountId || ''}><option value="">No linked account</option>{linked && <option value={linked.accountId}>{linked.email}</option>}{accounts.filter(account => !account.linkedMemberId).map(account => <option key={account.accountId} value={account.accountId}>{account.email}</option>)}</select></Field>
         <button className="button secondary" disabled={pending === 'link-member'}><KeyRound size={15} /> Save access</button>
       </form>
+      {!member.isSelf && <RemoveMember member={member} pending={pending} mutate={mutate} />}
     </div>
   </details>;
+}
+
+/**
+ * Ends a membership (admin_remove_member, 012). Asks first. Their past months stay as they were;
+ * they lose access straight away, leave this month's draws and their sign-in is unlinked.
+ */
+function RemoveMember({ member, pending, mutate }: {
+  member: AdminMember; pending: string; mutate: (payload: Record<string, unknown>, success: string) => Promise<boolean>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) return <div className="admin-remove-member">
+    <button className="text-button" onClick={() => setConfirming(true)}><UserMinus size={15} /> Remove from club…</button>
+  </div>;
+  return <div className="admin-remove-member" role="group" aria-labelledby={`remove-${member.id}`}>
+    <p id={`remove-${member.id}`}><strong>Remove {member.displayName} from the club?</strong> They lose access straight away, leave any draw that hasn’t been run (its communal shelf is reshuffled) and their sign-in is unlinked. Past months keep what they gave, received and reviewed, shown as a former member. To bring them back, send a new invitation.</p>
+    <div className="admin-form-row">
+      <button className="button primary" disabled={pending === 'remove-member'} onClick={async () => {
+        if (!await mutate({ action: 'remove-member', clubId: member.clubId, memberId: member.id }, `${member.displayName} was removed from the club.`)) setConfirming(false);
+      }}><UserMinus size={15} /> {pending === 'remove-member' ? 'Removing…' : `Yes, remove ${member.displayName}`}</button>
+      <button className="button secondary" onClick={() => setConfirming(false)}>Cancel</button>
+    </div>
+  </div>;
 }

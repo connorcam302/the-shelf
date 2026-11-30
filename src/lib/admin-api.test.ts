@@ -18,3 +18,10 @@ test('admin requests never carry an administrator identity and are validated', (
   assert.deepEqual(parseAdminAction({ action: 'link-member', memberId: club, accountId: '' }), { action: 'link-member', memberId: club, accountId: null });
   assert.deepEqual(parseAdminAction({ action: 'create-invitation', clubId: club }), { action: 'create-invitation', clubId: club, role: 'member', days: 7 });
 });
+
+test('removing a member names a club and a member, never an administrator', () => {
+  const member = '00000000-0000-4000-8000-000000000002';
+  assert.deepEqual(parseAdminAction({ action: 'remove-member', clubId: club, memberId: member, adminId: 'forged' }), { action: 'remove-member', clubId: club, memberId: member });
+  assert.equal(parseAdminAction({ action: 'remove-member', clubId: club, memberId: 'you' }), 'Choose a club member.');
+  assert.equal(parseAdminAction({ action: 'remove-member', memberId: member }), 'Choose a club member.');
+});
