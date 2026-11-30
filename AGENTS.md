@@ -16,3 +16,11 @@ The typed query mappings are in `src/db/schema.ts`; versioned SQL migrations rem
 See `docs/DATABASE.md` for setup, migrations, role separation, and deployment.
 The runtime connection must not own the schema or bypass row-level security.
 Resolve database actor IDs from verified server sessions when connecting member-facing APIs.
+
+## Room panels and the scene
+
+The 3D room is shared by every page, and the route decides which scene it shows.
+Navigating must never swap or reload the scene just to show UI on top of it: panels, lists, dialogs and other overlays pop over whatever scene is already visible.
+Only a genuinely different place in the room (the overview, the communal shelf, a member's room) gets its own navigation.
+Declare new panels in `src/lib/room-panels.ts` and `src/components/room-panels.tsx`, and open them with `PanelLink` or `openPanel` — never a plain link or `router.push` to a panel route.
+`src/lib/room-panels.test.ts` enforces this; see the conventions in `docs/DEVELOPMENT.md`.

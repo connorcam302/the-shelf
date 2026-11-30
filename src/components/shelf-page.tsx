@@ -10,6 +10,7 @@ import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, mediaFacts, mediaDuration, type 
 import GameSearch from './game-search';
 import Cover from './cover';
 import { useClub } from './club-provider';
+import { PanelLink } from './room-panels';
 
 export default function ShelfPage() {
   const { preview, members, meId, busy, nominationLimit, roundName, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, ownRoom } = useClub();
@@ -214,6 +215,6 @@ export default function ShelfPage() {
             </>}
           </aside>}
         </div>
-        <section className="month-strip"><div><h2>{roundName}’s draws</h2></div><Link className="text-button" href="/month">See {roundName}’s {unit.label.toLowerCase()} draw</Link></section>
+        <section className="month-strip"><div><h2>{roundName}’s draws</h2></div><PanelLink className="text-button" panel="month">See {roundName}’s {unit.label.toLowerCase()} draw</PanelLink></section>
       </div>;
 }
