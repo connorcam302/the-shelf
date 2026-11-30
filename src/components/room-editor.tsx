@@ -19,7 +19,10 @@ import { useFurnitureThumbnails } from './furniture-thumbnails';
 const METRES_PER_UNIT = 0.116;
 const STEP = 0.5, BIG_STEP = 2;
 const metres = (value: number) => `${(value * METRES_PER_UNIT).toFixed(2)} m`;
-const SHORT: Record<FurnitureKind, string> = { armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug' };
+const SHORT: Record<FurnitureKind, string> = {
+  armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug',
+  sofa: 'Sofa', 'coffee-table': 'Coffee table', bookcase: 'Books', desk: 'Desk', pouffe: 'Pouffe', sideboard: 'Records',
+};
 const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf' };
 const PALETTE_PARTS: { key: keyof RoomPalette; label: string }[] = [{ key: 'trim', label: 'Woodwork' }, { key: 'floor', label: 'Floor' }, { key: 'curtain', label: 'Curtains' }];
 

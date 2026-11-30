@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
+import { DEFAULT_ROOM_DESIGN, FURNITURE_KINDS, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
   stepTurn, turnDegrees, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
 
@@ -55,7 +55,7 @@ test('validation rejects bad shapes, colours, ids, kinds and patterns', () => {
   for (const value of [null, [], {}, { ...DEFAULT_ROOM_DESIGN, version: 3 }, { ...DEFAULT_ROOM_DESIGN, palette: { ...DEFAULT_ROOM_DESIGN.palette, trim: 'red' } },
     { ...DEFAULT_ROOM_DESIGN, walls: { ...DEFAULT_ROOM_DESIGN.walls, back: { paint: '#ffffff', pattern: 'tartan' } } },
     { ...DEFAULT_ROOM_DESIGN, furniture: [piece, piece] }, { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, id: 'has space' }] },
-    { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, kind: 'sofa' }] }, { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, x: Number.NaN }] },
+    { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, kind: 'jukebox' }] }, { ...DEFAULT_ROOM_DESIGN, furniture: [{ ...piece, x: Number.NaN }] },
     { ...DEFAULT_ROOM_DESIGN, decor: [{ id: 'd', kind: 'mirror', wall: 'back', u: 0, v: 14 }] },
     { ...DEFAULT_ROOM_DESIGN, shelves: { ...DEFAULT_ROOM_DESIGN.shelves, film: 1 } },
     { ...DEFAULT_ROOM_DESIGN, furniture: Array.from({ length: MAX_FURNITURE + 1 }, (_, index) => ({ ...piece, id: `p${index}` })) }]) {
@@ -199,4 +199,14 @@ test('a frame keeps the picture its owner chose; shelves can’t have one', () =
 test('film and music units leave the wall above them free lower down than the games unit with its clock', () => {
   assert.equal(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.film, v: 8 }), null);
   assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.game, v: 8 }) ?? '', /games shelves/);
+});
+
+test('every piece in the catalogue can be added to the default room and saved', () => {
+  for (const kind of FURNITURE_KINDS) {
+    const spot = freeSpot(DEFAULT_ROOM_DESIGN, kind);
+    assert.ok(spot, kind);
+    const placed = placePiece(DEFAULT_ROOM_DESIGN, { id: `new-${kind}`, kind, ...spot!, turn: 0 });
+    assert.ok(typeof placed !== 'string', `${kind}: ${placed}`);
+    assert.ok(typeof parseRoomDesign(placed) !== 'string', kind);
+  }
 });
