@@ -25,7 +25,7 @@ test('the floor plan moves, turns and recolours with the keyboard, and the room 
   await plant.focus();
   for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowRight');
   await expect(status(page)).toContainText('games shelves');
-  await page.getByRole('button', { name: 'Floor lamp', exact: true }).click();
+  await page.getByRole('button', { name: 'Add floor lamp' }).click();
   await expect(page.getByRole('button', { name: /^Floor lamp\. / })).toHaveCount(2);
 
   // Walls: a paint and wallpaper for the back wall, and something hung on it.
@@ -33,7 +33,7 @@ test('the floor plan moves, turns and recolours with the keyboard, and the room 
   await page.getByRole('group', { name: /^Paint/ }).getByRole('button', { name: 'Sage', exact: true }).click();
   await expect(page.getByRole('group', { name: /^Paint/ })).toContainText('Paint · Sage');
   await page.getByRole('radio', { name: 'Stripes', exact: true }).click();
-  await page.getByRole('button', { name: 'Poster', exact: true }).click();
+  await page.getByRole('button', { name: 'Hang a poster' }).click();
   await expect(status(page)).toContainText('Poster hung');
   await page.getByRole('button', { name: 'Save your room', exact: true }).click();
   await expect(page.getByText('Your room is saved. Friends see it when they visit.')).toBeVisible();
@@ -139,4 +139,40 @@ test('joining a draw reshuffles the communal shelf to include your share', async
   // Three each from four people; your two games are both on it, and your shortfall spills over.
   await expect.poll(async () => (await titles()).length).toBe(12);
   expect(await titles()).toEqual(expect.arrayContaining(['Outer Wilds', 'Firewatch']));
+});
+
+test('customising frames the room beside the panel, with furniture pictures and zoom and pan', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  // The 3D room (reduced motion opens the flat view instead).
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/room');
+  await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
+  // Each piece of furniture is shown with a picture drawn from its model.
+  await expect(page.getByRole('button', { name: 'Add armchair' }).locator('img')).toHaveAttribute('src', /^data:image\/png/, { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(6);
+
+  // The view buttons sit in the free space left of the panel.
+  const canvas = page.locator('canvas[data-explore="true"]');
+  await expect(canvas).toHaveCount(1);
+  const panel = await page.locator('.room-editor-layout').boundingBox();
+  const controls = page.getByRole('group', { name: 'Look around the room' });
+  await expect(controls).toBeVisible();
+  const box = await controls.boundingBox();
+  expect(box!.x + box!.width).toBeLessThan(panel!.x);
+
+  await controls.getByRole('button', { name: 'Zoom in' }).click();
+  await controls.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(canvas).toHaveAttribute('data-view-zoom', '1.82');
+  await controls.getByRole('button', { name: 'Look left' }).click();
+  await controls.getByRole('button', { name: 'Show the whole room' }).click();
+  await expect(canvas).toHaveAttribute('data-view-zoom', '1.00');
+  // The mouse wheel zooms too.
+  const area = await canvas.boundingBox();
+  await page.mouse.move(area!.x + 300, area!.y + area!.height / 2);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(async () => Number(await canvas.getAttribute('data-view-zoom'))).toBeGreaterThan(1.5);
+
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await expect(controls).toHaveCount(0);
+  await expect(page.locator('canvas[data-explore]')).toHaveCount(0);
 });

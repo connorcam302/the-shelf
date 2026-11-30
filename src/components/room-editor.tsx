@@ -13,6 +13,7 @@ import {
   partColour, placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnDegrees, wallSnapTargets, withPartColour,
   type DecorKind, type DecorPiece, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
 } from '@/lib/room-design';
+import { useFurnitureThumbnails } from './furniture-thumbnails';
 
 /** One scene unit is about 11.6 cm (a 17 cm game case is 1.47 units). */
 const METRES_PER_UNIT = 0.116;
@@ -122,6 +123,7 @@ type TabProps = {
 const PLAN = { x: ROOM.left - 1, z: WALL_Z - 1.2, width: ROOM.right - ROOM.left + 2, height: PLACEABLE.front - WALL_Z + 2.2 };
 
 function FloorTab({ value, onChange, apply, selection, setSelection, snap, guides, setGuides, setAnnouncement }: TabProps) {
+  const thumbnails = useFurnitureThumbnails();
   const plan = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   /** The piece being dragged against something it can't overlap. */
@@ -291,7 +293,10 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
 
     <fieldset className="room-editor-add">
       <legend>Add furniture</legend>
-      <div className="room-editor-row">{FURNITURE_KINDS.map(kind => <button key={kind} className="button secondary" disabled={value.furniture.length >= MAX_FURNITURE} onClick={() => add(kind)}><Plus size={15} aria-hidden="true" />{FURNITURE_CATALOGUE[kind].label}</button>)}</div>
+      <div className="catalogue-grid">{FURNITURE_KINDS.map(kind => <button key={kind} className="catalogue-card" aria-label={`Add ${FURNITURE_CATALOGUE[kind].label.toLowerCase()}`} disabled={value.furniture.length >= MAX_FURNITURE} onClick={() => add(kind)}>
+        <span className="catalogue-picture">{thumbnails[kind] ? <img src={thumbnails[kind]} alt="" /> : <span className="catalogue-placeholder" aria-hidden="true" />}</span>
+        <span className="catalogue-label"><Plus size={14} aria-hidden="true" />{FURNITURE_CATALOGUE[kind].label}</span>
+      </button>)}</div>
       {value.furniture.length >= MAX_FURNITURE && <p className="form-limit">Your room holds up to {MAX_FURNITURE} pieces.</p>}
     </fieldset>
 
@@ -304,6 +309,18 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
 }
 
 // Walls ------------------------------------------------------------------------------------
+
+/** Small drawings of what can hang on a wall, for the cards that add them. */
+function DecorDrawing({ kind }: { kind: DecorKind }) {
+  const frame = DECOR_CATALOGUE[kind].colour;
+  return <svg viewBox="0 0 120 90" aria-hidden="true">
+    {kind === 'print' && <><rect x="44" y="12" width="32" height="44" rx="1" fill={frame} /><rect x="48" y="16" width="24" height="36" fill="#efe6d2" /><path d="M50 46 L57 36 L62 42 L66 38 L70 46 Z" fill="#7d8d6c" /><circle cx="65" cy="24" r="3" fill="#c99a62" /></>}
+    {kind === 'square' && <><rect x="41" y="16" width="38" height="38" rx="1" fill={frame} /><rect x="46" y="21" width="28" height="28" fill="#efe6d2" /><rect x="51" y="26" width="18" height="18" fill="#b98b67" /></>}
+    {kind === 'poster' && <><rect x="40" y="8" width="40" height="56" fill="#e3d4b8" /><rect x="45" y="14" width="30" height="30" fill="#6f7f8f" /><rect x="45" y="49" width="22" height="3" fill="#8a7a64" /><rect x="45" y="55" width="16" height="3" fill="#a89780" />{[44, 76].map(x => <rect key={x} x={x - 3} y="6" width="6" height="5" rx="1" fill={frame} />)}</>}
+    {kind === 'shelf' && <><rect x="30" y="46" width="60" height="6" rx="1" fill={frame} /><rect x="36" y="26" width="6" height="20" fill="#8c6f52" /><rect x="43" y="22" width="5" height="24" fill="#6f7f6a" /><rect x="49" y="28" width="6" height="18" fill="#b3876a" /><path d="M66 46 q4 -14 10 -14 q6 0 6 14 z" fill="#7d8d6c" /><rect x="70" y="38" width="10" height="8" rx="2" fill="#b18566" /></>}
+    <line x1="14" y1="74" x2="106" y2="74" stroke="currentColor" strokeOpacity=".18" strokeWidth="2" />
+  </svg>;
+}
 
 function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelection, snap, guides, setGuides, setAnnouncement, pictures }: TabProps & { wall: WallId; setWall: (wall: WallId) => void; pictures: Game[] }) {
   const view = useRef<SVGSVGElement>(null);
@@ -488,7 +505,10 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
 
     <fieldset className="room-editor-add">
       <legend>Hang on the {WALL_LABELS[wall].toLowerCase()}</legend>
-      <div className="room-editor-row">{DECOR_KINDS.map(kind => <button key={kind} className="button secondary" disabled={value.decor.length >= MAX_DECOR} onClick={() => add(kind)}><Plus size={15} aria-hidden="true" />{DECOR_CATALOGUE[kind].label}</button>)}</div>
+      <div className="catalogue-grid">{DECOR_KINDS.map(kind => <button key={kind} className="catalogue-card" aria-label={`Hang a ${DECOR_CATALOGUE[kind].label.toLowerCase()}`} disabled={value.decor.length >= MAX_DECOR} onClick={() => add(kind)}>
+        <span className="catalogue-picture"><DecorDrawing kind={kind} /></span>
+        <span className="catalogue-label"><Plus size={14} aria-hidden="true" />{DECOR_CATALOGUE[kind].label}</span>
+      </button>)}</div>
       {value.decor.length >= MAX_DECOR && <p className="form-limit">Your walls hold up to {MAX_DECOR} things.</p>}
     </fieldset>
 

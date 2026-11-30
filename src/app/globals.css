@@ -901,6 +901,25 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .swatch-custom input { width: 44px; height: 44px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .room-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .room-editor-layout.over-scene { position: absolute; top: 104px; right: 28px; bottom: 20px; max-width: calc(100% - 56px); padding: 22px 24px 22px 30px; overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border-radius: 12px; pointer-events: auto; box-shadow: 0 12px 32px oklch(25% .025 70 / .15); }
+/* Picture cards for adding furniture and wall pieces. */
+.catalogue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
+.catalogue-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease), transform 150ms var(--ease); }
+.catalogue-card:hover:not(:disabled) { border-color: var(--green); box-shadow: 0 4px 12px oklch(25% .025 70 / .1); transform: translateY(-1px); }
+.catalogue-card:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.catalogue-card:disabled { opacity: .5; cursor: not-allowed; }
+.catalogue-picture { display: block; aspect-ratio: 4 / 3; background: linear-gradient(oklch(96% .012 80), oklch(91% .018 75)); color: var(--ink); }
+.catalogue-picture img, .catalogue-picture svg { display: block; width: 100%; height: 100%; object-fit: contain; }
+.catalogue-placeholder { display: block; width: 100%; height: 100%; animation: catalogue-wait 1.2s ease-in-out infinite alternate; background: oklch(92% .015 75); }
+@keyframes catalogue-wait { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .catalogue-card, .catalogue-placeholder { transition: none; animation: none; } .catalogue-card:hover:not(:disabled) { transform: none; } }
+.catalogue-label { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 10px; font-size: 12px; font-weight: 500; line-height: 1.25; border-top: 1px solid var(--line); }
+.catalogue-label svg { flex: none; color: var(--green); }
+/* While customising: zoom and pan buttons in the free space below the room. */
+.room-view-controls { position: absolute; left: 28px; bottom: 50px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 10px; background: var(--paper); box-shadow: 0 6px 18px oklch(25% .025 70 / .14); pointer-events: auto; }
+.room-view-controls .icon-button { color: var(--ink); }
+.room-view-controls .icon-button:hover { background: var(--surface); }
+.room-view-divider { width: 1px; height: 24px; margin: 0 2px; background: var(--line); }
+canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 /* Drag the panel's left edge (or focus it and use the arrow keys) to resize. */
 .room-editor-resize { position: absolute; top: 0; bottom: 0; left: 0; width: 14px; cursor: ew-resize; touch-action: none; border-radius: 12px 0 0 12px; }
 .room-editor-resize::after { content: ''; position: absolute; top: 50%; left: 5px; width: 4px; height: 44px; margin-top: -22px; border-radius: 4px; background: var(--line); transition: background 150ms var(--ease); }
@@ -966,6 +985,9 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
   .room-shell .room-bar { top: auto; bottom: 140px; }
   .room-editor-layout.over-scene { top: 46dvh; left: 12px; right: 12px; bottom: 12px; width: auto !important; max-width: none; padding: 18px 16px; }
   .room-editor-layout.over-scene.tall { top: 128px; }
+  .room-view-controls { left: 12px; bottom: auto; top: calc(46dvh - 56px); }
+  .room-view-controls .icon-button { min-width: 40px; min-height: 40px; }
+  .room-view-controls:has(+ .room-editor-layout.tall) { display: none; }
   .room-editor-resize { display: none; }
   .draw-choices { width: 100%; }
   .draw-choices button { flex: 1; justify-content: center; padding-inline: 8px; }

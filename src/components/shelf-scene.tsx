@@ -85,6 +85,13 @@ function FloatingShelf({ piece }: { piece: DecorPiece }) {
 }
 
 export type ShelfProps = {
+  /**
+   * The overview fits the room into the screen left free by panels over it, in pixels from
+   * each edge (top, right, bottom, left). Without it, the home page's framing is used.
+   */
+  overviewInsets?: readonly [number, number, number, number];
+  /** In the overview, let people zoom (wheel, pinch, buttons) and pan (drag, buttons) around the room. */
+  explore?: boolean;
   overview?: boolean;
   inspectionInsets?: readonly [number, number, number, number];
   games: Game[];
@@ -468,7 +475,7 @@ function blendPose(camera: THREE.OrthographicCamera, start: CameraPose, end: Cam
 type OverviewFraming = { position: THREE.Vector3; target: THREE.Vector3; zoom: number; centre: [number, number]; size: [number, number] };
 
 /** Fit the whole room box: its full width, with the floor's front edge near the bottom. */
-function frameOverview(width: number, height: number): OverviewFraming {
+function frameOverview(width: number, height: number, insets?: readonly [number, number, number, number]): OverviewFraming {
   const [low, high] = ROOM_BOUNDS;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   const corner = new THREE.Vector3();
@@ -477,6 +484,17 @@ function frameOverview(width: number, height: number): OverviewFraming {
     const across = corner.dot(OVERVIEW_RIGHT), upward = corner.dot(OVERVIEW_UP);
     minX = Math.min(minX, across); maxX = Math.max(maxX, across);
     minY = Math.min(minY, upward); maxY = Math.max(maxY, upward);
+  }
+  if (insets) {
+    // Centre the whole room in the free area beside (or above) the panels covering the rest.
+    const [top, right, bottom, left] = insets;
+    const freeWidth = Math.max(120, width - left - right - 24), freeHeight = Math.max(120, height - top - bottom - 24);
+    const zoom = Math.min(freeWidth / (maxX - minX), freeHeight / (maxY - minY));
+    const freeX = left + (width - left - right) / 2, freeY = top + (height - top - bottom) / 2;
+    const centreX = (minX + maxX) / 2 - (freeX - width / 2) / zoom;
+    const centreY = (minY + maxY) / 2 + (freeY - height / 2) / zoom;
+    const position = OVERVIEW_RIGHT.clone().multiplyScalar(centreX).addScaledVector(OVERVIEW_UP, centreY).addScaledVector(OVERVIEW_BACK, 60);
+    return { position, target: position.clone().sub(OVERVIEW_BACK), zoom, centre: [centreX, centreY], size: [width, height] };
   }
   // Leave the top third for the landing copy and a strip below for the shelf links.
   // Phones also keep the footer and room controls clear beneath the links.
@@ -526,7 +544,16 @@ const NARROW_WIDTH = 700;
 const NARROW_VISIBLE_WIDTH = 4.7;
 const CABINET_HALF_WIDTH = 3.34;
 
-function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState, units = DEFAULT_ROOM_DESIGN.shelves }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void; units?: Record<MediaType, number> }) {
+/** Zoom limits and steps for exploring the overview. */
+const EXPLORE_MAX_ZOOM = 5;
+const EXPLORE_STEP = 1.35;
+/** How UI controls outside the canvas steer the explorable overview: in, out, reset, or a pan in pixels. */
+export type RoomViewCommand = { type: 'in' | 'out' | 'reset' } | { type: 'pan'; x: number; y: number };
+export function sendRoomView(command: RoomViewCommand) {
+  window.dispatchEvent(new CustomEvent<RoomViewCommand>('room-view', { detail: command }));
+}
+
+function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState, units = DEFAULT_ROOM_DESIGN.shelves, overviewInsets, explore = false }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void; units?: Record<MediaType, number>; overviewInsets?: readonly [number, number, number, number]; explore?: boolean }) {
   const { camera, size, invalidate, gl } = useThree();
   const pan = useRef(0);
   const drag = useRef<{ id: number; x: number; pan: number } | null>(null);
@@ -626,11 +653,111 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     };
   }, [closeUp, paused, maxPan, gl, invalidate]);
 
+  // Exploring the overview: a zoom factor on the fitted view, and a pan in world units along the view.
+  const view = useRef({ zoom: 1, x: 0, y: 0 });
+  const insetsKey = overviewInsets?.join() ?? '';
+  useEffect(() => { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }, [explore, invalidate]);
+  useEffect(() => {
+    if (!explore || !overview) return;
+    const element = gl.domElement;
+    const fitted = () => frameOverview(size.width, size.height, overviewInsets).zoom;
+    /** Keep part of the room on screen whatever the zoom. */
+    const clamp = () => {
+      const [low, high] = ROOM_BOUNDS, reach = Math.max(high[0] - low[0], high[1] - low[1]) * 0.6;
+      view.current.x = THREE.MathUtils.clamp(view.current.x, -reach, reach);
+      view.current.y = THREE.MathUtils.clamp(view.current.y, -reach, reach);
+    };
+    /** Zoom by `factor` keeping the room point under (px, py) — canvas pixels from its centre — in place. */
+    const zoomAt = (factor: number, px = 0, py = 0) => {
+      const base = fitted(), before = base * view.current.zoom;
+      const zoom = THREE.MathUtils.clamp(view.current.zoom * factor, 1, EXPLORE_MAX_ZOOM), after = base * zoom;
+      view.current.x += px * (1 / before - 1 / after);
+      view.current.y -= py * (1 / before - 1 / after);
+      view.current.zoom = zoom;
+      if (zoom === 1) { view.current.x = 0; view.current.y = 0; }
+      clamp(); invalidate();
+    };
+    const panBy = (dx: number, dy: number) => {
+      const scale = fitted() * view.current.zoom;
+      view.current.x -= dx / scale; view.current.y += dy / scale;
+      clamp(); invalidate();
+    };
+    const local = (event: { clientX: number; clientY: number }) => {
+      const rect = element.getBoundingClientRect();
+      return [event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2] as const;
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const [px, py] = local(event);
+      zoomAt(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0018)), px, py);
+    };
+    // One pointer pans; two (a pinch) zoom about their midpoint.
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinch = 0;
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      element.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+      element.dataset.exploring = 'dragging';
+    };
+    const move = (event: PointerEvent) => {
+      const previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) panBy(event.clientX - previous.x, event.clientY - previous.y);
+      else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()], distance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch) { const [px, py] = local({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }); zoomAt(distance / pinch, px, py); }
+        pinch = distance;
+      }
+    };
+    const up = (event: PointerEvent) => {
+      pointers.delete(event.pointerId); pinch = 0;
+      if (!pointers.size) delete element.dataset.exploring;
+    };
+    const command = (event: Event) => {
+      const detail = (event as CustomEvent<RoomViewCommand>).detail;
+      if (detail.type === 'in') zoomAt(EXPLORE_STEP);
+      else if (detail.type === 'out') zoomAt(1 / EXPLORE_STEP);
+      else if (detail.type === 'reset') { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }
+      else if (detail.type === 'pan') panBy(detail.x, detail.y);
+    };
+    const previousTouchAction = element.style.touchAction, previousCursor = element.style.cursor;
+    element.style.touchAction = 'none'; element.style.cursor = 'grab';
+    element.dataset.explore = 'true';
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('pointerdown', down);
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerup', up);
+    element.addEventListener('pointercancel', up);
+    window.addEventListener('room-view', command);
+    return () => {
+      element.style.touchAction = previousTouchAction; element.style.cursor = previousCursor;
+      delete element.dataset.explore; delete element.dataset.exploring;
+      element.removeEventListener('wheel', wheel);
+      element.removeEventListener('pointerdown', down);
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerup', up);
+      element.removeEventListener('pointercancel', up);
+      window.removeEventListener('room-view', command);
+    };
+    // insetsKey stands for overviewInsets, whose identity changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [explore, overview, gl, size.width, size.height, insetsKey, invalidate]);
+
   // Run before the cases so their inspection transforms use this frame's camera.
   useFrame((_, delta) => {
     if (document.hidden) return;
     if (overview) {
-      const framing = frameOverview(size.width, size.height);
+      const framing = frameOverview(size.width, size.height, overviewInsets);
+      if (explore) {
+        // The explored view: the fitted framing, moved along the view and zoomed in.
+        framing.position.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
+        framing.target.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
+        framing.zoom *= view.current.zoom;
+        gl.domElement.dataset.viewZoom = view.current.zoom.toFixed(2);
+      }
       camera.position.copy(framing.position);
       camera.lookAt(framing.target);
       if (camera instanceof THREE.OrthographicCamera) { camera.zoom = framing.zoom; camera.updateProjectionMatrix(); }
@@ -653,7 +780,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
       }
       markDeparture(!!departure.current);
       camera.updateMatrixWorld();
-      anchorRoomLabels(gl.domElement, framing, units);
+      if (!overviewInsets) anchorRoomLabels(gl.domElement, framing, units);
       overviewPose.current = pose;
       wasOverview.current = true;
       onCameraState(phase, (ROOM.left + ROOM.right) / 2, framing.zoom / baseZoom);
@@ -801,7 +928,8 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   const design = props.design ?? DEFAULT_ROOM_DESIGN;
   const units = design.shelves;
   return <>
-    <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units} />
+    <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
+      overviewInsets={props.overviewInsets} explore={props.explore} />
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} />
     {props.activeMediaType && <>
       <RoomFurnishings design={design} />

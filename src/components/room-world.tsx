@@ -15,7 +15,7 @@ export default function RoomWorld() {
     update(); screen.addEventListener('change', update);
     return () => screen.removeEventListener('change', update);
   }, []);
-  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign } = useClub();
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign, sceneInsets } = useClub();
   const shelfRoute = pathname === '/collection' || pathname === '/room' || pathname.startsWith('/room/');
   const dismiss = useCallback(() => {
     setInspectedId(null);
@@ -45,6 +45,8 @@ export default function RoomWorld() {
           games: collection, activeMediaType: mediaType, selectedId, inspectedId, face: boxFace,
           onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
           overview: pathname === '/' || !!editingDesign, interactive: shelfRoute && !showForm && !editingDesign, onTravelChange: setTravelling,
+          // While customising, the room is framed beside the panel and can be zoomed and panned.
+          ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : {}),
         })} inspectionInsets={inspectionInsets} />
       </SceneBoundary>
     </div>

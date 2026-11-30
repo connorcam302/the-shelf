@@ -151,7 +151,8 @@ function partTint(kind: Kind | 'rug', colours?: Partial<Record<string, string>>)
   };
 }
 
-function makeCorner(corner: Kind, colours?: Partial<Record<string, string>>) {
+/** A piece's model, built at the origin in corner units, merged into one geometry per finish. */
+export function furnitureModel(corner: Kind, colours?: Partial<Record<string, string>>) {
   const tint = partTint(corner, colours);
   const batches = new Map<Finish, THREE.BufferGeometry[]>();
   const transform = new THREE.Object3D();
@@ -255,7 +256,7 @@ function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42
   const colourKey = JSON.stringify(colours ?? {});
   // colourKey stands for `colours`, so a new object with the same colours doesn't rebuild the model.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const parts = useMemo(() => makeCorner(kind, colours), [kind, colourKey]);
+  const parts = useMemo(() => furnitureModel(kind, colours), [kind, colourKey]);
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
   return <group position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
@@ -263,7 +264,7 @@ function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42
   </mesh>)}</group>;
 }
 
-function rugTexture(colours: Record<'base' | 'pattern' | 'border', string>) {
+export function rugTexture(colours: Record<'base' | 'pattern' | 'border', string>) {
   const tint = partTint('rug', colours);
   const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 384;
   const context = canvas.getContext('2d')!;

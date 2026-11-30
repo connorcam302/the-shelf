@@ -91,6 +91,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [unwrapped, setUnwrapped] = useState<Record<string, boolean>>({});
   const [showForm, setShowForm] = useState(false);
   const [editingDesign, setEditingDesign] = useState<RoomDesign | null>(null);
+  /** Screen edges covered by panels over the room while customising (top, right, bottom, left, in px). */
+  const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
   const [message, setMessage] = useState('');
   const draft = drafts[mediaType] ?? emptyDraft(mediaType);
   const setDraft = (update: React.SetStateAction<RecommendationDraft>) => setDrafts(previous => ({ ...previous, [mediaType]: typeof update === 'function' ? update(previous[mediaType] ?? emptyDraft(mediaType)) : update }));
@@ -464,7 +466,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
     createInvitation, revokeInvitation, openRound, showForm, setShowForm, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
-    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment };
+    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets };
 }
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);

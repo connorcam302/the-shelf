@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, Paintbrush } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Maximize2, Minimize2, Paintbrush, ZoomIn, ZoomOut } from 'lucide-react';
 import { useClub } from './club-provider';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
 import { roomDesignOrDefault } from '@/lib/room-design';
+import { sendRoomView } from './shelf-scene';
 
 const WIDTH_KEY = 'room-editor-width';
 const MIN_WIDTH = 380, DEFAULT_WIDTH = 480, GUTTER = 56;
@@ -29,12 +30,48 @@ function usePanelWidth() {
   return [width, set] as const;
 }
 
+/** Zoom, pan and reset buttons for the room while customising; the mouse wheel, pinching and dragging do the same. */
+function RoomViewControls() {
+  const PAN = 90;
+  return <div className="room-view-controls" role="group" aria-label="Look around the room">
+    <button className="icon-button" aria-label="Zoom in" title="Zoom in" onClick={() => sendRoomView({ type: 'in' })}><ZoomIn size={18} /></button>
+    <button className="icon-button" aria-label="Zoom out" title="Zoom out" onClick={() => sendRoomView({ type: 'out' })}><ZoomOut size={18} /></button>
+    <span className="room-view-divider" aria-hidden="true" />
+    <button className="icon-button" aria-label="Look left" title="Look left" onClick={() => sendRoomView({ type: 'pan', x: PAN, y: 0 })}><ArrowLeft size={18} /></button>
+    <button className="icon-button" aria-label="Look up" title="Look up" onClick={() => sendRoomView({ type: 'pan', x: 0, y: PAN })}><ArrowUp size={18} /></button>
+    <button className="icon-button" aria-label="Look down" title="Look down" onClick={() => sendRoomView({ type: 'pan', x: 0, y: -PAN })}><ArrowDown size={18} /></button>
+    <button className="icon-button" aria-label="Look right" title="Look right" onClick={() => sendRoomView({ type: 'pan', x: -PAN, y: 0 })}><ArrowRight size={18} /></button>
+    <span className="room-view-divider" aria-hidden="true" />
+    <button className="icon-button" aria-label="Show the whole room" title="Show the whole room" onClick={() => sendRoomView({ type: 'reset' })}><LocateFixed size={18} /></button>
+  </div>;
+}
+
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves } = useClub();
+  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
+  const layout = useRef<HTMLDivElement>(null);
+  const customising = ownRoom && !!editingDesign && view === '3d';
+
+  // Tell the room which part of the screen the panel covers, so it's framed in the space beside it.
+  useEffect(() => {
+    if (!customising) { setSceneInsets(null); return; }
+    const measure = () => {
+      const panel = layout.current?.getBoundingClientRect();
+      if (!panel) return;
+      const header = document.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+      // Beside the room on wider screens; a sheet across the bottom on phones. the space below is kept for the view buttons.
+      const beside = panel.width < window.innerWidth * 0.8;
+      setSceneInsets(beside ? [header + 12, window.innerWidth - panel.left + 12, 112, 16] : [header + 12, 12, window.innerHeight - panel.top + 60, 12]);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (layout.current) observer.observe(layout.current);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); setSceneInsets(null); };
+  }, [customising, width, tall, setSceneInsets]);
   const owner = members.find(member => member.id === roomOwnerId);
   if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <Link href="/people">See everyone’s rooms</Link>.</p></section>;
 
@@ -47,7 +84,7 @@ export default function RoomPage() {
         if (window.innerWidth <= 700) setTall(previous => !previous);
         else setWidth(expanded ? DEFAULT_WIDTH : maxWidth());
       }}>{expanded || tall ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>;
-    return <div className={`room-editor-layout ${overScene ? 'over-scene' : ''} ${tall ? 'tall' : ''}`} style={overScene ? { width } : undefined}>
+    return <>{overScene && <RoomViewControls />}<div ref={layout} className={`room-editor-layout ${overScene ? 'over-scene' : ''} ${tall ? 'tall' : ''}`} style={overScene ? { width } : undefined}>
       {overScene && <div className="room-editor-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Resize the customisation panel"
         aria-valuemin={MIN_WIDTH} aria-valuemax={maxWidth()} aria-valuenow={width}
         onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); resize.current = { pointer: event.pointerId, x: event.clientX, width }; }}
@@ -65,7 +102,7 @@ export default function RoomPage() {
         onSave={async () => {
           if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage('Your room is saved. Friends see it when they visit.'); }
         }} />
-    </div>;
+    </div></>;
   }
 
   return <>
