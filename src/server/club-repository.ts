@@ -67,9 +67,13 @@ export async function createRound(actorId: string, clubId: string, input: NewRou
 }
 
 /**
- * Re-selects an open draw's communal shelf: a random, fair share of every participant's own
- * shelf. Runs in the same transaction as whatever changed its inputs. replace_draw_picks
- * checks the shares; the draw lock serializes concurrent changes.
+ * Re-selects an open draw's communal shelf. First it chooses who would get whose media (the
+ * pairing with the fewest repeats of the club's recent pairings, from draw_pairing_history, 010),
+ * then a random, fair share of every participant's own shelf in which each contributor offers
+ * something their recipient can receive. The pairing only shapes the picks: it is never stored or
+ * returned, and drawType chooses it again from the picks, so it stays secret until the reveal.
+ * Runs in the same transaction as whatever changed its inputs. replace_draw_picks checks the
+ * shares; the draw lock serializes concurrent changes.
  */
 async function reselect(transaction: ActorTransaction, drawId: string): Promise<void> {
   await transaction.execute(sql`SELECT game_shelf_private.lock_draw(${drawId})`);
@@ -85,7 +89,12 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
     .from(consumedItems).where(and(eq(consumedItems.clubId, draw.clubId), eq(consumedItems.mediaType, draw.mediaType), inArray(consumedItems.memberId, ids))) : [];
   const consumedTitles: Record<string, string[]> = {};
   for (const row of consumed) (consumedTitles[row.memberId] ??= []).push(row.title);
-  const { picks } = selectCommunalShelf({ participants, items, perMember: draw.perMember, mediaType: draw.mediaType, consumedTitles });
+  const [club] = await transaction.select({ historyRounds: clubs.pairingHistoryRounds }).from(clubs).where(eq(clubs.id, draw.clubId));
+  const history = ids.length > 1 ? (await transaction.execute<{ recipient_id: string; contributor_id: string; rounds_ago: number }>(
+    sql`SELECT recipient_id, contributor_id, rounds_ago FROM game_shelf_private.draw_pairing_history(${drawId})`)).rows : [];
+  const recentPairings = history.map(row => ({ recipientId: row.recipient_id, contributorId: row.contributor_id, roundsAgo: Number(row.rounds_ago) }));
+  const { picks } = selectCommunalShelf({ participants, items, perMember: draw.perMember, mediaType: draw.mediaType, consumedTitles,
+    recentPairings, historyRounds: club?.historyRounds });
   await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
 }
 
@@ -173,9 +182,10 @@ export async function setPairingHistoryRounds(actorId: string, clubId: string, h
 }
 
 /**
- * Organizer only: draws and saves a complete assignment from a draw's communal shelf. Among valid
- * draws it repeats as few recent recipient→contributor pairings of this media type as possible,
- * and never gives anyone a title they've already had.
+ * Organizer only: draws and saves a complete assignment from a draw's communal shelf. It chooses
+ * the recipient→contributor pairing first, repeating as few recent pairings of this media type as
+ * possible (the shelf was built so a pairing as good as that exists), then gives each recipient a
+ * random item from their contributor's picks, never a title they've already had.
  */
 export async function drawType(actorId: string, mediaType: MediaType, roundId?: string): Promise<DrawResult> {
   return withActor(actorId, async transaction => {

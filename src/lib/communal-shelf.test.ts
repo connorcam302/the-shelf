@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { drawAssignments, normalizeTitle, seededRandom, type Game, type Member } from './club';
+import { canReceive, drawAssignments, normalizeTitle, seededRandom, type Game, type Member, type PastPairing } from './club';
 import { chooseReplacement, fairShares, isFairSplit, selectCommunalShelf } from './communal-shelf';
 
 const member = (id: string, platforms = ['PC']): Member => ({ id, name: id, initials: id, platforms });
@@ -76,8 +76,8 @@ test('titles another participant already contributed are only used to fill a sha
   }
 });
 
-test('games: re-samples until a complete draw is possible', () => {
-  // Only one of a's games runs on b's Switch; a random two-of-ten sample usually misses it.
+test('games: the pairing is chosen first, so the recipient’s only playable game goes on the shelf', () => {
+  // Only one of a's games runs on b's Switch; a random two-of-ten sample would usually miss it.
   const members = [member('a', ['PC', 'Switch']), member('b', ['Switch'])];
   const items = [...shelf('a', 9, ['PC']), item('a-switch', 'a', 'Switch game', ['Switch']), ...shelf('b', 4, ['Switch'])];
   const result = selectCommunalShelf({ participants: members, items, perMember: 2, mediaType: 'game', random: seededRandom(11) });
@@ -91,7 +91,11 @@ test('films and music ignore platforms; consumed titles count against a draw', (
   const films = [item('fa', 'a', 'Paddington 2', []), item('fb', 'b', 'Arrival', [])];
   assert.equal(selectCommunalShelf({ participants: members, items: films, perMember: 1, mediaType: 'film' }).drawable, true);
   const consumed = { b: new Set([normalizeTitle('Paddington 2')]) };
-  assert.equal(selectCommunalShelf({ participants: members, items: films, perMember: 1, mediaType: 'film', consumedTitles: consumed }).drawable, false);
+  const impossible = selectCommunalShelf({ participants: members, items: films, perMember: 1, mediaType: 'film', consumedTitles: consumed });
+  assert.equal(impossible.drawable, false);
+  assert.equal(impossible.pairing, null);
+  assert.match(impossible.problem ?? '', /haven’t already seen or heard/, 'explains why, like the draw');
+  assert.equal(impossible.picks.length, 2, 'the shelf is still shown');
   assert.throws(() => drawAssignments(members, films, { mediaType: 'film', consumedTitles: consumed }), /haven’t already seen or heard/);
 });
 
@@ -115,4 +119,115 @@ test('a replacement comes from the same contributor: communal shelf first, then 
   // Nothing left the recipient can receive.
   const nothing = chooseReplacement({ ...base, assignedTitles: taken, shelf: ownShelf, consumed: new Set([...consumed, normalizeTitle('Extra')]) });
   assert.equal(nothing, null);
+});
+
+// ---- Pairing first: who gets whose media, then the shelf, then the items ----
+
+const past = (recipientId: string, contributorId: string, roundsAgo = 1): PastPairing => ({ recipientId, contributorId, roundsAgo });
+const PLATFORMS = ['PC', 'Switch', 'PlayStation'];
+
+function randomClub(random: () => number) {
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)];
+  const some = () => { const chosen = PLATFORMS.filter(() => random() < 0.5); return chosen.length ? chosen : [pick(PLATFORMS)]; };
+  const size = 2 + Math.floor(random() * 6);
+  const members = Array.from({ length: size }, (_, i) => member(`m${i}`, some()));
+  const titles = Array.from({ length: size * 3 }, (_, i) => `Title ${i}`);
+  const items = members.flatMap(m => Array.from({ length: 1 + Math.floor(random() * 8) }, (_, j) => item(`${m.id}-${j}`, m.id, pick(titles), some())));
+  const consumedTitles = Object.fromEntries(members.map(m => [m.id, titles.filter(() => random() < 0.1).map(normalizeTitle)]));
+  const recentPairings = members.flatMap(r => members.filter(c => c !== r && random() < 0.35).map(c => past(r.id, c.id, 1 + Math.floor(random() * 3))));
+  return { members, items, consumedTitles, recentPairings, perMember: 1 + Math.floor(random() * 4) };
+}
+
+test('property: the pairing comes first, every recipient’s contributor offers something they can receive, and shares stay fair', () => {
+  const generator = seededRandom(20261130);
+  let drawable = 0, impossible = 0;
+  for (let index = 0; index < 400; index += 1) {
+    const club = randomClub(generator);
+    const label = `case ${index}`;
+    const options = { mediaType: 'game' as const, consumedTitles: club.consumedTitles, recentPairings: club.recentPairings, historyRounds: 3 };
+    const input = { participants: club.members, items: club.items, perMember: club.perMember, ...options, random: seededRandom(index) };
+    const shelf = selectCommunalShelf(input);
+    const sizes = Object.fromEntries(club.members.map(m => [m.id, club.items.filter(i => i.contributorId === m.id).length]));
+    assert.ok(isFairSplit(sizes, countBy(shelf.picks), club.perMember), `fair shares: ${label}`);
+    assert.equal(new Set(shelf.picks.map(pick => pick.id)).size, shelf.picks.length, label);
+    assert.deepEqual(selectCommunalShelf({ ...input, random: seededRandom(index) }), shelf, `deterministic: ${label}`);
+    let draw;
+    try { draw = drawAssignments(club.members, club.items, { ...options, random: seededRandom(index) }); } catch { draw = null; }
+    if (!shelf.pairing) {
+      assert.equal(shelf.drawable, false, label);
+      assert.equal(draw, null, `no pairing only when no draw is possible from the whole shelves: ${label}`);
+      impossible += 1;
+      continue;
+    }
+    drawable += 1;
+    assert.equal(shelf.drawable, true, label);
+    const { pairings, repeatedPairings } = shelf.pairing;
+    // A derangement: everyone gives once and receives once, never from themselves.
+    assert.deepEqual(pairings.map(p => p.recipientId), club.members.map(m => m.id), label);
+    assert.equal(new Set(pairings.map(p => p.contributorId)).size, pairings.length, label);
+    assert.ok(pairings.every(p => p.recipientId !== p.contributorId), label);
+    // Each contributor's share includes something their recipient can receive, with no title reserved twice.
+    const reservedTitles = new Set<string>();
+    for (const { recipientId, contributorId, itemId } of pairings) {
+      const reserved = shelf.picks.find(pick => pick.id === itemId);
+      assert.ok(reserved, `the reserved item is on the shelf: ${label}`);
+      assert.equal(reserved.contributorId, contributorId, label);
+      const recipient = club.members.find(m => m.id === recipientId)!;
+      assert.ok(canReceive(recipient, reserved, 'game', club.consumedTitles[recipientId]), label);
+      reservedTitles.add(normalizeTitle(reserved.title));
+    }
+    assert.equal(reservedTitles.size, pairings.length, label);
+    // Repeats are as few as a draw from the whole shelves could manage, and a draw from the picks matches it.
+    assert.ok(draw, label);
+    assert.equal(repeatedPairings.length, draw.repeatedPairings.length, `fewest repeats: ${label}`);
+    const fromPicks = drawAssignments(club.members, shelf.picks, { ...options, random: seededRandom(index + 1) });
+    assert.equal(fromPicks.repeatedPairings.length, repeatedPairings.length, `the draw keeps the pairing’s quality: ${label}`);
+  }
+  assert.ok(drawable > 150 && impossible > 10, JSON.stringify({ drawable, impossible }));
+});
+
+test('the shelf is built for a pairing that avoids last round’s pairings', () => {
+  const members = ['a', 'b', 'c'].map(id => member(id));
+  const items = members.flatMap(m => shelf(m.id, 6));
+  const recentPairings = [past('a', 'b'), past('b', 'c'), past('c', 'a')];
+  for (let seed = 0; seed < 20; seed += 1) {
+    const result = selectCommunalShelf({ participants: members, items, perMember: 2, recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(result.pairing?.pairings.map(p => `${p.recipientId}<${p.contributorId}`), ['a<c', 'b<a', 'c<b']);
+    assert.deepEqual(result.pairing?.repeatedPairings, []);
+    const draw = drawAssignments(members, result.picks, { recentPairings, random: seededRandom(seed) });
+    assert.deepEqual(draw.repeatedPairings, []);
+  }
+});
+
+test('equally good pairings are chosen at random', () => {
+  const members = ['a', 'b', 'c', 'd'].map(id => member(id));
+  const items = members.flatMap(m => shelf(m.id, 4));
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 40; seed += 1) {
+    const { pairing } = selectCommunalShelf({ participants: members, items, perMember: 2, random: seededRandom(seed) });
+    seen.add(pairing!.pairings.map(p => p.contributorId).join());
+  }
+  assert.ok(seen.size >= 5, `${seen.size} distinct pairings`); // of the 9 derangements of four people
+});
+
+test('a recipient who can only receive from one contributor is paired with them, and that share carries it', () => {
+  // c only plays on Switch, and only b owns a Switch game: b must give to c, and b's one-item share is that game.
+  const members = [member('a'), member('b'), member('c', ['Switch'])];
+  const items = [...shelf('a', 5, ['PC']), ...shelf('b', 5), item('b-switch', 'b', 'Switch only', ['Switch']), ...shelf('c', 5, ['Switch', 'PC'])];
+  for (let seed = 0; seed < 20; seed += 1) {
+    const result = selectCommunalShelf({ participants: members, items, perMember: 1, random: seededRandom(seed) });
+    assert.deepEqual(result.pairing?.pairings.find(p => p.recipientId === 'c'), { recipientId: 'c', contributorId: 'b', itemId: 'b-switch' });
+    assert.deepEqual(result.picks.filter(pick => pick.contributorId === 'b').map(pick => pick.id), ['b-switch']);
+    const draw = drawAssignments(members, result.picks, { random: seededRandom(seed) });
+    assert.equal(draw.assignments.find(a => a.recipientId === 'c')?.gameId, 'b-switch');
+  }
+});
+
+test('two participants with nothing for each other: the shelf is still listed and the reason is given', () => {
+  const members = [member('a', ['Switch']), member('b', ['PC'])];
+  const result = selectCommunalShelf({ participants: members, items: [...shelf('a', 3, ['PC']), ...shelf('b', 3, ['PC'])], perMember: 2, random: seededRandom(1) });
+  assert.equal(result.drawable, false);
+  assert.equal(result.pairing, null);
+  assert.match(result.problem ?? '', /No compatible game for a/);
+  assert.deepEqual(countBy(result.picks), { a: 2, b: 2 });
 });

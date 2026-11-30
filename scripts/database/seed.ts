@@ -48,14 +48,16 @@ async function seed() {
         }).returning({ id: schema.shelfItems.id });
         itemIds.set(item.id, row.id);
       }
-      // Every member joins each draw; its communal shelf is a fair random share of their shelves.
+      // Every member joins each draw; its communal shelf is a fair random share of their shelves, chosen
+      // for a pairing picked first (a new club has no pairing history), so a complete draw always exists.
       const members = demoMembers.map(member => ({ ...member, id: memberIds.get(member.id)! }));
       for (const mediaType of MEDIA_TYPES) {
         const [draw] = await transaction.insert(schema.draws).values({ roundId, clubId, mediaType, perMember: 3 }).returning({ id: schema.draws.id });
         for (const member of members) await transaction.insert(schema.drawParticipants).values({ drawId: draw.id, clubId, userId: member.id });
         const items = collection.filter(item => mediaTypeOf(item) === mediaType)
           .map(item => ({ ...item, id: itemIds.get(item.id)!, contributorId: memberIds.get(item.contributorId)! }));
-        const { picks } = selectCommunalShelf({ participants: members, items, perMember: 3, mediaType });
+        const { picks, drawable, problem } = selectCommunalShelf({ participants: members, items, perMember: 3, mediaType });
+        if (!drawable) throw new Error(`The demo ${mediaType} shelf cannot be drawn: ${problem}`);
         for (const [position, pick] of picks.entries()) {
           await transaction.insert(schema.drawPicks).values({
             drawId: draw.id, clubId, contributorId: pick.contributorId, shelfItemId: pick.id, position: position + 1, mediaType,

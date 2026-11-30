@@ -52,10 +52,15 @@ const PREVIEW_ID = 'you';
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 const byType = <T,>(make: (type: MediaType) => T) => Object.fromEntries(MEDIA_TYPES.map(type => [type, make(type)])) as Record<MediaType, T>;
 
-/** Local draws start with the sample friends in, and a fair random communal shelf. */
-function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER): LocalDraw {
+/**
+ * Local draws start with the sample friends in, and a fair random communal shelf. As on the server,
+ * the shelf is chosen for a pairing picked first, so each contributor offers something their
+ * recipient can receive; the preview has no earlier rounds, so no pairing history.
+ */
+function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER, consumed: readonly string[] = []): LocalDraw {
   const participants = demoMembers.filter(member => participantIds.includes(member.id));
-  const { picks } = selectCommunalShelf({ participants, items: collection.filter(item => mediaTypeOf(item) === type), perMember, mediaType: type });
+  const { picks } = selectCommunalShelf({ participants, items: collection.filter(item => mediaTypeOf(item) === type), perMember, mediaType: type,
+    consumedTitles: { [PREVIEW_ID]: consumed } });
   return { participantIds, perMember, pickIds: picks.map(pick => pick.id), status: 'open', assignments: [] };
 }
 const sampleDraws = (collection: Game[], joined: Partial<Record<MediaType, boolean>> = {}) => byType(type =>
@@ -278,7 +283,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setLocalDraws(previous => {
       const next = { ...previous[type], ...change };
       if (next.status !== 'open') return previous;
-      return { ...previous, [type]: sampleDraw(type, collectionNow, next.participantIds, next.perMember) };
+      return { ...previous, [type]: sampleDraw(type, collectionNow, next.participantIds, next.perMember, localConsumed[type]) };
     });
   }
 
@@ -384,7 +389,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   /** Preview only: shared draws are permanent once saved. */
   function resetDraw(type: MediaType = mediaType) {
     if (!preview) return;
-    setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds, previous[type].perMember) }));
+    setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds, previous[type].perMember, localConsumed[type]) }));
     setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
     setMessage('Demo draw reset. Your shelves and notes are still saved.');
   }

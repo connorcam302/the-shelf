@@ -1,8 +1,9 @@
-import { canReceive, drawAssignments, normalizeTitle, type Game, type Member } from './club';
+import { assignPairedItems, canReceive, choosePairing, normalizeTitle, type Game, type Member, type PairingResult, type PastPairing } from './club';
 import type { MediaType } from './media';
 
 /**
- * The communal shelf for one draw: an equal share of each participant's own shelf.
+ * The communal shelf for one draw: an equal share of each participant's own shelf, chosen after
+ * the draw's pairing so that every recipient's contributor offers something they can receive.
  *
  * Everyone contributes `perMember` items. Someone with fewer contributes all of
  * theirs, and the shortfall spills over, one item at a time, to participants who
@@ -74,8 +75,10 @@ export type CommunalShelfInput = {
   mediaType?: MediaType;
   random?: () => number;
   consumedTitles?: Readonly<Record<string, ReadonlySet<string> | readonly string[]>>;
-  /** Random samples to try before settling for one no complete draw can use. Default 50. */
-  attempts?: number;
+  /** Pairings from the club's recent draws of this media type, avoided as in drawAssignments. */
+  recentPairings?: PastPairing[];
+  /** Earlier rounds whose pairings count as recent. Defaults to DEFAULT_PAIRING_HISTORY_ROUNDS. */
+  historyRounds?: number;
 };
 
 export type CommunalShelf = {
@@ -83,46 +86,96 @@ export type CommunalShelf = {
   shares: Record<string, number>;
   /** A complete draw exists for these picks. Always false with fewer than two participants. */
   drawable: boolean;
+  /**
+   * The recipient→contributor pairing the picks were chosen for, or null when none exists.
+   * Secret until the reveal: never store it where members can read it or send it to a browser.
+   */
+  pairing: PairingResult | null;
+  /** Why no draw is possible, when it isn't (the draw's own explanation). */
+  problem?: string;
 };
 
-function sample(input: CommunalShelfInput, random: () => number): Omit<CommunalShelf, 'drawable'> {
+/**
+ * Reserved items for a pairing: one per contributor that their paired recipient can receive, with
+ * distinct titles. Prefers titles nobody else could put on the shelf, then titles that aren't on it
+ * already because someone gives their whole shelf, so the reserve rarely forces a duplicate title.
+ */
+function reserveItems(input: CommunalShelfInput, pairing: PairingResult, items: readonly Game[], shares: Readonly<Record<string, number>>,
+  sizes: Readonly<Record<string, number>>, random: () => number): Map<string, Game> {
+  const owners = new Map<string, Set<string>>();
+  for (const item of items) {
+    const title = normalizeTitle(item.title);
+    if (!owners.has(title)) owners.set(title, new Set());
+    owners.get(title)!.add(item.contributorId);
+  }
+  const forced = new Map<string, Set<string>>(); // title → participants who give all their items
+  for (const item of items) {
+    if (shares[item.contributorId] < sizes[item.contributorId]) continue;
+    const title = normalizeTitle(item.title);
+    if (!forced.has(title)) forced.set(title, new Set());
+    forced.get(title)!.add(item.contributorId);
+  }
+  const onlyFrom = (title: string, contributorId: string, among: Map<string, Set<string>>) =>
+    [...(among.get(title) ?? [])].every(owner => owner === contributorId);
+  const tiers: ((item: Game) => boolean)[] = [
+    item => onlyFrom(normalizeTitle(item.title), item.contributorId, owners),
+    item => onlyFrom(normalizeTitle(item.title), item.contributorId, forced),
+  ];
+  const options = { mediaType: input.mediaType, consumedTitles: input.consumedTitles, random };
+  const members = [...input.participants];
+  for (const tier of tiers) {
+    const assignments = assignPairedItems(members, items.filter(tier), pairing.pairings, options);
+    if (assignments) return new Map(assignments.map(({ contributorId, gameId }) => [contributorId, items.find(item => item.id === gameId)!]));
+  }
+  return new Map(pairing.pairings.map(({ contributorId, itemId }) => [contributorId, items.find(item => item.id === itemId)!]));
+}
+
+/**
+ * A random communal shelf with fair shares, chosen for a pairing picked first.
+ *
+ * 1. choosePairing() decides who gets whose media: a pairing that repeats as few recent pairings
+ *    as possible, where every contributor has something their recipient can receive.
+ * 2. The shelf is an equal share of each participant's own shelf (fairShares), random, avoiding
+ *    duplicate titles, with each contributor's share including an item their recipient can
+ *    receive and no reserved title shared by two recipients. So a complete draw always exists.
+ *
+ * The draw itself (drawAssignments) later chooses a pairing again from these picks, as good as this
+ * one, and gives each recipient a random receivable item from their contributor's picks.
+ */
+export function selectCommunalShelf(input: CommunalShelfInput): CommunalShelf {
+  const random = input.random ?? Math.random;
+  const ids = new Set(input.participants.map(member => member.id));
+  const items = input.items.filter(item => ids.has(item.contributorId));
   const owned = new Map<string, Game[]>(input.participants.map(member => [member.id, []]));
-  for (const item of input.items) owned.get(item.contributorId)?.push(item);
+  for (const item of items) owned.get(item.contributorId)!.push(item);
   const order = shuffled(input.participants.map(member => member.id), random);
   const sizes = Object.fromEntries(order.map(id => [id, owned.get(id)!.length]));
   const shares = fairShares(sizes, input.perMember, order);
-  const used = new Set<string>();
+
+  let pairing: PairingResult | null = null;
+  let problem: string | undefined;
+  if (input.participants.length >= 2) {
+    try {
+      pairing = choosePairing([...input.participants], [...items], { mediaType: input.mediaType, consumedTitles: input.consumedTitles,
+        recentPairings: input.recentPairings, historyRounds: input.historyRounds, random });
+    } catch (error) { problem = error instanceof Error ? error.message : String(error); }
+  }
+  const reserved = pairing ? reserveItems(input, pairing, items, shares, sizes, random) : new Map<string, Game>();
+  if (pairing) pairing = { ...pairing, pairings: pairing.pairings.map(pair => ({ ...pair, itemId: reserved.get(pair.contributorId)!.id })) };
+
+  const used = new Set([...reserved.values()].map(item => normalizeTitle(item.title)));
   const picks: Game[] = [];
   // Members with the least choice pick first, so a duplicate title is never forced on someone giving everything.
   const pickingOrder = [...order].sort((a, b) => (sizes[a] - shares[a]) - (sizes[b] - shares[b]));
   for (const id of pickingOrder) {
-    const candidates = shuffled(owned.get(id)!, random);
+    const own = reserved.get(id);
+    if (own) picks.push(own);
+    const candidates = shuffled(owned.get(id)!.filter(item => item !== own), random);
     // Titles another participant already put on the shelf go last, so they only fill a share.
     candidates.sort((a, b) => Number(used.has(normalizeTitle(a.title))) - Number(used.has(normalizeTitle(b.title))));
-    for (const item of candidates.slice(0, shares[id])) { picks.push(item); used.add(normalizeTitle(item.title)); }
+    for (const item of candidates.slice(0, shares[id] - (own ? 1 : 0))) { picks.push(item); used.add(normalizeTitle(item.title)); }
   }
-  return { picks, shares };
-}
-
-function canDraw(input: CommunalShelfInput, picks: Game[]): boolean {
-  if (input.participants.length < 2) return false;
-  try {
-    drawAssignments([...input.participants], picks, { mediaType: input.mediaType, consumedTitles: input.consumedTitles, historyRounds: 0, repeatSearchLimit: 0 });
-    return true;
-  } catch { return false; }
-}
-
-/** A random communal shelf with fair shares, preferring one that a complete draw can use. */
-export function selectCommunalShelf(input: CommunalShelfInput): CommunalShelf {
-  const random = input.random ?? Math.random;
-  const attempts = Math.max(1, input.attempts ?? 50);
-  let last = sample(input, random);
-  if (input.participants.length < 2) return { ...last, drawable: false };
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (attempt) last = sample(input, random);
-    if (canDraw(input, last.picks)) return { ...last, drawable: true };
-  }
-  return { ...last, drawable: false };
+  return { picks, shares, drawable: !!pairing, pairing, ...(problem ? { problem } : {}) };
 }
 
 export type ReplacementInput = {
