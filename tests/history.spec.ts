@@ -3,12 +3,14 @@ import { demoMembers, normalizeTitle } from '../src/lib/club';
 import { demoHistory } from '../src/lib/demo-history';
 import { historyMonthName, reviewsDue } from '../src/lib/history';
 import { REVIEW_AMOUNTS, ratingLabel } from '../src/lib/reviews';
+import { currentMonth } from '../src/lib/club-api';
 import { saved, waitForSaved } from './preview-state';
 
 // Past months in the browser-local preview: the sample history from src/lib/demo-history.ts,
 // where you finished last month's game without reviewing it.
 
-const history = demoHistory();
+// The preview builds its history relative to the server's current month (UTC).
+const history = demoHistory(currentMonth());
 const [lastMonth, monthBefore] = history.rounds;
 const gameDraw = lastMonth.draws.find(draw => draw.mediaType === 'game')!;
 const due = reviewsDue(history.rounds, 'you')[0];
