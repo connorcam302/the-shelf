@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseClubAction } from './club-api';
-import { REVIEW_AMOUNTS, REVIEW_MAX_LENGTH, amountLabel, needsReview, parseReview, ratingLabel, validRating } from './reviews';
+import { REVIEW_AMOUNTS, REVIEW_MAX_LENGTH, amountLabel, needsReview, parseReview, ratingLabel, validRating, playTargetHours, playTargetText } from './reviews';
 
 const review = { rating: 3.5, body: '  Gorgeous, and the ending landed.  ', amount: 'finished', hoursPlayed: 22, recommend: true, spoiler: false };
 
@@ -32,11 +32,23 @@ test('how much they got through uses each media type’s own words', () => {
   assert.equal(amountLabel('film', 'part'), 'Part of it');
 });
 
-test('hours played are optional whole hours, for games only', () => {
-  assert.equal((parseReview({ ...review, hoursPlayed: undefined }, 'game') as { hoursPlayed: number | null }).hoursPlayed, null);
+test('hours played are required whole hours for games, and for games only', () => {
+  for (const hoursPlayed of [undefined, null, '']) assert.equal(parseReview({ ...review, hoursPlayed }, 'game'), 'Enter roughly how many hours you played.');
+  // The API's shape check doesn't know the media type yet; the server re-checks with it.
+  assert.equal((parseReview({ ...review, hoursPlayed: undefined }) as { hoursPlayed: number | null }).hoursPlayed, null);
   assert.equal((parseReview({ ...review, hoursPlayed: 0 }, 'game') as { hoursPlayed: number | null }).hoursPlayed, 0);
   for (const hoursPlayed of [-1, 2.5, 5001, '12']) assert.equal(typeof parseReview({ ...review, hoursPlayed }, 'game'), 'string', String(hoursPlayed));
   assert.equal(typeof parseReview({ ...review, amount: 'all', hoursPlayed: 2 }, 'film'), 'string');
+});
+
+test('the play target is 15 hours, or the whole game if it is shorter', () => {
+  assert.equal(playTargetHours(40), 15);
+  assert.equal(playTargetHours(15), 15);
+  assert.equal(playTargetHours(6), 6);
+  assert.equal(playTargetHours(0.5), 1);
+  assert.equal(playTargetText(40), 'Play at least 15 hours.');
+  assert.equal(playTargetText(6), 'Play it to the end (about 6 hours).');
+  assert.equal(playTargetText(1), 'Play it to the end (about 1 hour).');
 });
 
 test('recommend is required; spoiler defaults to false', () => {

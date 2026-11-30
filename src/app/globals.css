@@ -191,6 +191,7 @@ legend { font-size: 11px; margin-bottom: 9px; }
 input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; margin: 0; }
 .full-width { width: 100%; }
 .form-limit { font-size: 11px; color: var(--muted); }
+.form-note { font-size: 12px; color: var(--muted); margin: 0; }
 .icon-button { background: none; border: 0; padding: 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; }
 .icon-button:hover { background: var(--sage); }
 .round-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; margin-bottom: 55px; }
@@ -881,6 +882,8 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .review-dialog legend, .review-field { font-size: 12px; font-weight: 500; }
 .review-dialog legend span, .review-field-label span { font-weight: 400; color: var(--muted); }
 .review-field { display: flex; flex-direction: column; gap: 6px; }
+.review-field > .review-target { font-size: 12px; font-weight: 400; color: var(--muted); }
+.play-target { font-size: 13px; color: var(--muted); }
 .review-field > .review-count { align-self: flex-end; font-size: 11px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-hours input { width: 120px; }
 .review-choices { display: flex; flex-direction: column; gap: 2px; }

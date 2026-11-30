@@ -33,12 +33,27 @@ export const MAX_RATING = 5;
 export const REVIEW_MAX_LENGTH = 600;
 export const MAX_HOURS_PLAYED = 5000;
 
+/**
+ * Club rule for games: play at least 15 hours, or to the end if the game is shorter.
+ * Shown, never enforced: a review under the target still saves.
+ */
+export const PLAY_TARGET_HOURS = 15;
+/** The hours a recipient is expected to play a game of about `gameHours` hours. */
+export const playTargetHours = (gameHours: number) => Math.min(PLAY_TARGET_HOURS, Math.max(1, Math.ceil(gameHours)));
+/** "Play at least 15 hours." or "Play it to the end (about 6 hours)." */
+export function playTargetText(gameHours: number): string {
+  const target = playTargetHours(gameHours);
+  return target < PLAY_TARGET_HOURS
+    ? `Play it to the end (about ${target} ${target === 1 ? 'hour' : 'hours'}).`
+    : `Play at least ${PLAY_TARGET_HOURS} hours.`;
+}
+
 export type ReviewInput = {
   /** 0 to 5 in half stars. 0 is a real rating. */
   rating: number;
   body: string;
   amount: ReviewAmount;
-  /** Games only, optional: whole hours. */
+  /** Games: required whole hours (the club's play target is measured in them). Null for films and music. */
   hoursPlayed: number | null;
   /** Would they put it in front of the rest of the club? */
   recommend: boolean;
@@ -83,10 +98,12 @@ export function parseReview(value: unknown, mediaType?: MediaType): ReviewInput 
     return mediaType === 'film' ? 'Say how much of it you watched.' : mediaType === 'music' ? 'Say how much of it you listened to.' : 'Say how much of it you played.';
   }
   let hoursPlayed: number | null = null;
-  if (input.hoursPlayed !== undefined && input.hoursPlayed !== null && input.hoursPlayed !== '') {
+  const hoursGiven = input.hoursPlayed !== undefined && input.hoursPlayed !== null && input.hoursPlayed !== '';
+  if (mediaType === 'game' && !hoursGiven) return 'Enter roughly how many hours you played.';
+  if (hoursGiven) {
     if (mediaType && mediaType !== 'game') return 'Hours played are for games only.';
     if (typeof input.hoursPlayed !== 'number' || !Number.isInteger(input.hoursPlayed) || input.hoursPlayed < 0 || input.hoursPlayed > MAX_HOURS_PLAYED) {
-      return `Enter whole hours played, up to ${MAX_HOURS_PLAYED}, or leave it blank.`;
+      return `Enter whole hours played, up to ${MAX_HOURS_PLAYED}.`;
     }
     hoursPlayed = input.hoursPlayed;
   }

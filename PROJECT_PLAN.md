@@ -532,6 +532,15 @@ These decisions should be resolved before or during Milestone 0:
 9. Decide how many recent months should be considered when avoiding repeat pairings.
 10. Decide whether an organizer may manually replace an assignment before reveal.
 
+### First-round rules, decided 30 November 2026
+
+- **5. Shelf share:** the organizer sets it per draw; the default stays at 3.
+- **6. Ownership:** recipients are not required to own their game. They're expected to buy it if they don't have it, so members should keep the price in mind when adding games. There's no ownership check or price field; the add-a-game form and the reveal say so.
+- **7. Length and play target:** games can be any length. Recipients are expected to play at least 15 hours, or to the end if the game is shorter. The target is shown on the reveal and in the review form, which now requires hours played for games; it isn't enforced.
+- **8. Contributors:** shown at the reveal, unchanged.
+- **9. Repeat pairings:** avoided across the last 3 rounds.
+- **10. Swaps:** organizers can't replace an assignment. Recipients keep their own swap for something they've already played, watched or heard.
+
 ## 19. Immediate Next Step
 
 Complete Milestone 0 by confirming the proposed stack and the three access/content defaults. Then build the shelf vertical slice before implementing the full backend. This validates the defining experience early while keeping the application architecture grounded in real interactions.

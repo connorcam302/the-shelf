@@ -40,7 +40,7 @@ const PROGRESS: Record<MediaType, Record<string, string>> = {
   film: { you: 'Finished', maya: 'Finished', sam: 'Playing', alex: 'Stopped' },
   music: { you: 'Playing', maya: 'Not started', sam: 'Finished', alex: 'Playing' },
 };
-const FIRST_MONTH: ReviewInput = { rating: 4, body: 'A good one to start the club with.', amount: 'finished', hoursPlayed: null, recommend: true, spoiler: false };
+const FIRST_MONTH: ReviewInput = { rating: 4, body: 'A good one to start the club with.', amount: 'finished', hoursPlayed: 18, recommend: true, spoiler: false };
 
 const compatible = (item: Game, recipientId: string, mediaType: MediaType) =>
   mediaType !== 'game' || item.platforms.some(platform => demoMembers.find(member => member.id === recipientId)?.platforms.includes(platform));

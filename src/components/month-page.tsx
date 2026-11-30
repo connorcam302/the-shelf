@@ -10,7 +10,7 @@ import { useClub, type DrawView } from './club-provider';
 import { MAX_PER_MEMBER, PROGRESS_STATES } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
-import { needsReview } from '@/lib/reviews';
+import { needsReview, playTargetText } from '@/lib/reviews';
 import { ReviewCard, ReviewDialog } from './review-form';
 import { PanelLink } from './panel-link';
 
@@ -171,6 +171,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   } else {
     main = myItem && <div className="assignment-reveal"><Cover game={myItem} /><div><h3 ref={assignmentHeading} tabIndex={-1}>{myItem.title}</h3>
       <p>{roundName} · From {contributor}’s shelf · {mediaDuration(myItem).toLowerCase()}</p><blockquote>“{myItem.note}”</blockquote>
+      {type === 'game' && <p className="play-target">{playTargetText(myItem.hours)} If you don’t own it, it’s yours to buy.</p>}
       <label className="progress-label">How’s it going?<select value={draw.assignment.progress} disabled={busy} onChange={event => void changeProgress(event.target.value)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
       {needsReview(draw.assignment.progress, draw.assignment.review) && <div className="review-reminder"><p>You’ve {draw.assignment.progress === 'Finished' ? 'finished' : 'stopped'} {myItem.title}. How was it? A quick review lets the club know, and makes sure it’s never drawn for you again.</p>
         <button className="button secondary" onClick={() => setReviewing(true)}>Write your review</button></div>}

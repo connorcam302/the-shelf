@@ -17,7 +17,7 @@ loadEnvConfig(process.cwd());
 const item = (title: string, mediaType: 'game' | 'film' = 'game') => mediaType === 'game'
   ? { title, mediaType, cover: '', platforms: ['PC'], hours: 5, note: 'Worth it.', color: '#405b4e' }
   : { title, mediaType, creator: 'A director', cover: '', platforms: [], hours: 2, note: 'Worth it.', color: '#405b4e' };
-const review = (change: Partial<ReviewInput> = {}): ReviewInput => ({ rating: 4, body: 'Lovely.', amount: 'finished', hoursPlayed: null, recommend: true, spoiler: false, ...change });
+const review = (change: Partial<ReviewInput> = {}): ReviewInput => ({ rating: 4, body: 'Lovely.', amount: 'finished', hoursPlayed: 16, recommend: true, spoiler: false, ...change });
 const later = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
 
 test('past months: revealed history for the club, nothing unrevealed, nothing from other clubs', async t => {

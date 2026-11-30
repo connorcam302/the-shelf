@@ -6,7 +6,7 @@ import { useClub } from './club-provider';
 import type { Game, Member } from '@/lib/club';
 import type { MediaType } from '@/lib/media';
 import { MAX_HOURS_PLAYED, MAX_RATING, REVIEW_AMOUNTS, REVIEW_MAX_LENGTH, amountLabel, parseReview, ratingLabel,
-  type ClubReview, type ReviewAmount, type ReviewInput } from '@/lib/reviews';
+  type ClubReview, type ReviewAmount, type ReviewInput, playTargetHours, playTargetText } from '@/lib/reviews';
 
 const VERB: Record<MediaType, { did: string; consumed: string }> = {
   game: { did: 'play', consumed: 'played' },
@@ -63,6 +63,8 @@ export function ReviewDialog({ onClose, mediaType, item, existing, onSave }: { o
   const [spoiler, setSpoiler] = useState(existing?.spoiler ?? false);
   const [error, setError] = useState('');
   const verb = VERB[mediaType];
+  const target = playTargetHours(item.hours);
+  const belowTarget = mediaType === 'game' && hours.trim() !== '' && Number.isInteger(Number(hours)) && Number(hours) < target;
 
   useEffect(() => {
     const element = dialog.current;
@@ -92,8 +94,9 @@ export function ReviewDialog({ onClose, mediaType, item, existing, onSave }: { o
       <fieldset className="review-choices"><legend>How much did you {verb.did} it? <span>(required)</span></legend>
         {REVIEW_AMOUNTS[mediaType].map(option => <label key={option.value}><input type="radio" name="amount" value={option.value} checked={amount === option.value} onChange={() => setAmount(option.value)} />{option.label}</label>)}
       </fieldset>
-      {mediaType === 'game' && <label className="review-field review-hours"><span className="review-field-label">Hours played <span>(optional)</span></span>
-        <input type="number" inputMode="numeric" min={0} max={MAX_HOURS_PLAYED} step={1} value={hours} onChange={event => setHours(event.target.value)} /></label>}
+      {mediaType === 'game' && <label className="review-field review-hours"><span className="review-field-label">Hours played <span>(required, roughly)</span></span>
+        <input type="number" inputMode="numeric" required min={0} max={MAX_HOURS_PLAYED} step={1} value={hours} onChange={event => setHours(event.target.value)} aria-describedby={`${titleId}-target`} />
+        <span id={`${titleId}-target`} className="review-target">{playTargetText(item.hours)}{belowTarget ? ` You’re ${target - Number(hours)} short of that. You can still save your review.` : ''}</span></label>}
       <label className="review-field"><span className="review-field-label">Your review <span>(required, up to {REVIEW_MAX_LENGTH} characters)</span></span>
         <textarea required maxLength={REVIEW_MAX_LENGTH} value={body} onChange={event => setBody(event.target.value)} placeholder={`What did you make of ${item.title}?`} />
         <span className="review-count" aria-live="polite">{body.trim().length} / {REVIEW_MAX_LENGTH}</span></label>

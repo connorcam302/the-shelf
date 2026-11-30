@@ -94,9 +94,9 @@ test('finished-it reviews: recipient-only, revealed, and recorded as consumed', 
     });
 
     await t.test('editing updates the one review and keeps one consumed row', async () => {
-      await saveReview(bob, bobs.id, review({ rating: 3.5, body: '  On reflection, a bit long.  ', amount: 'most', hoursPlayed: null, spoiler: true }));
+      await saveReview(bob, bobs.id, review({ rating: 3.5, body: '  On reflection, a bit long.  ', amount: 'most', hoursPlayed: 8, spoiler: true }));
       const rows = await owner.query('SELECT rating::text, body, amount, hours_played, spoiler FROM game_shelf.assignment_reviews WHERE reviewer_id = $1', [bob]);
-      assert.deepEqual(rows.rows, [{ rating: '3.5', body: 'On reflection, a bit long.', amount: 'most', hours_played: null, spoiler: true }]);
+      assert.deepEqual(rows.rows, [{ rating: '3.5', body: 'On reflection, a bit long.', amount: 'most', hours_played: 8, spoiler: true }]);
       assert.equal((await consumedFor(bob)).length, 1);
     });
 
