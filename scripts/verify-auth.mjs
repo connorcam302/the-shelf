@@ -153,8 +153,8 @@ try {
   const acceptPost = data => context.request.post('/api/invitations/accept', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: JSON.stringify(data) });
   assert.equal((await context.request.get('/api/club')).status(), 403);
   assert.equal((await clubPost({ action: 'join', actorId: '00000000-0000-4000-8000-000000000100' })).status(), 403);
-  // A valid session reaches request validation; an anonymous request was 401.
-  assert.equal((await context.request.get('/api/games?q=x')).status(), 400);
+  // Game search is members-only: a signed-in outsider is refused (an anonymous request was 401).
+  assert.equal((await context.request.get('/api/games?q=Hades')).status(), 403);
   console.log('PASS: signed-in accounts without a membership get a gate on every page and 403 from member APIs.');
 
   // The owner bootstraps the first organizer; the token travels only in the URL fragment.

@@ -104,10 +104,15 @@ const text = (value: unknown, max: number, min = 1) => typeof value === 'string'
 const isMediaType = (value: unknown): value is MediaType => (MEDIA_TYPES as unknown[]).includes(value);
 const validPerMember = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_PER_MEMBER;
 
-/** Same-origin paths, IGDB art, or bounded JPEG/PNG/WebP data URIs. */
+/**
+ * Bundled covers, this club's uploaded artwork (display variant, the one addShelfItem checks
+ * against the club's records), IGDB art, or bounded JPEG/PNG/WebP data URIs. Other same-origin
+ * paths are refused so a cover can't make members' browsers fetch arbitrary URLs.
+ */
 export function validCover(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 3_000_000) return false;
-  return value === '' || /^\/(?![/\\])[^\s]*$/.test(value) || /^https:\/\/images\.igdb\.com\/[^\s]+$/.test(value)
+  return value === '' || /^\/covers\/[A-Za-z0-9._-]+\.(jpe?g|png|webp|avif)$/.test(value)
+    || /^\/api\/artwork\/[0-9a-f]{64}\/display\.webp$/.test(value) || /^https:\/\/images\.igdb\.com\/[^\s]+$/.test(value)
     || /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 

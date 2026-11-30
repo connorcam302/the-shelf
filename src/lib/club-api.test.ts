@@ -51,8 +51,8 @@ test('nominations enforce media-specific fields before reaching the database', (
 });
 
 test('cover art is limited to same-origin paths, IGDB and bounded image data', () => {
-  for (const cover of ['', '/covers/a.jpg', '/api/artwork/abc/display.webp', 'https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg', 'data:image/png;base64,iVBORw0KGgo=']) assert.ok(validCover(cover), cover);
-  for (const cover of ['//evil.example/a.jpg', 'https://evil.example/a.jpg', 'javascript:alert(1)', 'data:text/html;base64,PGh0bWw+', 'data:image/svg+xml;base64,PHN2Zz4=', `data:image/png;base64,${'A'.repeat(3_000_000)}`]) {
+  for (const cover of ['', '/covers/a.jpg', `/api/artwork/${'a'.repeat(64)}/display.webp`, 'https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg', 'data:image/png;base64,iVBORw0KGgo=']) assert.ok(validCover(cover), cover);
+  for (const cover of ['//evil.example/a.jpg', '/api/admin/x', `/api/artwork/${'a'.repeat(64)}/thumb.webp`, '/covers/../api/x.jpg', 'https://evil.example/a.jpg', 'javascript:alert(1)', 'data:text/html;base64,PGh0bWw+', 'data:image/svg+xml;base64,PHN2Zz4=', `data:image/png;base64,${'A'.repeat(3_000_000)}`]) {
     assert.equal(validCover(cover), false, cover.slice(0, 40));
   }
 });

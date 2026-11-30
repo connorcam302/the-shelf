@@ -27,8 +27,23 @@ export function sameOriginJson(request: Request): Response | null {
 export async function readJson(request: Request): Promise<unknown | Response> {
   const length = Number(request.headers.get('content-length') || 0);
   if (length > MAX_BODY) return json({ error: 'That request is too large.' }, 413);
-  const body = await request.text();
-  if (body.length > MAX_BODY) return json({ error: 'That request is too large.' }, 413);
+  // Stream with a cap: a chunked body has no Content-Length to check up front.
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY) { await reader.cancel().catch(() => undefined); return json({ error: 'That request is too large.' }, 413); }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const body = new TextDecoder().decode(bytes);
   try { return JSON.parse(body); } catch { return json({ error: 'Send valid JSON.' }, 400); }
 }
 
