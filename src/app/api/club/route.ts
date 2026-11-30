@@ -4,23 +4,12 @@ import { FURNITURE_CATALOGUE, furnitureCollision, parseRoomDesign } from '@/lib/
 import { addPlaythroughNote, addShelfItem, ClubDataError, drawType, rejectAssignment, removeShelfItem, saveReview, saveRoomDesign,
   setDrawParticipation, setDrawSize, updateProgress } from '@/server/club-repository';
 import { createInvitation, getClubSnapshot, openRound, revokeInvitation } from '@/server/club-membership';
-import { getClubAccess } from '@/server/club-access';
+// The actor comes from the verified session only; request bodies never name a member.
+import { clubMember as member } from '@/server/club-actor';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** Resolves the actor from the verified session only. Request bodies never name a member. */
-async function member(): Promise<{ memberId: string } | Response> {
-  const access = await getClubAccess();
-  switch (access.kind) {
-    case 'member': return { memberId: access.memberId };
-    case 'preview': return json({ error: 'The shared club isn’t configured in this preview.' }, 404);
-    case 'anonymous': return json({ error: 'Sign in to use the club.' }, 401);
-    case 'outsider': return json({ error: 'This account isn’t a member of the club. Ask an organizer for an invitation.' }, 403);
-    case 'unavailable': return json({ error: 'The club is temporarily unavailable. Please try again.' }, 503);
-  }
-}
 
 export async function GET() {
   const actor = await member();
