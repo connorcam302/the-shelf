@@ -2,7 +2,33 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_ROOM_DESIGN, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
-  stepTurn, turnDegrees, type RoomDesign } from './room-design';
+  stepTurn, turnDegrees, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
+
+test('each part of a piece has its own colour; unset parts keep the original', () => {
+  const chair = DEFAULT_ROOM_DESIGN.furniture.find(piece => piece.kind === 'armchair')!;
+  const recovered = withPartColour(chair, 'cushion', '#C39A3E');
+  assert.deepEqual(recovered.colours, { cushion: '#c39a3e' });
+  assert.equal(partColour(recovered, 'cushion'), '#c39a3e');
+  assert.equal(partColour(recovered, 'upholstery'), '#65765d', 'other parts keep their original');
+  assert.equal(pieceColour(recovered), '#65765d', 'the plan shows the main part');
+  // Choosing the original again drops the override, so saved rooms stay small.
+  assert.equal(withPartColour(recovered, 'cushion', '#b47f61').colours, undefined);
+  const saved = parseRoomDesign(JSON.parse(JSON.stringify({ ...DEFAULT_ROOM_DESIGN, furniture: [recovered] })));
+  assert.ok(typeof saved !== 'string', String(saved));
+  assert.deepEqual(saved.furniture[0].colours, { cushion: '#c39a3e' });
+});
+
+test('older saves with one colour per piece keep it on the main part; unknown parts are refused', () => {
+  const chair = DEFAULT_ROOM_DESIGN.furniture.find(piece => piece.kind === 'armchair')!;
+  const older = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...chair, colour: '#5F7285' }] });
+  assert.ok(typeof older !== 'string', String(older));
+  assert.deepEqual(older.furniture[0].colours, { upholstery: '#5f7285' });
+  const rug = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ id: 'rug', kind: 'rug', x: 20, z: 10, turn: 0, colour: '#a76f57' }] });
+  assert.ok(typeof rug !== 'string' && rug.furniture[0].colours === undefined, 'the original colour isn’t stored');
+  for (const colours of [{ wheels: '#ffffff' }, { cushion: 'red' }, 'blue']) {
+    assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...chair, colours }] }), 'string', JSON.stringify(colours));
+  }
+});
 
 const design = (patch: Partial<RoomDesign>): RoomDesign => ({ ...DEFAULT_ROOM_DESIGN, ...patch });
 
