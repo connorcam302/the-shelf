@@ -8,6 +8,7 @@ import { clubs, draws, recentPairings } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addShelfItem, createRound, drawType, setDrawParticipation, setPairingHistoryRounds } from '../../src/server/club-repository';
+import { MIN_SHELF_ITEMS } from '../../src/lib/media';
 
 loadEnvConfig(process.cwd());
 
@@ -43,7 +44,7 @@ test('database draws avoid recent pairings within each club’s configured windo
     const named = (rows: { recipientId: string; contributorId: string }[]) =>
       pairs(rows.map(row => ({ recipientId: label[row.recipientId], contributorId: label[row.contributorId] })));
     const year = new Date().getUTCFullYear() + 2;
-    // Each member keeps one game per month on their shelf; with one each, every draw uses all three.
+    // Each member keeps a fresh shelf of five games per month and gives one, so every draw uses all three.
     const openRound = async (month: number) => {
       const round = await createRound(alice, club, {
         month: `${year}-${String(month).padStart(2, '0')}-01`, title: `Round ${month}`, perMember: { game: 1 },
@@ -51,7 +52,9 @@ test('database draws avoid recent pairings within each club’s configured windo
       });
       for (const [member, title] of [[alice, 'Outer Wilds'], [bob, 'Celeste'], [carol, 'TUNIC']]) {
         await owner!.query('DELETE FROM game_shelf.shelf_items WHERE owner_id = $1', [member]);
-        await addShelfItem(member, { title: `${title} ${month}`, cover: '', platforms: ['PC'], hours: 5, note: 'Worth playing.', color: '#405b4e' });
+        for (let index = 0; index < MIN_SHELF_ITEMS; index++) {
+          await addShelfItem(member, { title: `${title} ${month}.${index}`, cover: '', platforms: ['PC'], hours: 5, note: 'Worth playing.', color: '#405b4e' });
+        }
         await setDrawParticipation(member, 'game', true);
       }
       return round;

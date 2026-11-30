@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { openTitleIndex } from './title-index';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 test('scene progress waits for assets, fits phones, and completes with a missing cover', async ({ page }) => {
   test.setTimeout(90_000);

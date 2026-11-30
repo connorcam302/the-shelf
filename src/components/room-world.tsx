@@ -83,7 +83,7 @@ export default function RoomWorld() {
     : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation, readingBack]);
 
   const live: ShelfProps = { labels, design: roomDesign, inspectionInsets, ...(scenePresentation ?? {
-    games: collection, activeMediaType: mediaType, selectedId, inspectedId, face: boxFace,
+    games: collection, activeMediaType: mediaType, onlyFilledShelves: !!roomOwnerId, selectedId, inspectedId, face: boxFace,
     onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
     overview, interactive: shelfRoute && !overview && !showForm, onTravelChange: setTravelling,
     // While customising, the room is framed beside the panel and can be zoomed and panned.

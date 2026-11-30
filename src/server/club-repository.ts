@@ -5,14 +5,13 @@ import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, dra
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { DEFAULT_PER_MEMBER, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
-import { MEDIA_TYPES, mediaTypeOf, type MediaType } from '@/lib/media';
+import { MEDIA_TYPES, mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
 import { withActor, type ActorTransaction } from './database';
 
 export class ClubDataError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-const NOUN: Record<MediaType, string> = { game: 'game', film: 'film', music: 'album' };
 
 type ItemRow = typeof shelfItems.$inferSelect | typeof drawPicks.$inferSelect;
 /** A shelf item or communal-shelf pick, shaped like the UI's media item. contributorId is its owner. */
@@ -136,9 +135,10 @@ export async function setDrawParticipation(actorId: string, mediaType: MediaType
     const { clubId } = await actorClub(transaction, actorId);
     const { draw } = await currentDraw(transaction, clubId, mediaType);
     if (joined) {
-      const [own] = await transaction.select({ id: shelfItems.id }).from(shelfItems)
-        .where(and(eq(shelfItems.clubId, clubId), eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType))).limit(1);
-      if (!own) throw new ClubDataError(`Put a ${NOUN[mediaType]} on your shelf before joining this draw.`, 409);
+      const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
+        .where(and(eq(shelfItems.clubId, clubId), eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
+      const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, clubId));
+      if (size < minimum) throw new ClubDataError(shelfTooShortMessage(mediaType, size, minimum), 409);
       await transaction.insert(drawParticipants).values({ drawId: draw.id, clubId, userId: actorId }).onConflictDoNothing();
     } else {
       const result = await transaction.delete(drawParticipants).where(and(eq(drawParticipants.drawId, draw.id), eq(drawParticipants.userId, actorId)));

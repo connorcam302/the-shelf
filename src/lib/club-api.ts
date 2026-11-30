@@ -58,7 +58,8 @@ export type ClubInvitation = {
 };
 
 export type ClubSnapshot = {
-  club: { id: string; name: string };
+  /** minShelfItems: what a member's shelf needs before they can join its draw. */
+  club: { id: string; name: string; minShelfItems: number };
   me: { id: string; role: 'organizer' | 'member' };
   members: Member[];
   /** Every member's own shelves. contributorId is the owner. */

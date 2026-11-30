@@ -38,7 +38,7 @@ export default function HomePage() {
     </div>}
 
     <nav className="home-shelves" aria-label="Explore the shelves">
-      {MEDIA_TYPES.map(type => <Link key={type} href="/collection" onClick={() => openShelf(type)}>
+      {MEDIA_TYPES.map(type => <Link key={type} data-unit={type} href="/collection" onClick={() => openShelf(type)}>
         <span>{MEDIA_UNITS[type].label}<ArrowRight size={18} aria-hidden="true" /></span>
         <span className="home-shelf-count">{collection.filter(item => mediaTypeOf(item) === type).length} {MEDIA_UNITS[type].countLabel}</span>
       </Link>)}

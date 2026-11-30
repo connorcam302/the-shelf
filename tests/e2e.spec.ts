@@ -2,6 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { openTitleIndex } from './title-index';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 // The preview's own shelves: the sample "you" member has two games (Outer Wilds, Firewatch).
 const myGames = demoGames.filter(game => game.contributorId === 'you');

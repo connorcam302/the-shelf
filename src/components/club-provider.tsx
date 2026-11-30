@@ -6,7 +6,7 @@ import { demoGames, demoMembers, generateAssignments, normalizeTitle, upgradeDem
 import type { ShelfLabels, ShelfProps } from './shelf-scene';
 import type { GameSearchResult } from '@/lib/igdb-types';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
-import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection, type MediaType } from '@/lib/media';
+import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
 import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
@@ -48,7 +48,7 @@ type LocalState = {
 /** The pre-rooms local save, which had one round-level game draw. */
 type LegacyState = { seedVersion?: number; collectionSeedVersion?: number; games: Game[]; joined?: boolean; removedNominations?: RemovedNomination[] };
 
-const PREVIEW_ID = 'you';
+const PREVIEW_ID = DEMO_SELF_ID;
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 const byType = <T,>(make: (type: MediaType) => T) => Object.fromEntries(MEDIA_TYPES.map(type => [type, make(type)])) as Record<MediaType, T>;
 
@@ -75,8 +75,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const storageKey = clubStorageKey();
   const [snapshot, setSnapshot] = useState<ClubSnapshot | null>(initialSnapshot);
   const [busy, setBusy] = useState(false);
-  const [localCollection, setLocalCollection] = useState<Game[]>(() => preview ? upgradeMediaCollection(demoGames) : []);
-  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => preview ? sampleDraws(upgradeMediaCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: DEFAULT_PER_MEMBER, pickIds: [], status: 'open', assignments: [] })));
+  const [localCollection, setLocalCollection] = useState<Game[]>(() => preview ? startingDemoCollection(demoGames) : []);
+  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => preview ? sampleDraws(startingDemoCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: DEFAULT_PER_MEMBER, pickIds: [], status: 'open', assignments: [] })));
   const [localProgress, setLocalProgress] = useState<Partial<Record<MediaType, string>>>({});
   const [localNotes, setLocalNotes] = useState<Partial<Record<MediaType, string[]>>>({});
   const [localConsumed, setLocalConsumed] = useState<Partial<Record<MediaType, string[]>>>({});
@@ -114,6 +114,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     : snapshot?.members ?? [], [preview, user, snapshot?.members]);
   /** Everyone's own shelves; contributorId is the owner. */
   const shelves = preview ? localCollection : snapshot?.shelves ?? [];
+  /** Items a shelf needs before its owner can join that shelf's draw. */
+  const minShelfItems = preview ? MIN_SHELF_ITEMS : snapshot?.club.minShelfItems ?? MIN_SHELF_ITEMS;
   const isOrganizer = preview || snapshot?.me.role === 'organizer';
 
   const draws = useMemo<Record<MediaType, DrawView>>(() => byType(type => {
@@ -291,9 +293,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (preview) {
       const draw = localDraws[type];
       if (draw.status !== 'open') return false;
-      if (next && !localCollection.some(item => item.contributorId === PREVIEW_ID && mediaTypeOf(item) === type)) {
-        setMessage(`Put ${type === 'music' ? 'an album' : `a ${type}`} on your shelf before joining this draw.`); return false;
-      }
+      const mine = localCollection.filter(item => item.contributorId === PREVIEW_ID && mediaTypeOf(item) === type).length;
+      if (next && mine < MIN_SHELF_ITEMS) { setMessage(shelfTooShortMessage(type, mine)); return false; }
       const participantIds = next ? [...new Set([...draw.participantIds, PREVIEW_ID])] : draw.participantIds.filter(id => id !== PREVIEW_ID);
       reselectLocal(type, localCollection, { participantIds });
       return true;
@@ -482,7 +483,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
     createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
-    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf };
+    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems };
 }
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);

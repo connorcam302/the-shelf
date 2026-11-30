@@ -173,6 +173,8 @@ test('invitations are the only path from a verified Google account to a club mem
       await assert.rejects(setDrawParticipation(memberId, 'game', true), /hasn’t opened a round/);
       await assert.rejects(openRound(organizerId, { month: month(0), submissionDeadline: new Date(Date.now() - 1000).toISOString(), revealAt }), /in the future/);
       await openRound(organizerId, { month: month(0), submissionDeadline: deadline, revealAt, perMember: { game: 1 } });
+      // This draw is about membership, not shelf size: one game each is enough here.
+      await owner!.query('UPDATE game_shelf.clubs SET min_shelf_items = 1');
       await assert.rejects(openRound(organizerId, { month: month(1), submissionDeadline: deadline, revealAt }), /current round’s deadline/);
       const game = (title: string, platforms: string[]) => ({ title, cover: '', platforms, hours: 5, note: 'Worth it.', color: '#405b4e' });
       await addShelfItem(organizerId, game('Shared on PlayStation', ['PlayStation']));

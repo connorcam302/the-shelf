@@ -80,8 +80,21 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       assert.equal((await withActor(outsider, tx => tx.select().from(shelfItems))).length, 0, 'other clubs’ shelves are invisible');
     });
 
+    await t.test('joining needs five items on that shelf by default; the database checks it too', async () => {
+      assert.equal((await getClubSnapshot(alice)).club.minShelfItems, 5);
+      await assert.rejects(setDrawParticipation(carol, 'music', true), /Put 5 albums on your shelf/);
+      await assert.rejects(setDrawParticipation(alice, 'game', true), /Put 5 games on your shelf to join this draw\. Add 3 more\./);
+      const [gameDraw] = await withActor(alice, tx => tx.select().from(draws).where(and(eq(draws.roundId, round.id), eq(draws.mediaType, 'game'))));
+      await assert.rejects(withActor(alice, tx => tx.execute(sql`INSERT INTO game_shelf.draw_participants (draw_id, club_id, user_id) VALUES (${gameDraw.id}, ${club}, ${alice})`)), /Put more on this shelf/);
+      await assert.rejects(withActor(alice, tx => tx.execute(sql`UPDATE game_shelf.clubs SET min_shelf_items = 1 WHERE id = ${club}`)), /permission denied/);
+      await setDrawParticipation(bob, 'game', true);
+      await setDrawParticipation(bob, 'game', false);
+    });
+
     await t.test('joining needs something on that shelf, and each join re-selects a fair communal shelf', async () => {
-      await assert.rejects(setDrawParticipation(carol, 'music', true), /Put a album|on your shelf/);
+      // The rest of this suite draws from short shelves, so this club lets one item count.
+      await owner.query('UPDATE game_shelf.clubs SET min_shelf_items = 1 WHERE id = $1', [club]);
+      await assert.rejects(setDrawParticipation(carol, 'music', true), /Put an album on your shelf/);
       await setDrawParticipation(alice, 'game', true);
       assert.deepEqual(countBy(await picksOf('game')), { [alice]: 2 });
       await setDrawParticipation(bob, 'game', true);

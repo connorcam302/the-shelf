@@ -673,9 +673,9 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 /* The 3D overview pins each shelf link to the floor in front of its cabinet. */
 :root[data-room-labels="anchored"] .home-shelves { position: fixed; inset: 0; display: block; pointer-events: none; }
 :root[data-room-labels="anchored"] .home-shelves :is(a, button) { position: absolute; pointer-events: auto; transform: translate(-50%, 0); background: oklch(97% .012 85 / .72); backdrop-filter: blur(6px); }
-:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(1) { left: clamp(72px, var(--room-label-game-x), calc(100vw - 72px)); top: var(--room-label-game-y); }
-:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(2) { left: clamp(72px, var(--room-label-film-x), calc(100vw - 72px)); top: var(--room-label-film-y); }
-:root[data-room-labels="anchored"] .home-shelves :is(a, button):nth-child(3) { left: clamp(72px, var(--room-label-music-x), calc(100vw - 72px)); top: var(--room-label-music-y); }
+:root[data-room-labels="anchored"] .home-shelves [data-unit="game"] { left: clamp(72px, var(--room-label-game-x), calc(100vw - 72px)); top: var(--room-label-game-y); }
+:root[data-room-labels="anchored"] .home-shelves [data-unit="film"] { left: clamp(72px, var(--room-label-film-x), calc(100vw - 72px)); top: var(--room-label-film-y); }
+:root[data-room-labels="anchored"] .home-shelves [data-unit="music"] { left: clamp(72px, var(--room-label-music-x), calc(100vw - 72px)); top: var(--room-label-music-y); }
 /* Phones: too narrow to stagger, so one row level with the floor's front edge. */
 @media (max-width: 700px) {
   :root[data-room-labels="anchored"] .home-shelves { position: fixed; inset: auto 3% auto 3%; top: var(--room-label-film-y); display: grid; pointer-events: auto; }
@@ -1004,3 +1004,7 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
   .draw-choices { width: 100%; }
   .draw-choices button { flex: 1; justify-content: center; padding-inline: 8px; }
 }
+
+/* A member's room before anything is on its shelves. */
+.room-shelves .is-empty > span:first-child { font-size: 19px; font-style: italic; }
+.room-shelves-empty { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border-radius: 7px; background: oklch(97% .012 85 / .82); color: var(--ink); text-align: center; pointer-events: auto; }

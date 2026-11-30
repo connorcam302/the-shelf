@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 test('one full-screen room persists through panels and the monthly reveal', async ({ page }) => {
   test.setTimeout(120_000);

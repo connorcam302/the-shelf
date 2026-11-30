@@ -109,6 +109,8 @@ export type ShelfProps = {
   onReady?: () => void;
   /** Told whenever the scene starts or finishes assembling a new set of cases behind its loader. */
   onLoadingChange?: (loading: boolean) => void;
+  /** Leave out the cabinets with nothing on them, as in a member's own room. */
+  onlyFilledShelves?: boolean;
   labels?: ShelfLabels;
   /** The room's paint and furniture; the default room when absent. */
   design?: RoomDesign;
@@ -956,9 +958,12 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   const active = props.activeMediaType ?? types[0];
   const design = props.design ?? DEFAULT_ROOM_DESIGN;
   const units = design.shelves;
+  // A member's cabinets only stand in their room once something is on them.
+  const standing = props.onlyFilledShelves ? types.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : types;
   return <>
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
       overviewInsets={props.overviewInsets} explore={props.explore} />
+    {/* Lit for every cabinet's place, so a shelf arriving doesn't move the light or shadows. */}
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} />
     {props.activeMediaType && <>
       <RoomFurnishings design={design} />
@@ -967,7 +972,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     </>}
     {/* The furnished room has its own walls; a single unit needs a shadow catcher. */}
     {!props.activeMediaType && <mesh position={[0, 1.85, -0.58]} receiveShadow><planeGeometry args={[14, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>}
-    {types.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}>
+    {standing.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}>
       <ShelfUnit {...props} games={props.activeMediaType ? props.games.filter(item => mediaTypeOf(item) === type) : props.games} type={type} interactive={props.interactive !== false && type === active && !travelling} inspectedId={type === active && !travelling ? props.inspectedId : null} />
     </group>)}
   </>;

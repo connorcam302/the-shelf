@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { openTitleIndex } from './title-index';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 const key = 'game-shelf-demo-v1';
 // Your own room: two games, Outer Wilds and Firewatch.

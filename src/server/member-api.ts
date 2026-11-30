@@ -34,7 +34,7 @@ export async function readJson(request: Request): Promise<unknown | Response> {
 
 const friendlyChecks = [
   'Joining and leaving are closed for this draw.',
-  'Put something on this shelf in your room before joining its draw.',
+  'Put more on this shelf in your room before joining its draw.',
   'The communal shelf is closed for this draw.',
   'This shelf is full.',
   'This draw has already been saved.',

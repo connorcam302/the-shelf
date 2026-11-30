@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { MEDIA_UNITS, mediaTypeOf, upgradeMediaCollection } from '../src/lib/media';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 // Maya's room: her shelves start with Arrival (films) and Dummy (albums).
 const mayas = (type: string) => upgradeMediaCollection(demoGames).filter(item => item.contributorId === 'maya' && mediaTypeOf(item) === type).length;

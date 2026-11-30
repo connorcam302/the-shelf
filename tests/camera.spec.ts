@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { openTitleIndex } from './title-index';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 test('camera follows page-wide mouse input after the shelf has settled', async ({ page }) => {
   test.setTimeout(60_000);

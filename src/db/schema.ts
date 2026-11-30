@@ -22,6 +22,8 @@ export const clubs = gameShelf.table('clubs', {
   createdAt: createdAt(),
   /** Earlier drawn rounds whose recipient→contributor pairings the draw avoids repeating (006). */
   pairingHistoryRounds: integer('pairing_history_rounds').notNull().default(3),
+  /** Items a member's shelf needs before they can join its draw (009). Set by the database owner. */
+  minShelfItems: integer('min_shelf_items').notNull().default(5),
 });
 
 export const memberships = gameShelf.table('memberships', {

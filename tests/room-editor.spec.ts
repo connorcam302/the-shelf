@@ -1,4 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { startWithMyDemoGames } from './demo-shelf';
+
+// These specs start with your two sample games on your shelf; a fresh preview has none.
+test.beforeEach(({ page }) => startWithMyDemoGames(page));
 
 const storageKey = 'game-shelf-demo-v1';
 const savedDesign = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').design, storageKey);

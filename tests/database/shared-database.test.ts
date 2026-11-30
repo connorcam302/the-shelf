@@ -42,7 +42,8 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     for (const [id, name] of [[alice, 'Alice'], [bob, 'Bob'], [outsider, 'Outsider']]) {
       await owner.query('INSERT INTO game_shelf.users (id, display_name, initials, platforms) VALUES ($1,$2,$3,$4)', [id, name, name[0], ['PC']]);
     }
-    await owner.query("INSERT INTO game_shelf.clubs (id,name) VALUES ($1,'Test club')", [club]);
+    // These draws use one-game shelves; the five-item minimum is covered in personal-rooms.test.ts.
+    await owner.query("INSERT INTO game_shelf.clubs (id,name,min_shelf_items) VALUES ($1,'Test club',1)", [club]);
     await owner.query("INSERT INTO game_shelf.memberships (club_id,user_id,role) VALUES ($1,$2,'organizer'),($1,$3,'member')", [club, alice, bob]);
     const makeRound = (month: string) => createRound(alice, club, {
       month, title: 'Test round', submissionDeadline: new Date(Date.now() + 86400000).toISOString(),
@@ -251,7 +252,8 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf.shelf_items WHERE club_id=$1', [demoClub])).rows[0].n, before);
       const picks = (await owner!.query(`SELECT d.media_type, count(p.id)::int AS n FROM game_shelf.draws d LEFT JOIN game_shelf.draw_picks p ON p.draw_id = d.id
         WHERE d.club_id=$1 GROUP BY 1 ORDER BY 1`, [demoClub])).rows;
-      assert.deepEqual(picks.map(row => row.n), [12, 12, 12], 'each demo communal shelf has three from each of four members');
+      // The demo "you" has fewer than five of each, so only the three friends are in the draws.
+      assert.deepEqual(picks.map(row => row.n), [9, 9, 9], 'each demo communal shelf has three from each member whose shelf counts');
     });
 
     await t.test('application refuses an owner connection that would bypass row security', async () => {

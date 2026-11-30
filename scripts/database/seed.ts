@@ -6,7 +6,7 @@ import { loadEnvConfig } from '@next/env';
 import * as schema from '../../src/db/schema';
 import { demoGames, demoMembers, normalizeTitle } from '../../src/lib/club';
 import { selectCommunalShelf } from '../../src/lib/communal-shelf';
-import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection } from '../../src/lib/media';
+import { MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, startingDemoCollection } from '../../src/lib/media';
 import { devLoginIds, devLoginUsers, isDevLoginEnabled } from '../../src/lib/auth/dev-login';
 
 loadEnvConfig(fileURLToPath(new URL('../../', import.meta.url)));
@@ -37,8 +37,8 @@ async function seed() {
         title: now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' }),
         submissionDeadline: sql`now() + interval '7 days'`, revealAt: sql`now() + interval '8 days'`,
       });
-      // Everyone's own shelves: the whole demo collection, games, films and albums.
-      const collection = upgradeMediaCollection(demoGames);
+      // Everyone's own shelves: the friends' games, films and albums. "You" starts with an empty room.
+      const collection = startingDemoCollection(demoGames);
       const itemIds = new Map<string, string>();
       for (const item of collection) {
         const [row] = await transaction.insert(schema.shelfItems).values({
@@ -48,13 +48,14 @@ async function seed() {
         }).returning({ id: schema.shelfItems.id });
         itemIds.set(item.id, row.id);
       }
-      // Every member joins each draw; its communal shelf is a fair random share of their shelves.
-      const members = demoMembers.map(member => ({ ...member, id: memberIds.get(member.id)! }));
+      // Every member whose shelf counts joins each draw; its communal shelf is a fair random share of their shelves.
       for (const mediaType of MEDIA_TYPES) {
         const [draw] = await transaction.insert(schema.draws).values({ roundId, clubId, mediaType, perMember: 3 }).returning({ id: schema.draws.id });
-        for (const member of members) await transaction.insert(schema.drawParticipants).values({ drawId: draw.id, clubId, userId: member.id });
         const items = collection.filter(item => mediaTypeOf(item) === mediaType)
           .map(item => ({ ...item, id: itemIds.get(item.id)!, contributorId: memberIds.get(item.contributorId)! }));
+        const members = demoMembers.map(member => ({ ...member, id: memberIds.get(member.id)! }))
+          .filter(member => items.filter(item => item.contributorId === member.id).length >= MIN_SHELF_ITEMS);
+        for (const member of members) await transaction.insert(schema.drawParticipants).values({ drawId: draw.id, clubId, userId: member.id });
         const { picks } = selectCommunalShelf({ participants: members, items, perMember: 3, mediaType });
         for (const [position, pick] of picks.entries()) {
           await transaction.insert(schema.drawPicks).values({
