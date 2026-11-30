@@ -19,7 +19,8 @@ export type WallPattern = typeof WALL_PATTERNS[number];
 export const PATTERN_LABELS: Record<WallPattern, string> = { plain: 'Plain paint', stripes: 'Stripes', panelling: 'Panelling', floral: 'Floral', check: 'Check' };
 export type WallFinish = { paint: string; pattern: WallPattern };
 
-export type FurnitureKind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar' | 'rug';
+export type FurnitureKind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar' | 'rug'
+  | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard';
 export type FurniturePiece = {
   id: string; kind: FurnitureKind;
   /** Floor position of the piece's origin. */
@@ -89,6 +90,21 @@ export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
     { id: 'body', label: 'Body', colour: '#8a5531' }, { id: 'top', label: 'Top', colour: '#d8b277' }, { id: 'stand', label: 'Stand', colour: '#2d2f2e' }] },
   rug: { label: 'Rug', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] }, parts: [
     { id: 'base', label: 'Background', colour: '#a76f57' }, { id: 'pattern', label: 'Pattern', colour: '#69765d' }, { id: 'border', label: 'Border', colour: '#d5bb91' }] },
+  sofa: { label: 'Sofa', footprint: { x: [-7.9, 7.9], z: [0.1, 7.15] }, parts: [
+    { id: 'upholstery', label: 'Upholstery', colour: '#5f7285' }, { id: 'cushion', label: 'Cushion', colour: '#c39a3e' }, { id: 'legs', label: 'Legs', colour: '#72573f' }] },
+  'coffee-table': { label: 'Coffee table', footprint: { x: [-4.4, 4.4], z: [-2.4, 2.4] }, parts: [
+    { id: 'wood', label: 'Tabletop', colour: '#9c7652' }, { id: 'legs', label: 'Legs', colour: '#3b3a37' },
+    { id: 'books', label: 'Books', colour: '#5f7285' }, { id: 'bowl', label: 'Bowl', colour: '#c6b995' }] },
+  bookcase: { label: 'Bookcase', footprint: { x: [-3.5, 3.5], z: [0, 2.6] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#8a6a4a' }, { id: 'books', label: 'Books', colour: '#a76f57' }] },
+  desk: { label: 'Desk and chair', footprint: { x: [-5.25, 5.25], z: [0, 7.9] }, parts: [
+    { id: 'wood', label: 'Desktop', colour: '#b08a62' }, { id: 'frame', label: 'Legs and drawers', colour: '#3b3a37' },
+    { id: 'chair', label: 'Chair', colour: '#4c7c78' }, { id: 'lamp', label: 'Desk lamp', colour: '#c39a3e' }] },
+  pouffe: { label: 'Pouffe', radius: 2.1, footprint: { x: [-2.2, 2.2], z: [-2.2, 2.2] }, parts: [
+    { id: 'fabric', label: 'Fabric', colour: '#c48e88' }, { id: 'piping', label: 'Piping', colour: '#e9d9b7' }] },
+  sideboard: { label: 'Sideboard and record player', footprint: { x: [-5.95, 5.95], z: [0, 4.0] }, parts: [
+    { id: 'wood', label: 'Sideboard', colour: '#8a5f3f' }, { id: 'turntable', label: 'Record player', colour: '#d8c9ad' },
+    { id: 'speakers', label: 'Speakers', colour: '#3b3a37' }, { id: 'records', label: 'Records', colour: '#b27a6a' }] },
 };
 export const FURNITURE_KINDS = Object.keys(FURNITURE_CATALOGUE) as FurnitureKind[];
 export const MAX_FURNITURE = 30;

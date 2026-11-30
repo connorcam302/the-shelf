@@ -6,11 +6,11 @@ import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
 import RoomArchitecture, { openingsFor } from './room-architecture';
 import { MEDIA_TYPES } from '@/lib/media';
 import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
-import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, partColour, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
+import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, partColour, type FurnitureKind, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
 
 type Vector = [number, number, number];
 type Finish = 'fabric' | 'wood' | 'metal' | 'ceramic' | 'leaf' | 'shade';
-type Kind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar';
+type Kind = Exclude<FurnitureKind, 'rug'>;
 
 /** Corner-local x/z to room coordinates, for a corner at (x, z) turned by `turn`. */
 function roomPoint(origin: { x: number; z: number; turn?: number }, x: number, z: number, scale = FURNITURE_SCALE): [number, number] {
@@ -241,8 +241,117 @@ export function furnitureModel(corner: Kind, colours?: Partial<Record<string, st
         0.52 - index * 0.012, 0.125 - index * 0.002, index);
     }
     blade(stem.getPoint(1), new THREE.Vector3(0.15, 0.96, -0.2), 0.32, 0.083, 10);
-  } else {
+  } else if (corner === 'guitar') {
     addGuitar(add, tint);
+  } else if (corner === 'sofa') {
+    // A three-seat sofa on tapered legs, with loose seat and back cushions and a scatter cushion.
+    const F = FLOOR_Y;
+    for (const x of [-2.05, 2.05]) for (const z of [0.25, 1.8]) cylinder(0.06, 0.04, 0.3, tint('legs', '#72573f'), [x, F + 0.15, z], 'wood');
+    box([4.5, 0.4, 2.0], tint('upholstery', '#5a6c7f'), [0, F + 0.5, 1.02], 'fabric', 0.12);
+    box([4.2, 1.3, 0.4], tint('upholstery', '#5f7285'), [0, F + 1.3, 0.26], 'fabric', 0.15, [-0.08, 0, 0]);
+    for (const x of [-2.07, 2.07]) box([0.36, 0.62, 2.02], tint('upholstery', '#5c6f82'), [x, F + 0.95, 1.02], 'fabric', 0.15);
+    for (const x of [-1.25, 0, 1.25]) {
+      box([1.23, 0.24, 1.55], tint('upholstery', '#687b8e'), [x, F + 0.82, 1.2], 'fabric', 0.09);
+      box([1.21, 0.85, 0.3], tint('upholstery', '#64778a'), [x, F + 1.36, 0.6], 'fabric', 0.12, [-0.18, 0, 0]);
+    }
+    box([0.52, 0.47, 0.17], tint('cushion', '#c39a3e'), [-1.45, F + 1.2, 0.88], 'fabric', 0.095, [0.22, 0.12, 0.2]);
+  } else if (corner === 'coffee-table') {
+    // A low rectangular coffee table (42 cm) with a slatted lower shelf, two books and a fruit bowl.
+    const F = FLOOR_Y, legs = tint('legs', '#3b3a37');
+    for (const x of [-1.12, 1.12]) for (const z of [-0.55, 0.55]) box([0.08, 0.96, 0.08], legs, [x, F + 0.48, z], 'metal', 0.01);
+    box([2.5, 0.09, 1.35], tint('wood', '#9c7652'), [0, F + 1.0, 0], 'wood', 0.03);
+    for (let slat = 0; slat < 7; slat++) box([2.26, 0.04, 0.13], tint('wood', '#8f6c4b'), [0, F + 0.3, -0.5 + slat * 0.167], 'wood', 0.01);
+    for (const [index, tone] of ['#5f7285', '#a76f57'].entries()) {
+      box([0.62, 0.07, 0.46], tint('books', tone), [-0.55, F + 1.08 + index * 0.07, 0.05], 'wood', 0.006, [0, index ? 0.2 : -0.05, 0]);
+      box([0.58, 0.05, 0.43], '#ded2b5', [-0.545, F + 1.08 + index * 0.07, 0.055], 'fabric', 0.004, [0, index ? 0.2 : -0.05, 0]);
+    }
+    cylinder(0.28, 0.17, 0.14, tint('bowl', '#c6b995'), [0.6, F + 1.115, -0.1], 'ceramic');
+    for (const [x, z] of [[0.52, -0.16], [0.7, -0.05], [0.58, 0.02]]) add(new THREE.SphereGeometry(0.09, 14, 10), '#d88a3a', [x, F + 1.2, z], 'ceramic');
+  } else if (corner === 'bookcase') {
+    // A tall open bookcase (1.8 m) against the wall, its shelves filled with books.
+    const F = FLOOR_Y, wood = tint('wood', '#8a6a4a'), height = 4.5, depth = 0.72;
+    for (const x of [-0.96, 0.96]) box([0.08, height, depth], wood, [x, F + height / 2, depth / 2], 'wood', 0.015);
+    box([2.0, 0.08, depth], wood, [0, F + height - 0.04, depth / 2], 'wood', 0.015);
+    box([1.86, height - 0.1, 0.04], tint('wood', '#6f5439'), [0, F + height / 2, 0.03], 'wood', 0.005);
+    box([1.84, 0.16, 0.05], wood, [0, F + 0.08, depth - 0.04], 'wood', 0.01);
+    const shelves = [0.16, 1.2, 2.24, 3.28];
+    for (const y of shelves) box([1.84, 0.06, depth - 0.06], wood, [0, F + y, depth / 2 + 0.01], 'wood', 0.01);
+    const tones = ['#a76f57', '#5f7285', '#c6b58b', '#65765d', '#7b6a86', '#c39a3e', '#3b3a37', '#b18765'];
+    // A fixed sequence, so every bookcase is filled the same way.
+    let seed = 7;
+    const random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (const [shelf, y] of shelves.entries()) {
+      // The second shelf keeps room for a stack of books lying flat.
+      const end = shelf === 1 ? 0.28 : 0.86;
+      for (let x = -0.86; ;) {
+        const width = 0.06 + random() * 0.07, tall = 0.58 + random() * 0.3, deep = 0.5 + random() * 0.08;
+        if (x + width > end) break;
+        box([width, tall, deep], tint('books', tones[Math.floor(random() * tones.length)]), [x + width / 2, F + y + 0.03 + tall / 2, 0.36], 'fabric', 0.008);
+        x += width + 0.006 + (random() < 0.08 ? 0.14 : 0);
+      }
+    }
+    for (let index = 0; index < 3; index++) box([0.5 - index * 0.04, 0.07, 0.4], tint('books', tones[index + 3]), [0.58, F + 1.265 + index * 0.07, 0.38], 'fabric', 0.006, [0, index * 0.15 - 0.1, 0]);
+  } else if (corner === 'desk') {
+    // A writing desk with a drawer pedestal, a laptop and a task lamp, and a chair tucked in.
+    const F = FLOOR_Y, frame = tint('frame', '#3b3a37'), chair = tint('chair', '#4c7c78'), lamp = tint('lamp', '#c39a3e');
+    box([3.0, 0.08, 1.45], tint('wood', '#b08a62'), [0, F + 1.81, 0.75], 'wood', 0.02);
+    for (const z of [0.1, 1.4]) box([0.07, 1.77, 0.07], frame, [-1.42, F + 0.885, z], 'metal', 0.01);
+    box([2.3, 0.45, 0.03], frame, [-0.25, F + 1.5, 0.08], 'wood', 0.01);
+    box([0.85, 1.77, 1.3], frame, [1.0, F + 0.885, 0.75], 'wood', 0.02);
+    for (const y of [1.48, 0.98, 0.45]) {
+      box([0.78, 0.44, 0.03], tint('frame', '#47453f'), [1.0, F + y, 1.4], 'wood', 0.01);
+      box([0.26, 0.035, 0.04], '#c9c1ad', [1.0, F + y + 0.13, 1.43], 'metal', 0.01);
+    }
+    box([0.85, 0.03, 0.6], '#8a8d91', [-0.35, F + 1.865, 0.75], 'metal', 0.01);
+    box([0.85, 0.56, 0.02], '#2b2d30', [-0.35, F + 2.15, 0.38], 'metal', 0.01, [-0.25, 0, 0]);
+    box([0.4, 0.03, 0.55], '#e8e0d0', [-1.1, F + 1.865, 0.85], 'fabric', 0.005, [0, 0.2, 0]);
+    cylinder(0.14, 0.16, 0.04, lamp, [1.15, F + 1.87, 0.3], 'metal');
+    tube([[1.15, F + 1.88, 0.3], [1.12, F + 2.55, 0.2], [0.95, F + 2.85, 0.4], [0.82, F + 2.8, 0.55]], 0.018, lamp, 'metal');
+    cylinder(0.06, 0.2, 0.24, lamp, [0.8, F + 2.68, 0.6], 'metal', [0.45, 0, 0.25]);
+    add(new THREE.SphereGeometry(0.05, 10, 8), '#ffedc2', [0.78, F + 2.6, 0.62], 'shade');
+    box([0.9, 0.09, 0.85], chair, [-0.2, F + 1.1, 1.75], 'fabric', 0.04);
+    for (const x of [-0.58, 0.18]) for (const z of [1.4, 2.1]) cylinder(0.03, 0.024, 1.06, frame, [x, F + 0.53, z], 'metal');
+    for (const x of [-0.58, 0.18]) cylinder(0.025, 0.025, 0.5, frame, [x, F + 1.38, 2.14], 'metal', [0.12, 0, 0]);
+    box([0.88, 0.5, 0.07], chair, [-0.2, F + 1.66, 2.17], 'fabric', 0.03, [0.12, 0, 0]);
+  } else if (corner === 'pouffe') {
+    // A round, plump pouffe (50 cm across) with piped edges and stitched panels.
+    const F = FLOOR_Y, fabric = tint('fabric', '#c48e88'), piping = tint('piping', '#e9d9b7');
+    const profile: [number, number][] = [[0.0001, 0], [0.5, 0], [0.6, 0.15], [0.625, 0.5], [0.6, 0.85], [0.5, 0.98], [0.0001, 1.0]];
+    add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, F + y)), 36), fabric, [0, 0, 0], 'fabric');
+    for (const y of [0.15, 0.85]) add(new THREE.TorusGeometry(0.6, 0.022, 6, 40), piping, [0, F + y, 0], 'fabric', [Math.PI / 2, 0, 0]);
+    for (let seam = 0; seam < 8; seam++) {
+      const angle = seam * Math.PI / 4;
+      tube(profile.slice(2, 5).map(([r, y]) => [Math.cos(angle) * (r + 0.006), F + y, Math.sin(angle) * (r + 0.006)] as Vector), 0.008, tint('fabric', '#ad7973'), 'fabric');
+    }
+    cylinder(0.06, 0.06, 0.03, piping, [0, F + 1.0, 0], 'fabric');
+  } else {
+    // A mid-century sideboard with a record player, a pair of speakers and records leaning on the wall.
+    const F = FLOOR_Y, wood = tint('wood', '#8a5f3f'), face = tint('wood', '#93684a'), speakers = tint('speakers', '#3b3a37');
+    for (const x of [-1.55, 1.55]) for (const z of [0.15, 0.95]) cylinder(0.05, 0.035, 0.3, tint('wood', '#6f4b31'), [x, F + 0.15, z], 'wood', [z > 0.5 ? 0.1 : -0.1, 0, x > 0 ? -0.1 : 0.1]);
+    box([3.4, 1.45, 1.1], wood, [0, F + 1.025, 0.55], 'wood', 0.03);
+    for (const side of [-1, 1]) {
+      box([1.08, 1.33, 0.025], face, [side * 1.07, F + 1.025, 1.105], 'wood', 0.01);
+      box([0.03, 0.25, 0.03], '#c9b27a', [side * 0.6, F + 1.2, 1.13], 'metal', 0.01);
+    }
+    for (const y of [0.565, 1.005, 1.445]) {
+      box([1.0, 0.41, 0.025], face, [0, F + y, 1.105], 'wood', 0.01);
+      box([0.25, 0.03, 0.03], '#c9b27a', [0, F + y + 0.12, 1.13], 'metal', 0.01);
+    }
+    const top = F + 1.75;
+    box([1.15, 0.16, 0.9], tint('turntable', '#d8c9ad'), [-0.35, top + 0.08, 0.55], 'wood', 0.03);
+    cylinder(0.38, 0.38, 0.035, '#2a2a2a', [-0.45, top + 0.178, 0.55], 'metal');
+    cylinder(0.36, 0.36, 0.012, '#141414', [-0.45, top + 0.2, 0.55], 'ceramic');
+    cylinder(0.12, 0.12, 0.014, tint('records', '#b27a6a'), [-0.45, top + 0.202, 0.55], 'ceramic');
+    cylinder(0.05, 0.05, 0.08, '#9a9a9a', [0.08, top + 0.2, 0.25], 'metal');
+    tube([[0.08, top + 0.25, 0.25], [0.0, top + 0.25, 0.6], [-0.22, top + 0.23, 0.76]], 0.012, '#c9c1ad', 'metal');
+    for (const x of [-1.4, 1.4]) {
+      box([0.5, 0.75, 0.48], speakers, [x, top + 0.375, 0.5], 'wood', 0.02);
+      cylinder(0.15, 0.15, 0.02, '#1d1d1d', [x, top + 0.28, 0.745], 'metal', [Math.PI / 2, 0, 0]);
+      cylinder(0.055, 0.055, 0.02, '#1d1d1d', [x, top + 0.58, 0.745], 'metal', [Math.PI / 2, 0, 0]);
+    }
+    for (const [index, tone] of ['#65765d', '#c39a3e', '#5f7285', '#b27a6a'].entries()) {
+      box([0.74, 0.74, 0.02], tint('records', tone), [0.72, top + 0.37, 0.12 + index * 0.035], 'fabric', 0.005, [-0.12, 0, 0]);
+    }
   }
 
   return [...batches.entries()].map(([finish, geometries]) => {
@@ -301,6 +410,12 @@ const CONTACTS: Partial<Record<Kind, { offset: [number, number]; scale?: number;
   table: { offset: [0, 0], size: [4.6, 4.4], opacity: 0.3 },
   plant: { offset: [0, 0], size: [2.8, 2.8], opacity: 0.5 },
   guitar: { offset: [0, -0.6], scale: 1, size: [3.4, 2.4], opacity: 0.35 },
+  sofa: { offset: [0, 1.0], size: [16.6, 7.6], opacity: 0.36, lift: 0.022 },
+  'coffee-table': { offset: [0, 0], size: [9.4, 5.4], opacity: 0.25, lift: 0.022 },
+  bookcase: { offset: [0, 0.36], size: [7.4, 3.2], opacity: 0.4 },
+  desk: { offset: [0, 1.0], size: [11.0, 8.2], opacity: 0.3, lift: 0.022 },
+  pouffe: { offset: [0, 0], size: [5.0, 5.0], opacity: 0.45, lift: 0.022 },
+  sideboard: { offset: [0, 0.55], size: [12.6, 4.6], opacity: 0.35 },
 };
 /** Each lamp adds a real light; more than two would cost every frame, so the rest only glow. */
 const LIT_LAMPS = 2;

@@ -547,6 +547,8 @@ const CABINET_HALF_WIDTH = 3.34;
 /** Zoom limits and steps for exploring the overview. */
 const EXPLORE_MAX_ZOOM = 5;
 const EXPLORE_STEP = 1.35;
+/** How quickly a button press glides the explored view (per second; about a third of a second to settle). */
+const EXPLORE_GLIDE_RATE = 12;
 /** How UI controls outside the canvas steer the explorable overview: in, out, reset, or a pan in pixels. */
 export type RoomViewCommand = { type: 'in' | 'out' | 'reset' } | { type: 'pan'; x: number; y: number };
 export function sendRoomView(command: RoomViewCommand) {
@@ -655,32 +657,46 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
 
   // Exploring the overview: a zoom factor on the fitted view, and a pan in world units along the view.
   const view = useRef({ zoom: 1, x: 0, y: 0 });
+  /** Where the view is gliding to after a button press; dragging, pinching and the wheel move it directly. */
+  const viewGoal = useRef<{ zoom: number; x: number; y: number } | null>(null);
   const insetsKey = overviewInsets?.join() ?? '';
-  useEffect(() => { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }, [explore, invalidate]);
+  useEffect(() => { view.current = { zoom: 1, x: 0, y: 0 }; viewGoal.current = null; invalidate(); }, [explore, invalidate]);
   useEffect(() => {
     if (!explore || !overview) return;
     const element = gl.domElement;
     const fitted = () => frameOverview(size.width, size.height, overviewInsets).zoom;
+    type View = typeof view.current;
     /** Keep part of the room on screen whatever the zoom. */
-    const clamp = () => {
+    const clamp = (state: View) => {
       const [low, high] = ROOM_BOUNDS, reach = Math.max(high[0] - low[0], high[1] - low[1]) * 0.6;
-      view.current.x = THREE.MathUtils.clamp(view.current.x, -reach, reach);
-      view.current.y = THREE.MathUtils.clamp(view.current.y, -reach, reach);
+      state.x = THREE.MathUtils.clamp(state.x, -reach, reach);
+      state.y = THREE.MathUtils.clamp(state.y, -reach, reach);
     };
-    /** Zoom by `factor` keeping the room point under (px, py) — canvas pixels from its centre — in place. */
-    const zoomAt = (factor: number, px = 0, py = 0) => {
-      const base = fitted(), before = base * view.current.zoom;
-      const zoom = THREE.MathUtils.clamp(view.current.zoom * factor, 1, EXPLORE_MAX_ZOOM), after = base * zoom;
-      view.current.x += px * (1 / before - 1 / after);
-      view.current.y -= py * (1 / before - 1 / after);
-      view.current.zoom = zoom;
-      if (zoom === 1) { view.current.x = 0; view.current.y = 0; }
-      clamp(); invalidate();
+    /** Zoom `state` by `factor` keeping the room point under (px, py) — canvas pixels from its centre — in place. */
+    const zoomState = (state: View, factor: number, px = 0, py = 0) => {
+      const base = fitted(), before = base * state.zoom;
+      const zoom = THREE.MathUtils.clamp(state.zoom * factor, 1, EXPLORE_MAX_ZOOM), after = base * zoom;
+      state.x += px * (1 / before - 1 / after);
+      state.y -= py * (1 / before - 1 / after);
+      state.zoom = zoom;
+      if (zoom === 1) { state.x = 0; state.y = 0; }
+      clamp(state);
     };
-    const panBy = (dx: number, dy: number) => {
-      const scale = fitted() * view.current.zoom;
-      view.current.x -= dx / scale; view.current.y += dy / scale;
-      clamp(); invalidate();
+    const panState = (state: View, dx: number, dy: number) => {
+      const scale = fitted() * state.zoom;
+      state.x -= dx / scale; state.y += dy / scale;
+      clamp(state);
+    };
+    // Direct input moves the view at once and drops any glide in progress.
+    const zoomAt = (factor: number, px = 0, py = 0) => { viewGoal.current = null; zoomState(view.current, factor, px, py); invalidate(); };
+    const panBy = (dx: number, dy: number) => { viewGoal.current = null; panState(view.current, dx, dy); invalidate(); };
+    /** Button presses glide there, building on a glide already under way; reduced motion moves at once. */
+    const glide = (change: (state: View) => void) => {
+      const goal = { ...(viewGoal.current ?? view.current) };
+      change(goal);
+      if (canMove.current) viewGoal.current = goal;
+      else { viewGoal.current = null; view.current = goal; }
+      invalidate();
     };
     const local = (event: { clientX: number; clientY: number }) => {
       const rect = element.getBoundingClientRect();
@@ -718,10 +734,10 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     };
     const command = (event: Event) => {
       const detail = (event as CustomEvent<RoomViewCommand>).detail;
-      if (detail.type === 'in') zoomAt(EXPLORE_STEP);
-      else if (detail.type === 'out') zoomAt(1 / EXPLORE_STEP);
-      else if (detail.type === 'reset') { view.current = { zoom: 1, x: 0, y: 0 }; invalidate(); }
-      else if (detail.type === 'pan') panBy(detail.x, detail.y);
+      if (detail.type === 'in') glide(state => zoomState(state, EXPLORE_STEP));
+      else if (detail.type === 'out') glide(state => zoomState(state, 1 / EXPLORE_STEP));
+      else if (detail.type === 'reset') glide(state => Object.assign(state, { zoom: 1, x: 0, y: 0 }));
+      else if (detail.type === 'pan') glide(state => panState(state, detail.x, detail.y));
     };
     const previousTouchAction = element.style.touchAction, previousCursor = element.style.cursor;
     element.style.touchAction = 'none'; element.style.cursor = 'grab';
@@ -752,6 +768,17 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     if (overview) {
       const framing = frameOverview(size.width, size.height, overviewInsets);
       if (explore) {
+        const goal = viewGoal.current;
+        if (goal) {
+          // Ease towards the goal: zoom on a log scale so zooming in and out feel alike.
+          const ease = 1 - Math.exp(-Math.min(delta, 1 / 30) * EXPLORE_GLIDE_RATE), current = view.current;
+          current.x += (goal.x - current.x) * ease; current.y += (goal.y - current.y) * ease;
+          current.zoom = Math.exp(THREE.MathUtils.lerp(Math.log(current.zoom), Math.log(goal.zoom), ease));
+          const scale = framing.zoom * current.zoom;
+          if (Math.hypot(goal.x - current.x, goal.y - current.y) * scale < 0.3 && Math.abs(goal.zoom / current.zoom - 1) < 0.002) {
+            view.current = goal; viewGoal.current = null;
+          } else invalidate();
+        }
         // The explored view: the fitted framing, moved along the view and zoomed in.
         framing.position.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
         framing.target.addScaledVector(OVERVIEW_RIGHT, view.current.x).addScaledVector(OVERVIEW_UP, view.current.y);
