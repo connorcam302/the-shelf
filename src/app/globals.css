@@ -605,7 +605,7 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 
 /* The room overview is the landing page; the collection keeps its closer camera. */
 .home-shell { position: relative; isolation: isolate; width: 100%; max-width: none; height: 100dvh; min-height: 640px; margin: 0; padding: 0; overflow: hidden; background: var(--room-wall); }
-.home-shell > .site-header { position: absolute; inset: 20px 36px auto; z-index: 10; height: 64px; padding: 0 12px; background: transparent; border: 0; border-radius: 0; }
+.home-shell > .site-header { position: absolute; inset: 20px 28px auto; z-index: 10; height: 64px; padding: 0 20px; background: var(--paper); border: 0; border-radius: 10px; }
 .home-shell > .site-header nav { gap: 28px; }
 .home-shell > main { position: relative; z-index: 2; height: 100%; padding: 0; pointer-events: none; }
 .home-page { position: absolute; inset: 0; }
@@ -628,7 +628,7 @@ input[type='checkbox'] { accent-color: var(--green); width: 15px; height: 15px; 
 .home-mini-row { display: flex; align-items: end; gap: 2px; height: 68px; padding-top: 6px; border-bottom: 7px solid #916d4b; overflow: hidden; }
 .home-mini-row img { width: calc((100% - 14px) / 8); height: 100%; object-fit: cover; }
 @media (max-width: 700px) {
-  .home-shell > .site-header { inset: 12px 12px auto; height: 104px; padding: 0 8px; }
+  .home-shell > .site-header { inset: 12px 12px auto; height: 104px; padding: 0 14px; }
   .home-shell > .site-header nav { gap: 22px; }
   .home-shell > .site-header .brand { font-size: 25px; }
   .home-shell > .site-header nav a { font-size: 12px; }
