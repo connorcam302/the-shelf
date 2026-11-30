@@ -23,7 +23,21 @@ Notes:
 
 - `db:setup` writes generated database URLs/passwords into `.env.local` and refuses to overwrite existing database settings. Afterwards use `bun run db:start` / `db:stop`.
 - Once Google credentials **and** `DATABASE_URL` are set, every club page requires sign-in **and a club membership**, even in dev. A signed-in account without a membership sees “You’re not a member yet”. Remove the `AUTH_GOOGLE_*` values to get back to the open preview.
-- `db:seed` members have no Google identity, so they appear in the club but nobody can sign in as them. To use the club yourself, run `bun run db:invite-organizer` and open the link in the browser you sign in with.
+- `db:seed` members have no Google identity, so they appear in the club but nobody can sign in as them. To use the club yourself, run `bun run db:invite-organizer` and open the link in the browser you sign in with — or use dev login (below).
+
+### Dev login (dummy accounts)
+
+For level 2 without Google credentials, set `DEV_LOGIN=true` in `.env.local`, run `bun run db:seed`, and restart `bun run dev`. *Sign in* then opens a list of dummy accounts instead of Google:
+
+| Account | Signs in as |
+| --- | --- |
+| Connor | Organizer of the demo club, with the `/admin` desk |
+| Maya, Sam, Alex | Demo club members |
+| Riley | Signed in but not a member (shows the membership gate) |
+
+Each dummy member signs in to the seeded demo club, where every member already has a full shelf of games, films and albums and has joined this month's draws.
+
+Each choice creates a real Better Auth session, so membership, RLS and admin checks run exactly as they do for Google accounts. The accounts are Google-shaped rows whose subject starts with `dev-login:`; the sign-in endpoint is server-only (no HTTP route) and refuses any other account. The toggle is ignored whenever `NODE_ENV=production`, which includes every `next build`/`next start`, so it cannot be enabled on Dokploy. Unset `DEV_LOGIN` to go back to Google sign-in (or the open preview).
 - Use one hostname consistently (`localhost` vs `127.0.0.1` have separate cookies **and** separate `localStorage`, so you'll see different saved shelves).
 - To open the dev server from another device on your LAN, add its host to `DEV_ALLOWED_ORIGINS`.
 
@@ -41,6 +55,7 @@ All are server-only. None need `NEXT_PUBLIC_` or build-time values; they're read
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | `/api/games` | Optional | Twitch app credentials. Without them, manual game entry still works. |
 | `ARTWORK_STORAGE_DIR` | `/api/artwork` | Production | Where uploaded cover art is stored. Defaults to `./.data/artwork` in development. See [DATABASE.md](DATABASE.md#artwork-storage). |
 | `DEV_ALLOWED_ORIGINS` | `next.config.js` | Optional, dev only | Comma-separated extra hosts allowed to load the dev server. |
+| `DEV_LOGIN` | `/login`, `db:seed` | Optional, dev only | `true` swaps Google sign-in for a dummy-account picker. Ignored in production. See [Dev login](#dev-login-dummy-accounts). |
 | `DATABASE_LOCAL_PORT` | `db:setup` | Optional | Local Postgres port (default `55432`). Set before first setup. |
 | `POSTGRES_PASSWORD` / `DATABASE_APP_PASSWORD` | `compose.dokploy.yml` | Bundled Dokploy deploy | Generate independently with `openssl rand -hex 32`; keep stable. |
 | `PLAYWRIGHT_BASE_URL` | `playwright.config.ts` | Optional | Point browser tests at a server other than `http://localhost:3000`. |

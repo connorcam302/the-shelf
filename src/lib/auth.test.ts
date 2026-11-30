@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { getSiteOrigin, getGoogleAuthConfig, isAuthRequired } from './auth/config';
+import { isDevLoginEnabled } from './auth/dev-login';
 import { safeReturnPath, safeOAuthCallback } from './auth/redirect';
 import { clubStorageKey, toAuthUser } from './auth/user';
 
@@ -13,6 +14,7 @@ test('OAuth return paths stay on club pages', () => {
 });
 
 test('authentication is required with credentials and always in production', () => {
+  delete process.env.DEV_LOGIN;
   delete process.env.AUTH_GOOGLE_ID;
   delete process.env.AUTH_GOOGLE_SECRET;
   Object.assign(process.env, { NODE_ENV: 'development' });
@@ -62,4 +64,25 @@ test('direct OAuth callbacks stay on shelf pages at the configured origin', () =
   for (const value of ['https://evil.example/month', '//evil.example', '/login', '/api/auth', null, ['/month']]) {
     assert.equal(safeOAuthCallback(value, origin), `${origin}/`);
   }
+});
+
+test('dev login is opt-in, development only, and enables auth without Google credentials', () => {
+  delete process.env.AUTH_GOOGLE_ID;
+  delete process.env.AUTH_GOOGLE_SECRET;
+  delete process.env.AUTH_SECRET;
+  delete process.env.AUTH_URL;
+  Object.assign(process.env, { NODE_ENV: 'development' });
+  delete process.env.DEV_LOGIN;
+  assert.equal(isDevLoginEnabled(), false);
+  for (const value of ['', '1', 'yes', 'false']) {
+    process.env.DEV_LOGIN = value;
+    assert.equal(isDevLoginEnabled(), false);
+  }
+  process.env.DEV_LOGIN = 'true';
+  assert.equal(isDevLoginEnabled(), true);
+  assert.ok(getGoogleAuthConfig());
+  assert.equal(isAuthRequired(), true);
+  Object.assign(process.env, { NODE_ENV: 'production', AUTH_URL: 'https://games.example' });
+  assert.equal(isDevLoginEnabled(), false);
+  assert.equal(getGoogleAuthConfig(), null);
 });
