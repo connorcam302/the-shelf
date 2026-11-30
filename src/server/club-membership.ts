@@ -50,11 +50,11 @@ export async function acceptInvitation(sessionToken: string, token: string, plat
 const invitationStatus = (row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
   row.acceptedAt ? 'accepted' : row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= Date.now() ? 'expired' : 'pending';
 
-type Membership = { clubId: string; clubName: string; minShelfItems: number; role: 'organizer' | 'member' };
+type Membership = { clubId: string; clubName: string; minShelfItems: number; role: 'organizer' | 'member'; introCompletedAt: Date | null };
 
 export async function currentMembership(transaction: ActorTransaction, actorId: string): Promise<Membership> {
   // One club per member in this release: the oldest membership is the active club.
-  const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, minShelfItems: clubs.minShelfItems, role: memberships.role })
+  const [membership] = await transaction.select({ clubId: clubs.id, clubName: clubs.name, minShelfItems: clubs.minShelfItems, role: memberships.role, introCompletedAt: memberships.introCompletedAt })
     .from(memberships).innerJoin(clubs, eq(clubs.id, memberships.clubId))
     .where(eq(memberships.userId, actorId)).orderBy(asc(memberships.joinedAt), asc(clubs.id)).limit(1);
   if (!membership) throw new ClubDataError('You are not a member of this club.', 403);
@@ -76,7 +76,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const roomRows = await transaction.select({ ownerId: roomLayouts.ownerId, design: roomLayouts.design }).from(roomLayouts)
       .where(eq(roomLayouts.clubId, membership.clubId));
     const snapshot: ClubSnapshot = {
-      club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role }, members,
+      club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role, introDone: !!membership.introCompletedAt }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
       round: null, draws: [], assignments: [], invitations: null,
     };
@@ -137,6 +137,15 @@ export async function createInvitation(actorId: string): Promise<string> {
       VALUES (${membership.clubId}, ${hashInvitationToken(token)}, ${actorId}, now() + make_interval(days => ${INVITATION_DAYS}))`);
   });
   return token;
+}
+
+/** Records that the actor finished or skipped the intro walkthrough. Keeps the first time. */
+export async function finishIntro(actorId: string): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const { clubId } = await currentMembership(transaction, actorId);
+    await transaction.update(memberships).set({ introCompletedAt: sql`coalesce(${memberships.introCompletedAt}, now())` })
+      .where(and(eq(memberships.clubId, clubId), eq(memberships.userId, actorId)));
+  });
 }
 
 export async function revokeInvitation(actorId: string, invitationId: string): Promise<void> {

@@ -473,6 +473,15 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setInspectedId(null); setPanel(id);
   }
 
+  /** The member has finished or skipped the intro walkthrough. The preview only shows it on request. */
+  const introDone = mode !== 'club' || !!snapshot?.me.introDone;
+  /** Records that the intro walkthrough is finished or skipped, so it doesn't greet this member again. */
+  async function finishIntro() {
+    if (mode !== 'club' || snapshot?.me.introDone) return;
+    setSnapshot(previous => previous && { ...previous, me: { ...previous.me, introDone: true } });
+    await send({ action: 'finish-intro' });
+  }
+
   function changeView(next: '3d' | '2d') {
     setView(next);
   }
@@ -483,7 +492,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
     createInvitation, revokeInvitation, openRound, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
-    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems };
+    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
+    introDone, finishIntro };
 }
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);

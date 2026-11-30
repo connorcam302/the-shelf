@@ -37,6 +37,8 @@ For level 2 without Google credentials, set `DEV_LOGIN=true` in `.env.local`, ru
 
 Each dummy member signs in to the seeded demo club, where every member already has a full shelf of games, films and albums and has joined this month's draws.
 
+**Practising the new-member journey.** Each dummy member has a *Reset* button beside it on `/login`. It turns that member back into a brand-new one — empty shelves, out of any draw that's still open, the default room, and the intro walkthrough unseen — so signing in as them starts the guided setup again. Draws that already ran are left alone. The reset uses the owner connection (`MIGRATION_DATABASE_URL`, like `db:seed`), so it needs that in `.env.local`; it only works while dev login is on and only for `dev-login:` accounts. A freshly seeded Connor starts as a new member already; anyone can replay the walkthrough from *Tour* in the header without resetting.
+
 Each choice creates a real Better Auth session, so membership, RLS and admin checks run exactly as they do for Google accounts. The accounts are Google-shaped rows whose subject starts with `dev-login:`; the sign-in endpoint is server-only (no HTTP route) and refuses any other account. The toggle is ignored whenever `NODE_ENV=production`, which includes every `next build`/`next start`, so it cannot be enabled on Dokploy. Unset `DEV_LOGIN` to go back to Google sign-in (or the open preview).
 - Use one hostname consistently (`localhost` vs `127.0.0.1` have separate cookies **and** separate `localStorage`, so you'll see different saved shelves).
 - To open the dev server from another device on your LAN, add its host to `DEV_ALLOWED_ORIGINS`.

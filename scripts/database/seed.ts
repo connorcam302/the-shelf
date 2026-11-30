@@ -25,12 +25,14 @@ async function seed() {
       const [existing] = await transaction.select({ id: schema.rounds.id }).from(schema.rounds).where(eq(schema.rounds.id, roundId));
       if (existing) return false;
       await transaction.insert(schema.clubs).values({ id: clubId, name: 'The Shelf demo club' }).onConflictDoNothing();
+      const now = new Date();
       for (const member of demoMembers) {
         const userId = memberIds.get(member.id)!;
         await transaction.insert(schema.users).values({ id: userId, displayName: member.name, initials: member.initials, platforms: member.platforms }).onConflictDoNothing();
-        await transaction.insert(schema.memberships).values({ clubId, userId, role: member.id === 'you' ? 'organizer' : 'member' }).onConflictDoNothing();
+        // "You" is a new member, so the intro walkthrough greets them; the friends have been here a while.
+        await transaction.insert(schema.memberships).values({ clubId, userId, role: member.id === 'you' ? 'organizer' : 'member',
+          introCompletedAt: member.id === 'you' ? null : now }).onConflictDoNothing();
       }
-      const now = new Date();
       const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
       await transaction.insert(schema.rounds).values({
         id: roundId, clubId, month,

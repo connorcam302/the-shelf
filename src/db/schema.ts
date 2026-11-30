@@ -31,6 +31,8 @@ export const memberships = gameShelf.table('memberships', {
   userId: uuid('user_id').notNull(),
   role: text('role', { enum: ['organizer', 'member'] }).notNull().default('member'),
   joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  /** When the member finished or skipped the intro walkthrough; null until then (010). */
+  introCompletedAt: timestamp('intro_completed_at', { withTimezone: true }),
 }, table => [primaryKey({ columns: [table.clubId, table.userId] })]);
 
 /** A month: its deadline and reveal time. Each media type has its own draw (008). */

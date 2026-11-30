@@ -1008,3 +1008,51 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 /* A member's room before anything is on its shelves. */
 .room-shelves .is-empty > span:first-child { font-size: 19px; font-style: italic; }
 .room-shelves-empty { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border-radius: 7px; background: oklch(97% .012 85 / .82); color: var(--ink); text-align: center; pointer-events: auto; }
+
+/* Dev login: reset a dummy member back to brand new. */
+.dev-sign-in-row { display: flex; align-items: stretch; gap: 8px; }
+.dev-sign-in-row .dev-sign-in-option { flex: 1; min-width: 0; }
+.dev-sign-in-reset { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; padding: 0 12px; border: 1px dashed var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; transition: border-color .2s var(--ease), color .2s var(--ease); }
+.dev-sign-in-reset:hover:not(:disabled) { border-color: var(--green); color: var(--green); }
+.dev-sign-in-done { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--sage); color: var(--ink); font-size: 13px; }
+@media (max-width: 420px) { .dev-sign-in-reset span { display: none; } }
+
+/* The intro walkthrough: a guide docked over the room, never a modal. */
+.intro-tour-replay { min-height: 44px; color: var(--muted); }
+.intro-tour-replay:hover { color: var(--green); }
+.intro-tour { position: fixed; right: 28px; bottom: 56px; z-index: 11; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 140px); overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 16px; background: var(--paper); border-radius: 12px; box-shadow: 0 18px 44px oklch(25% .025 70 / .22), 0 0 0 1px oklch(25% .025 70 / .06); pointer-events: auto; animation: intro-tour-in 320ms var(--ease); }
+.intro-tour-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -6px -8px 0 0; }
+.intro-tour-step { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.intro-tour-controls { display: flex; }
+.intro-tour-controls .icon-button { min-width: 36px; min-height: 36px; }
+.intro-tour-dots { display: flex; gap: 5px; margin: 10px 0 16px; padding: 0; list-style: none; }
+.intro-tour-dots li { flex: 1; height: 3px; border-radius: 3px; background: var(--line); }
+.intro-tour-dots .is-past { background: oklch(70% .05 155); }
+.intro-tour-dots .is-current { background: var(--green); }
+.intro-tour h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 23px; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
+.intro-tour h2:focus { outline: none; }
+.intro-tour h2:focus-visible { outline: 3px solid oklch(53% .1 155); outline-offset: 4px; }
+.intro-tour > p { margin-top: 10px; font-size: 13.5px; color: var(--ink); }
+.intro-tour-shelves { display: grid; gap: 2px; margin: 14px 0 0; padding: 0; list-style: none; }
+.intro-tour-shelves li { display: grid; grid-template-columns: 20px 1fr auto auto; align-items: center; gap: 10px; padding: 2px 0; border-top: 1px solid var(--line); }
+.intro-tour-shelves li:first-child { border-top: 0; }
+.intro-tour-check { display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--line); border-radius: 50%; }
+.intro-tour-shelves .is-done .intro-tour-check { border-color: var(--green); background: var(--green); color: var(--paper); }
+.intro-tour-shelf-name { font-weight: 500; }
+.intro-tour-count { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+.intro-tour-shelves .is-done .intro-tour-count { color: var(--green); font-weight: 600; }
+.intro-tour-actions-inline { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.intro-tour-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.intro-tour-nav .button:last-child { margin-left: auto; }
+.intro-tour-pill { position: fixed; left: 28px; bottom: 28px; z-index: 11; display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--green); color: var(--paper); font-size: 12px; font-weight: 600; box-shadow: 0 10px 26px oklch(25% .025 70 / .22); pointer-events: auto; animation: intro-tour-in 240ms var(--ease); }
+.intro-tour-pill:hover { background: var(--green-hover); }
+/* In the room it sits above the view controls, clear of the add form and panels on the right. */
+.room-shell .intro-tour-pill { bottom: 112px; }
+.intro-tour-pill-step { padding: 2px 7px; border-radius: 999px; background: oklch(100% 0 0 / .16); font-variant-numeric: tabular-nums; font-weight: 500; }
+@keyframes intro-tour-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 540px) {
+  .intro-tour { right: 16px; left: 16px; bottom: 16px; width: auto; max-height: calc(100vh - 120px); }
+  .intro-tour-pill { left: 16px; bottom: 16px; }
+  .intro-tour-replay span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .intro-tour, .intro-tour-pill { animation: none; } }

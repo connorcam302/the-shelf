@@ -60,7 +60,8 @@ export type ClubInvitation = {
 export type ClubSnapshot = {
   /** minShelfItems: what a member's shelf needs before they can join its draw. */
   club: { id: string; name: string; minShelfItems: number };
-  me: { id: string; role: 'organizer' | 'member' };
+  /** introDone: the member has finished or skipped the intro walkthrough. */
+  me: { id: string; role: 'organizer' | 'member'; introDone: boolean };
   members: Member[];
   /** Every member's own shelves. contributorId is the owner. */
   shelves: Game[];
@@ -93,7 +94,8 @@ export type ClubAction =
   | { action: 'save-room'; design: unknown }
   | { action: 'open-round'; month: string; submissionDeadline: string; revealAt: string; perMember?: PerMember }
   | { action: 'invite' }
-  | { action: 'revoke-invitation'; invitationId: string };
+  | { action: 'revoke-invitation'; invitationId: string }
+  | { action: 'finish-intro' };
 
 export type ClubResponse = { snapshot?: ClubSnapshot; invitationUrl?: string; error?: string };
 
@@ -149,7 +151,7 @@ const assignmentId = (value: Record<string, unknown>) => typeof value.assignment
 export function parseClubAction(value: unknown): ClubAction | string {
   if (!isRecord(value) || typeof value.action !== 'string') return 'Choose an action.';
   switch (value.action) {
-    case 'invite':
+    case 'invite': case 'finish-intro':
       return { action: value.action };
     case 'join-draw': case 'leave-draw': case 'draw':
       return mediaAction(value.action, value);

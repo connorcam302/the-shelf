@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Compass, X } from 'lucide-react';
 import { useClub } from './club-provider';
 import RoomWorld from './room-world';
 import AccountControl from './account-control';
+import IntroTour from './intro-tour';
 import { PANEL_CONTENT, PanelLink } from './room-panels';
 import { MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
@@ -23,7 +24,9 @@ const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] =
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign } = useClub();
+  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
+  // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
+  const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
   const drawName = `${roundName}’s ${unit.label.toLowerCase()} draw`;
   const lockNotice = drawState === 'drawn' ? <><strong>{drawName} is complete.</strong> Joining is closed. Your shelves are always yours to change.</>
@@ -78,7 +81,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
           return <Link key={item.href} href={item.href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
         })}
       </nav>
-      <div className="header-profile"><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
+      <div className="header-profile"><button type="button" className="text-button intro-tour-replay" aria-label="Take the intro tour" onClick={() => setTourOpen(true)}><Compass size={15} aria-hidden="true" /><span>Tour</span></button><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
     </header>
 
     <main id="main">
@@ -110,6 +113,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       <div className={`notification ${message ? 'visible' : ''}`} role="status" aria-live="polite">{message && <><span>{message}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setMessage('')}><X size={17} /></button></>}</div>
     </main>
+    {tourOpen && ready && <IntroTour onClose={() => setTourOpen(false)} />}
     <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>
   </div>;
 }

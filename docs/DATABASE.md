@@ -78,7 +78,7 @@ The `Dockerfile` and `compose.dokploy.yml` are the whole deployment; no CI or re
    - `AUTH_URL` (the public `https://` origin), `AUTH_SECRET` (`openssl rand -base64 32`, at least 32 characters), `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. See the Google sign-in instructions in `README.md`. Without all four the app still starts and `/api/health` is OK, but every club page redirects to `/login` and sign-in is unavailable (fail-closed).
    - Optionally `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
 3. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
-4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–009 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
+4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–010 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
 5. Check `/api/health` for HTTP 200 (`{"status":"ok","database":"ready"}`). This checks database readiness, separately from Google login configuration.
 6. Create the first organizer invitation and open it in the organizer's browser (see [Bootstrapping the club](#bootstrapping-the-club) and the commands below).
 7. After you have signed in once with Google, grant yourself the admin desk with `db:grant-admin` (commands below), then open `/admin`.
@@ -281,3 +281,6 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 
 `009_shelf_minimum.sql` adds `clubs.min_shelf_items` (1–40, default 5, matching `MIN_SHELF_ITEMS` in `src/lib/media.ts`). A member can join a draw only once their shelf of that type holds at least that many items; `setDrawParticipation()` checks it with a friendly message, and the `draw_participant_guard` trigger checks it again. Only joining is checked: taking items off later doesn't remove anyone from an open draw. The runtime can read the value (it's in the club snapshot) but not change it; the database owner can, and the database tests lower it for scenarios built on one-item shelves.
 
+## Intro walkthrough (010)
+
+`010_intro_walkthrough.sql` adds `memberships.intro_completed_at`, set when a member finishes or skips the intro walkthrough (`finish-intro` → `finishIntro()`); the club snapshot exposes it as `me.introDone`. Existing memberships are backfilled to their `joined_at`, so only members who join afterwards are greeted by it. The runtime may update only that column, and only on the actor's own membership (`membership_intro_update` policy). In development, the *Reset* buttons on the dev-login list clear it again (see [DEVELOPMENT.md](DEVELOPMENT.md#dev-login-dummy-accounts)).

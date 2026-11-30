@@ -43,6 +43,20 @@ export async function signInAsDevUser(_state: AuthActionState, formData: FormDat
   redirect(safeReturnPath(formData.get('next')));
 }
 
+export type DevResetState = { error: string; done: string };
+
+/** Development only: makes a dummy member brand new again, to practise the intro walkthrough. */
+export async function resetDevUser(_state: DevResetState, formData: FormData): Promise<DevResetState> {
+  if (!isDevLoginEnabled() || !process.env.MIGRATION_DATABASE_URL) return { error: 'Resetting needs dev login and MIGRATION_DATABASE_URL in .env.local.', done: '' };
+  const userId = formData.get('userId');
+  if (typeof userId !== 'string' || !userId) return { error: 'Choose an account to reset.', done: '' };
+  try {
+    const { resetDevLoginAccount } = await import('@/server/dev-login');
+    const name = await resetDevLoginAccount(userId);
+    return { error: '', done: `${name} is a new member again: empty shelves, out of open draws, default room, and the intro will start on sign-in.` };
+  } catch { return { error: 'We couldn’t reset that account. Check the database is running.', done: '' }; }
+}
+
 export async function signOut(_state: AuthActionState): Promise<AuthActionState> {
   try {
     const auth = await getAuth();
