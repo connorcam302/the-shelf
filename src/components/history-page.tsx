@@ -91,7 +91,7 @@ function PastRound({ round, open, onToggle, nameOf, memberOf }: { round: History
 
 /** Past months: earlier rounds' draws, newest first. Loaded on first view; the month page stays small. */
 export default function HistoryPage() {
-  const { preview, history, historyStatus, loadHistory, members, meId, historyTarget, setHistoryTarget, reducedMotion } = useClub();
+  const { preview, history, historyStatus, loadHistory, members, formerMembers, meId, historyTarget, setHistoryTarget, reducedMotion } = useClub();
   const [openRounds, setOpenRounds] = useState<Set<string>>(new Set());
   const initialised = useRef(false);
 
@@ -122,7 +122,14 @@ export default function HistoryPage() {
   }, [historyTarget, targetRound, openRounds, reducedMotion, setHistoryTarget]);
 
   const memberOf = (id: string) => members.find(member => member.id === id);
-  const nameOf = (id: string) => id === meId ? 'you' : memberOf(id)?.name ?? 'A former member';
+  // Members an administrator removed keep their name here, marked as former members.
+  const nameOf = (id: string) => {
+    if (id === meId) return 'you';
+    const current = memberOf(id)?.name;
+    if (current) return current;
+    const former = formerMembers.find(member => member.id === id)?.name;
+    return former ? `${former} (former member)` : 'A former member';
+  };
   const rounds = history?.rounds ?? [];
 
   return <section className="history-section">

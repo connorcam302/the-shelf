@@ -29,6 +29,8 @@ export const memberships = gameShelf.table('memberships', {
   userId: uuid('user_id').notNull(),
   role: text('role', { enum: ['organizer', 'member'] }).notNull().default('member'),
   joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Set when an administrator removed the member (012). The row stays so earlier months keep their history. */
+  leftAt: timestamp('left_at', { withTimezone: true }),
 }, table => [primaryKey({ columns: [table.clubId, table.userId] })]);
 
 /** A month: its deadline and reveal time. Each media type has its own draw (008). */

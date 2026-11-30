@@ -1098,3 +1098,22 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
   .past-assignment { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
   .past-cover img, .past-cover .cover-fallback { width: 44px; }
 }
+
+/* Member management (012): your platforms, draw settings, removing a member. */
+.your-platforms { margin-top: 8px; font-size: 12px; }
+.your-platforms summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
+.your-platforms fieldset { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; padding: 0; margin: 4px 0 10px; }
+.your-platforms legend { font-weight: 500; }
+.your-platforms fieldset p { width: 100%; margin: 0 0 4px; color: var(--muted); }
+.your-platforms label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.your-platforms input { accent-color: var(--green); }
+.pairing-window { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; }
+.pairing-window summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--green); font-weight: 500; }
+.pairing-window form { display: grid; gap: 8px; max-width: 52ch; }
+.pairing-window label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pairing-window input { width: 80px; min-height: 44px; }
+.pairing-window p { color: var(--muted); margin: 0; }
+.pairing-window button { justify-self: start; }
+.admin-remove-member { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.admin-remove-member p { margin: 0 0 10px; max-width: 60ch; }
+.admin-remove-member .text-button { display: inline-flex; align-items: center; gap: 6px; }

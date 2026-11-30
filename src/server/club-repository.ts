@@ -1,10 +1,10 @@
 import 'server-only';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
   recentPairings, roomLayouts, rounds, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { DEFAULT_PER_MEMBER, type ShelfItemInput } from '@/lib/club-api';
-import { selectCommunalShelf } from '@/lib/communal-shelf';
+import { selectCommunalShelf, type CommunalShelfInput } from '@/lib/communal-shelf';
 import { MEDIA_TYPES, mediaTypeOf, type MediaType } from '@/lib/media';
 import { parseReview, type ReviewInput } from '@/lib/reviews';
 import { withActor, type ActorTransaction } from './database';
@@ -28,7 +28,7 @@ const memberColumns = { id: users.id, name: users.displayName, initials: users.i
 /** The actor's club: one club per member in this release, the oldest membership. */
 async function actorClub(transaction: ActorTransaction, actorId: string): Promise<{ clubId: string; role: 'organizer' | 'member' }> {
   const [membership] = await transaction.select({ clubId: memberships.clubId, role: memberships.role }).from(memberships)
-    .where(eq(memberships.userId, actorId)).orderBy(asc(memberships.joinedAt), asc(memberships.clubId)).limit(1);
+    .where(and(eq(memberships.userId, actorId), isNull(memberships.leftAt))).orderBy(asc(memberships.joinedAt), asc(memberships.clubId)).limit(1);
   if (!membership) throw new ClubDataError('You are not a member of this club.', 403);
   return membership;
 }
@@ -94,10 +94,18 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
   const history = ids.length > 1 ? (await transaction.execute<{ recipient_id: string; contributor_id: string; rounds_ago: number }>(
     sql`SELECT recipient_id, contributor_id, rounds_ago FROM game_shelf_private.draw_pairing_history(${drawId})`)).rows : [];
   const recentPairings = history.map(row => ({ recipientId: row.recipient_id, contributorId: row.contributor_id, roundsAgo: Number(row.rounds_ago) }));
-  const { picks } = selectCommunalShelf({ participants, items, perMember: draw.perMember, mediaType: draw.mediaType, consumedTitles,
+  const picks = communalShelfIds({ participants, items, perMember: draw.perMember, mediaType: draw.mediaType, consumedTitles,
     recentPairings, historyRounds: club?.historyRounds });
-  await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
+  await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${uuidArray(picks)}::uuid[])`);
 }
+
+/** The item IDs of a freshly selected communal shelf, pairing first (see reselect). The admin desk's re-selection uses it too. */
+export function communalShelfIds(input: CommunalShelfInput): string[] {
+  return selectCommunalShelf(input).picks.map(pick => pick.id);
+}
+/** A PostgreSQL array literal of UUIDs (already validated IDs from the database). */
+export const uuidArray = (ids: readonly string[]) => `{${ids.join(',')}}`;
+const textArray = (values: readonly string[]) => sql`ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(values)}::jsonb))`;
 
 /** Re-selects the open draws of `mediaType` that `ownerId` takes part in, after their shelf changed. */
 async function reselectForOwner(transaction: ActorTransaction, clubId: string, ownerId: string, mediaType: MediaType): Promise<void> {
@@ -179,6 +187,34 @@ export async function setPairingHistoryRounds(actorId: string, clubId: string, h
     const result = await transaction.update(clubs).set({ pairingHistoryRounds: historyRounds })
       .where(and(eq(clubs.id, clubId), sql`game_shelf_private.is_organizer(${clubs.id})`));
     if (!result.rowCount) throw new ClubDataError('Only this club’s organizer can change draw settings.', 403);
+  });
+}
+
+/** Organizer only: the pairing window of the actor's own club. Re-selects the club's open draws, whose shelves depend on it. */
+export async function setClubPairingWindow(actorId: string, historyRounds: number): Promise<void> {
+  if (!Number.isInteger(historyRounds) || historyRounds < 0 || historyRounds > 24) {
+    throw new ClubDataError('Choose between 0 and 24 recent rounds.');
+  }
+  await withActor(actorId, async transaction => {
+    const { clubId } = await actorClub(transaction, actorId);
+    const result = await transaction.update(clubs).set({ pairingHistoryRounds: historyRounds })
+      .where(and(eq(clubs.id, clubId), sql`game_shelf_private.is_organizer(${clubs.id})`));
+    if (!result.rowCount) throw new ClubDataError('Only this club’s organizer can change draw settings.', 403);
+    const open = await transaction.select({ id: draws.id }).from(draws).where(and(eq(draws.clubId, clubId), eq(draws.status, 'open')));
+    for (const { id } of open) await reselect(transaction, id);
+  });
+}
+
+/**
+ * The actor's own platforms. set_own_platforms (012) checks and saves them, refusing while the
+ * actor is in a game draw that has closed but not been run. Then every open game draw they are in
+ * is re-selected in the same transaction, so its communal shelf still supports the pairing-first draw.
+ */
+export async function setOwnPlatforms(actorId: string, platforms: string[]): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const { clubId } = await actorClub(transaction, actorId);
+    await transaction.execute(sql`SELECT game_shelf_private.set_own_platforms(${textArray(platforms)})`);
+    await reselectForOwner(transaction, clubId, actorId, 'game');
   });
 }
 

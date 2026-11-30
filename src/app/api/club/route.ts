@@ -2,7 +2,7 @@ import { ORGANIZER_ACTIONS, parseClubAction, invitationLink, type ClubAction } f
 import { getSiteOrigin } from '@/lib/auth/config';
 import { FURNITURE_CATALOGUE, furnitureCollision, parseRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, ClubDataError, drawType, rejectAssignment, removeShelfItem, saveReview, saveRoomDesign,
-  setDrawParticipation, setDrawSize, updateProgress } from '@/server/club-repository';
+  setClubPairingWindow, setDrawParticipation, setDrawSize, setOwnPlatforms, updateProgress } from '@/server/club-repository';
 import { createInvitation, getClubSnapshot, openRound, revokeInvitation } from '@/server/club-membership';
 // The actor comes from the verified session only; request bodies never name a member.
 import { clubMember as member } from '@/server/club-actor';
@@ -44,6 +44,8 @@ async function perform(memberId: string, action: ClubAction): Promise<{ invitati
     case 'note': await addPlaythroughNote(memberId, action.assignmentId, action.body); break;
     case 'reject': await rejectAssignment(memberId, action.assignmentId); break;
     case 'review': await saveReview(memberId, action.assignmentId, action.review); break;
+    case 'set-platforms': await setOwnPlatforms(memberId, action.platforms); break;
+    case 'set-pairing-window': await setClubPairingWindow(memberId, action.rounds); break;
     case 'save-room': {
       const design = parseRoomDesign(action.design);
       if (typeof design === 'string') throw new ClubDataError(design);

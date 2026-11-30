@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { invitationLink, parseClubAction, parseNomination, roundMonthName, validCover } from './club-api';
+import { ORGANIZER_ACTIONS, invitationLink, parseClubAction, parseNomination, roundMonthName, validCover } from './club-api';
 
 const game = { title: ' Outer Wilds ', mediaType: 'game', cover: '/covers/outer-wilds.jpg', platforms: ['PC'], hours: 16, note: 'Go in blind.', color: '#405b4e' };
 
@@ -64,4 +64,20 @@ test('invitation links keep the token in the fragment', () => {
   assert.equal(link.hash, '#token-value');
   assert.equal(roundMonthName({ month: '2026-12-01' }), 'December');
   assert.equal(roundMonthName(null), 'October');
+});
+
+test('members set their own platforms: at least one, known, distinct, never someone else’s', () => {
+  assert.deepEqual(parseClubAction({ action: 'set-platforms', platforms: ['Xbox', 'PC'], memberId: 'someone-else' }), { action: 'set-platforms', platforms: ['PC', 'Xbox'] });
+  assert.equal(parseClubAction({ action: 'set-platforms', platforms: [] }), 'Choose at least one platform.');
+  assert.equal(parseClubAction({ action: 'set-platforms', platforms: ['PC', 'PC'] }), 'Choose valid platforms.');
+  assert.equal(parseClubAction({ action: 'set-platforms', platforms: ['Dreamcast'] }), 'Choose valid platforms.');
+  assert.equal(parseClubAction({ action: 'set-platforms' }), 'Choose valid platforms.');
+});
+
+test('the pairing window is a whole number of rounds from 0 to 24, set by organizers', () => {
+  assert.deepEqual(parseClubAction({ action: 'set-pairing-window', rounds: 0, clubId: 'other' }), { action: 'set-pairing-window', rounds: 0 });
+  assert.deepEqual(parseClubAction({ action: 'set-pairing-window', rounds: 24 }), { action: 'set-pairing-window', rounds: 24 });
+  for (const rounds of [-1, 25, 2.5, '3', null]) assert.equal(typeof parseClubAction({ action: 'set-pairing-window', rounds }), 'string');
+  assert.ok(ORGANIZER_ACTIONS.has('set-pairing-window'));
+  assert.ok(!ORGANIZER_ACTIONS.has('set-platforms'));
 });

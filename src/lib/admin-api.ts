@@ -7,6 +7,7 @@ export type AdminAction =
   | { action: 'create-member'; clubId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }
   | { action: 'update-member'; clubId: string; memberId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }
   | { action: 'link-member'; memberId: string; accountId: string | null }
+  | { action: 'remove-member'; clubId: string; memberId: string }
   | { action: 'create-round'; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string; maxNominations: number }
   | { action: 'create-invitation'; clubId: string; role: 'organizer' | 'member'; days: number }
   | { action: 'revoke-invitation'; invitationId: string }
@@ -41,6 +42,10 @@ export function parseAdminAction(value: unknown): AdminAction | string {
       const accountId = body.accountId === null || body.accountId === '' ? null : text(body.accountId, 255);
       if (!memberId || (body.accountId !== null && body.accountId !== '' && !accountId)) return 'Choose a member and a verified account.';
       return { action: 'link-member', memberId, accountId };
+    }
+    case 'remove-member': {
+      const clubId = id(body.clubId), memberId = id(body.memberId);
+      return clubId && memberId ? { action: 'remove-member', clubId, memberId } : 'Choose a club member.';
     }
     case 'create-round': {
       const clubId = id(body.clubId), title = text(body.title, 100);

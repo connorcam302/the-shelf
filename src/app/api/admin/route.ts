@@ -2,7 +2,7 @@ import { parseAdminAction, type AdminAction } from '@/lib/admin-api';
 import { invitationLink } from '@/lib/club-api';
 import { getSiteOrigin } from '@/lib/auth/config';
 import { createAdminInvitation, createAdminMember, createAdminRound, getAdminSnapshot, linkAdminMember,
-  revokeAdminInvitation, updateAdminMember } from '@/server/admin-repository';
+  removeAdminMember, revokeAdminInvitation, updateAdminMember } from '@/server/admin-repository';
 import { getAdminAccess, getClubAccess } from '@/server/club-access';
 import { ClubDataError, drawType } from '@/server/club-repository';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
@@ -16,7 +16,8 @@ function adminError(error: unknown): Response {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   // Messages raised by the admin functions themselves are safe to show.
   if (code === 'P0002' && message) return json({ error: message }, 404);
-  if (code === '23514' && message && ['A club must keep at least one organizer.', 'Finish the open round’s draw before opening another.', 'Invitations last between 1 and 30 days.'].includes(message)) {
+  if (code === '23514' && message && ['A club must keep at least one organizer.', 'Finish the open round’s draw before opening another.', 'Invitations last between 1 and 30 days.',
+    'You can’t remove yourself from the club.', 'The communal shelf is closed for this draw.'].includes(message)) {
     return json({ error: message }, 409);
   }
   if (code === '23505') return json({ error: message === 'That Google account is already linked to another member.' ? message : 'That round month or account link already exists.' }, 409);
@@ -29,6 +30,7 @@ async function perform(sessionToken: string, action: AdminAction): Promise<{ inv
     case 'create-member': await createAdminMember(sessionToken, action); break;
     case 'update-member': await updateAdminMember(sessionToken, action); break;
     case 'link-member': await linkAdminMember(sessionToken, action.memberId, action.accountId); break;
+    case 'remove-member': await removeAdminMember(sessionToken, action); break;
     case 'create-round': await createAdminRound(sessionToken, action); break;
     case 'revoke-invitation': await revokeAdminInvitation(sessionToken, action.invitationId); break;
     case 'create-invitation': {

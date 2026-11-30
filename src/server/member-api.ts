@@ -62,6 +62,10 @@ const friendlyChecks = [
   'Mark it finished or stopped before reviewing it.',
   'You’ve reviewed this one, so it can’t be swapped.',
   'Wait for the current round’s deadline, then run its draws, before opening another.',
+  'Choose at least one platform.',
+  'Choose valid platforms.',
+  'Your platforms are locked until this month’s game draw has been run.',
+  'Only current club members can join a draw.',
 ];
 
 /** Maps repository and PostgreSQL errors to safe messages. Never echoes SQL, IDs or connection details. */
