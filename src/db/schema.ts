@@ -145,6 +145,26 @@ export const consumedItems = gameShelf.table('consumed_items', {
   createdAt: createdAt(),
 });
 
+/** One "finished it" review per assignment (009). Written only by game_shelf_private.save_review. */
+export const assignmentReviews = gameShelf.table('assignment_reviews', {
+  assignmentId: uuid('assignment_id').primaryKey(),
+  clubId: uuid('club_id').notNull(),
+  reviewerId: uuid('reviewer_id').notNull(),
+  drawId: uuid('draw_id').notNull(),
+  pickId: uuid('pick_id').notNull(),
+  mediaType: mediaType(),
+  /** 0–5 in half stars. */
+  rating: numeric('rating', { precision: 2, scale: 1, mode: 'number' }).notNull(),
+  body: text('body').notNull(),
+  /** How much of it they got through; see REVIEW_AMOUNTS in src/lib/reviews.ts. */
+  amount: text('amount').notNull(),
+  hoursPlayed: integer('hours_played'),
+  recommend: boolean('recommend').notNull(),
+  spoiler: boolean('spoiler').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** A member's room design (008). The JSON is validated by parseRoomDesign in src/lib/room-design.ts. */
 export const roomLayouts = gameShelf.table('room_layouts', {
   clubId: uuid('club_id').notNull(),

@@ -20,7 +20,7 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two demo nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
 4. Join October's draw.
 5. Open This month and run the draw, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
-6. Save progress and playthrough notes. Reload to check persistence.
+6. Save progress and playthrough notes. Mark it Finished (or Stopped) and fill in the review that pops up: a 0–5 star rating in half stars, a short review and how much of it you got through. You can edit it later. Reload to check persistence.
 7. Reset the demo draw to try another assignment.
 
 ## Implemented
@@ -32,6 +32,7 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 - Monthly game opt-in, constraint-based draw, reveal, and progress tracking. Films and albums are collection recommendations; the current monthly draw selects games.
 - Unique recipients, contributors, and normalized game titles; no self assignments; platform compatibility.
 - Browser persistence and local playthrough notes.
+- "Finished it" reviews: finishing or stopping an assignment asks for a rating, a short review and how much of it you played, watched or heard, with a reminder until it's done. Reviews are shared with the club after the reveal (spoilers folded away), and a reviewed title is never drawn for that member again.
 - Older saved shelves receive the expanded game collection and the new film/album samples once, preserving custom recommendations, removed original nominations, and draw progress.
 - Demo members, nominations, loading states, missing-cover fallbacks, and draw failure messages.
 

@@ -1,5 +1,6 @@
 import type { Game, Member } from './club';
 import { MEDIA_TYPES, type MediaType } from './media';
+import { parseReview, type ClubReview, type ReviewInput } from './reviews';
 
 // Shared by the member API routes and ClubProvider. The client never sends an
 // actor, contributor, club or round ID: the server derives them from the session.
@@ -38,6 +39,8 @@ export type ClubDraw = {
   participantIds: string[];
   /** The communal shelf, in shelf order. contributorId is the member it came from. */
   picks: Game[];
+  /** Members' reviews of what they were given, once the draw is revealed. Spoilers are flagged, not removed. */
+  reviews: ClubReview[];
 };
 
 export type ClubAssignment = {
@@ -47,8 +50,10 @@ export type ClubAssignment = {
   contributorId: string;
   progress: string;
   notes: { id: string; body: string; spoiler: boolean }[];
-  /** This draw can still be swapped: it is revealed and the next round hasn't opened. */
+  /** This draw can still be swapped: it is revealed, the next round hasn't opened and it isn't reviewed. */
   canSwap: boolean;
+  /** The member's own review, once they've finished or stopped it. */
+  review: ClubReview | null;
 };
 
 export type ClubInvitation = {
@@ -89,6 +94,7 @@ export type ClubAction =
   | { action: 'progress'; assignmentId: string; progress: Progress }
   | { action: 'note'; assignmentId: string; body: string }
   | { action: 'reject'; assignmentId: string }
+  | { action: 'review'; assignmentId: string; review: ReviewInput }
   | { action: 'save-room'; design: unknown }
   | { action: 'open-round'; month: string; submissionDeadline: string; revealAt: string; perMember?: PerMember }
   | { action: 'invite' }
@@ -182,6 +188,13 @@ export function parseClubAction(value: unknown): ClubAction | string {
     case 'reject': {
       const id = assignmentId(value);
       return id ? { action: 'reject', assignmentId: id } : 'That assignment is unavailable.';
+    }
+    case 'review': {
+      const id = assignmentId(value);
+      if (!id) return 'That assignment is unavailable.';
+      // The amount is checked against the assignment's media type on the server.
+      const review = parseReview(value.review);
+      return typeof review === 'string' ? review : { action: 'review', assignmentId: id, review };
     }
     case 'save-room':
       // The design itself is validated by parseRoomDesign on the server.

@@ -58,6 +58,9 @@ const friendlyChecks = [
   'The recipient has already had that title.',
   'You can swap an assignment after the reveal, until the next round opens.',
   'There’s nothing else from them you haven’t already had.',
+  'You can review your assignment after the reveal.',
+  'Mark it finished or stopped before reviewing it.',
+  'You’ve reviewed this one, so it can’t be swapped.',
   'Wait for the current round’s deadline, then run its draws, before opening another.',
 ];
 

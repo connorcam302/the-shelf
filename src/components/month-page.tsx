@@ -10,6 +10,8 @@ import { useClub, type DrawView } from './club-provider';
 import { MAX_PER_MEMBER, PROGRESS_STATES } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
+import { needsReview } from '@/lib/reviews';
+import { ReviewCard, ReviewDialog } from './review-form';
 
 const formatTime = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -102,6 +104,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   const [revealSession, setRevealSession] = useState(0);
   // Joining changes the panel in place; announcing it here keeps a toast off the Run button.
   const [joinNotice, setJoinNotice] = useState('');
+  const [reviewing, setReviewing] = useState(false);
   const assignmentHeading = useRef<HTMLHeadingElement>(null);
   const pendingRevealFocus = useRef(false);
   const type = draw.mediaType, noun = NOUN[type], unit = MEDIA_UNITS[type];
@@ -130,6 +133,10 @@ function DrawPanel({ draw }: { draw: DrawView }) {
     const body = reflection.trim();
     if (!body) return;
     if (await addNote(body, type)) { setReflection(''); setMessage('Your note was saved.'); }
+  }
+  async function changeProgress(next: string) {
+    // Finishing, or stopping part way, asks for the review that records it as consumed.
+    if (await setProgress(next, type) && needsReview(next, draw.assignment?.review)) setReviewing(true);
   }
   async function toggleJoin() {
     const next = !joined;
@@ -163,7 +170,11 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   } else {
     main = myItem && <div className="assignment-reveal"><Cover game={myItem} /><div><h3 ref={assignmentHeading} tabIndex={-1}>{myItem.title}</h3>
       <p>{roundName} · From {contributor}’s shelf · {mediaDuration(myItem).toLowerCase()}</p><blockquote>“{myItem.note}”</blockquote>
-      <label className="progress-label">How’s it going?<select value={draw.assignment.progress} disabled={busy} onChange={event => void setProgress(event.target.value, type)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
+      <label className="progress-label">How’s it going?<select value={draw.assignment.progress} disabled={busy} onChange={event => void changeProgress(event.target.value)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
+      {needsReview(draw.assignment.progress, draw.assignment.review) && <div className="review-reminder"><p>You’ve {draw.assignment.progress === 'Finished' ? 'finished' : 'stopped'} {myItem.title}. How was it? A quick review lets the club know, and makes sure it’s never drawn for you again.</p>
+        <button className="button secondary" onClick={() => setReviewing(true)}>Write your review</button></div>}
+      {draw.assignment.review && <div className="own-review"><ReviewCard review={draw.assignment.review} reviewer={me} own />
+        <button className="text-button" onClick={() => setReviewing(true)}>Edit your review</button></div>}
       <Link className="text-button" href="/collection" onClick={() => { setShowForm(false); changeMediaType(type); setSelectedId(myItem.id); }}>Take a closer look</Link>
       {draw.assignment.canSwap && <SwapAssignment key={myItem.id} draw={draw} title={myItem.title} contributor={contributor} />}</div></div>;
   }
@@ -179,7 +190,13 @@ function DrawPanel({ draw }: { draw: DrawView }) {
     </ul>
     {draw.status === 'drawn' && !draw.revealPending && myItem && animatedReveal && me && <MonthlyReveal key={`${myItem.id}-${revealSession}`} games={draw.picks} winner={myItem} revealed={draw.unwrapped} onReveal={reveal} recipient={me} roundName={roundName} noun={noun.one} renderScene={props => <RoomPresentation {...props} />} />}
     {main}
+    {reviewing && draw.assignment && myItem && <ReviewDialog key={myItem.id} mediaType={type} item={myItem} existing={draw.assignment.review} onClose={() => setReviewing(false)} />}
     {draw.unwrapped && myItem && <section className="discussion"><h3>Your notes</h3><p>Keep these spoiler-free. {preview ? 'Your preview notes are private to this device.' : 'Your notes are private to you.'}</p><form onSubmit={saveNote}><label className="sr-only" htmlFor={`reflection-${type}`}>Your note</label><textarea id={`reflection-${type}`} value={reflection} onChange={event => setReflection(event.target.value)} required maxLength={1000} placeholder={`What did you think of ${myItem.title}?`} /><button className="button secondary" disabled={busy}>Save a note</button></form>{draw.assignment!.notes.map(note => <div className="reflection" key={note.id}><span className="mini-avatar">{me?.initials}</span><p>{note.body}</p></div>)}</section>}
+    {draw.status === 'drawn' && !draw.revealPending && draw.reviews.some(review => review.reviewerId !== meId) && <section className="club-reviews" aria-labelledby={`club-reviews-${type}`}>
+      <h3 id={`club-reviews-${type}`}>What the club thought</h3>
+      {draw.reviews.filter(review => review.reviewerId !== meId).map(review => <ReviewCard key={review.assignmentId} review={review}
+        reviewer={members.find(member => member.id === review.reviewerId)} item={draw.picks.find(pick => pick.id === review.pickId)} />)}
+    </section>}
     {preview && draw.status === 'drawn' && <button className="text-button reset-button" onClick={() => resetDraw(type)}>Reset demo {unit.label.toLowerCase()} draw</button>}
   </div>;
 }
@@ -195,7 +212,7 @@ export default function MonthPage() {
       <div className="round-title"><div><h2>{round || preview ? `${roundName}’s draws` : 'This month’s draws'}</h2><p>{roundTitle}</p></div></div>
       <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
         const Icon = NOUN[type].icon, entry = draws[type];
-        const state = entry.status === 'drawn' ? (entry.assignment ? 'Yours to open' : 'Drawn') : entry.participantIds.includes(meId) ? 'You’re in' : entry.status === 'open' ? 'Open' : entry.status === 'closed' ? 'Closed' : '';
+        const state = entry.status === 'drawn' ? (entry.assignment ? (needsReview(entry.assignment.progress, entry.assignment.review) ? 'Review it' : 'Yours to open') : 'Drawn') : entry.participantIds.includes(meId) ? 'You’re in' : entry.status === 'open' ? 'Open' : entry.status === 'closed' ? 'Closed' : '';
         return <button key={type} aria-pressed={mediaType === type} onClick={() => changeMediaType(type)}><Icon size={16} aria-hidden="true" /><span>{MEDIA_UNITS[type].label}</span>{state && <span className="draw-choice-state">{state}</span>}</button>;
       })}</nav>
       <DrawPanel key={mediaType} draw={draw} />
