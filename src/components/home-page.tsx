@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { useClub } from './club-provider';
+import { PanelLink } from './panel-link';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
 
 export default function HomePage() {
-  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId, openPanel } = useClub();
-  // The home page's swap is the games draw, whichever shelf was last browsed.
+  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId, openPanel, preview, round } = useClub();
+  // The home page's call to action is the games draw, whichever shelf was last browsed.
   const games = draws.game, joined = games.participantIds.includes(meId), drawState = games.status, isLocked = drawState !== 'open';
 
   function openShelf(type: MediaType) {
@@ -15,7 +16,7 @@ export default function HomePage() {
     changeMediaType(type);
   }
 
-  function joinSwap() {
+  function joinDraw() {
     changeMediaType('game');
     if (!isLocked && !joined) void setJoined(true, 'game');
     openPanel('month');
@@ -24,9 +25,10 @@ export default function HomePage() {
   return <div className="home-page">
     <div className="home-intro">
       <h1>Our games, films & music.<br />On the same shelf.</h1>
-      <button className="button primary home-swap" onClick={joinSwap}>
-        {drawState === 'none' ? 'See this month’s game swap' : isLocked ? `See ${roundName}’s game swap` : joined ? `You’re in. See ${roundName}’s swap` : `Join ${roundName}’s game swap`}<ArrowRight size={17} aria-hidden="true" />
+      <button className="button primary home-draw" onClick={joinDraw}>
+        {drawState === 'none' ? 'See this month’s draws' : isLocked ? `See ${roundName}’s draws` : joined ? `You’re in. See ${roundName}’s draws` : `Join ${roundName}’s games draw`}<ArrowRight size={17} aria-hidden="true" />
       </button>
+      {(preview || round) && <PanelLink panel="history" className="text-button home-past-months">Look back at past months</PanelLink>}
     </div>
 
     {view === '2d' && <div className="home-simple-room" aria-hidden="true">

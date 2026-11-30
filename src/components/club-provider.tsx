@@ -2,12 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { demoGames, demoMembers, generateAssignments, normalizeTitle, upgradeDemoGames, type Game, type Assignment, type Member } from '@/lib/club';
+import { demoGames, demoMembers, generateAssignments, normalizeTitle, seededRandom, upgradeDemoGames, type Game, type Assignment, type Member } from '@/lib/club';
 import type { ShelfLabels, ShelfProps } from './shelf-scene';
 import type { GameSearchResult } from '@/lib/igdb-types';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
+import { DEFAULT_PER_MEMBER, SHELF_CAPACITY, monthTitle, roundMonthName, type ClubAction, type ClubResponse, type ClubSnapshot, type PerMember, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
 import { REVIEWABLE_PROGRESS, parseReview, type ClubReview, type ReviewInput } from '@/lib/reviews';
@@ -71,14 +71,19 @@ const byType = <T,>(make: (type: MediaType) => T) => Object.fromEntries(MEDIA_TY
  * the shelf is chosen for a pairing picked first, so each contributor offers something their
  * recipient can receive; the preview has no earlier rounds, so no pairing history.
  */
-function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER, consumed: readonly string[] = []): LocalDraw {
+function sampleDraw(type: MediaType, collection: Game[], participantIds: string[], perMember = DEFAULT_PER_MEMBER, consumed: readonly string[] = [], random: () => number = Math.random): LocalDraw {
   const participants = demoMembers.filter(member => participantIds.includes(member.id));
   const { picks } = selectCommunalShelf({ participants, items: collection.filter(item => mediaTypeOf(item) === type), perMember, mediaType: type,
-    consumedTitles: { [PREVIEW_ID]: consumed } });
+    consumedTitles: { [PREVIEW_ID]: consumed }, random });
   return { participantIds, perMember, pickIds: picks.map(pick => pick.id), status: 'open', assignments: [] };
 }
-const sampleDraws = (collection: Game[], joined: Partial<Record<MediaType, boolean>> = {}) => byType(type =>
-  sampleDraw(type, collection, demoMembers.filter(member => member.id !== PREVIEW_ID || joined[type]).map(member => member.id)));
+const sampleDraws = (collection: Game[], joined: Partial<Record<MediaType, boolean>> = {}, random: () => number = Math.random) => byType(type =>
+  sampleDraw(type, collection, demoMembers.filter(member => member.id !== PREVIEW_ID || joined[type]).map(member => member.id), DEFAULT_PER_MEMBER, [], random));
+/**
+ * The communal shelves a new preview starts with. Seeded, so the server render and the browser's
+ * first render pick the same shelf and hydrate cleanly; joining, leaving and resetting reshuffle at random.
+ */
+const FIRST_PREVIEW_SEED = 2026;
 
 /** /room is the actor's room, /room/<id> a member's; everywhere else shows the communal shelves. */
 function roomOwnerFor(pathname: string, meId: string): string | null {
@@ -87,7 +92,7 @@ function roomOwnerFor(pathname: string, meId: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null) {
+function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null, month: string) {
   const preview = mode === 'preview';
   const pathname = usePathname();
   const router = useRouter();
@@ -95,7 +100,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [snapshot, setSnapshot] = useState<ClubSnapshot | null>(initialSnapshot);
   const [busy, setBusy] = useState(false);
   const [localCollection, setLocalCollection] = useState<Game[]>(() => preview ? upgradeMediaCollection(demoGames) : []);
-  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => preview ? sampleDraws(upgradeMediaCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: DEFAULT_PER_MEMBER, pickIds: [], status: 'open', assignments: [] })));
+  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => preview ? sampleDraws(upgradeMediaCollection(demoGames), {}, seededRandom(FIRST_PREVIEW_SEED)) : byType(() => ({ participantIds: [], perMember: DEFAULT_PER_MEMBER, pickIds: [], status: 'open', assignments: [] })));
   const [localProgress, setLocalProgress] = useState<Partial<Record<MediaType, string>>>({});
   const [localNotes, setLocalNotes] = useState<Partial<Record<MediaType, string[]>>>({});
   const [localConsumed, setLocalConsumed] = useState<Partial<Record<MediaType, string[]>>>({});
@@ -181,8 +186,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const progress = current.assignment?.progress ?? 'Not started';
   const notes = current.assignment?.notes ?? [];
   const nominationLimit = SHELF_CAPACITY;
-  const roundName = preview ? 'October' : round ? roundMonthName(round) : 'This month';
-  const roundTitle = preview ? 'October 2026' : round?.title ?? 'No round yet';
+  // The preview always runs the current month (from the server, so both renders agree).
+  const roundName = preview ? roundMonthName({ month }) : round ? roundMonthName(round) : 'This month';
+  const roundTitle = preview ? monthTitle(month) : round?.title ?? 'No round yet';
   const ownerName = members.find(member => member.id === roomOwnerId)?.name;
   const place = !roomOwnerId ? `On ${roundName}’s communal shelf` : ownRoom ? 'On your shelf' : `On ${ownerName ?? 'a friend'}’s shelf`;
   const labels = useMemo<ShelfLabels>(() => ({ meId, roundName, place, names: Object.fromEntries(members.map(member => [member.id, member.name])) }), [meId, roundName, place, members]);
@@ -250,11 +256,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   // club loads them from the history API when the panel first opens, and again after a new round.
   const previewHistory = useMemo(() => {
     if (!preview) return null;
-    let history = demoHistory();
+    let history = demoHistory(month);
     for (const [id, progress] of Object.entries(localPast.progress)) history = updateHistoryAssignment(history, id, { progress });
     for (const [id, review] of Object.entries(localPast.reviews)) history = updateHistoryAssignment(history, id, { review });
     return history;
-  }, [preview, localPast]);
+  }, [preview, localPast, month]);
   const currentRoundId = snapshot?.round?.id ?? null;
   const history = preview ? previewHistory : loadedHistory?.roundId === currentRoundId ? loadedHistory.history : null;
   const pastReviewsDue: PastReviewDue[] = preview ? reviewsDue(previewHistory?.rounds ?? [], PREVIEW_ID) : snapshot?.pastReviewsDue ?? [];
@@ -593,7 +599,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setView(next);
   }
 
-  return { mode, preview, busy, snapshot, refresh, meId, isOrganizer, round, roundName, roundTitle, drawState, revealPending, nominationLimit, labels,
+  return { mode, preview, busy, snapshot, refresh, meId, isOrganizer, round, roundName, roundTitle, currentMonth: month, drawState, revealPending, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
@@ -607,8 +613,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);
 
-export function ClubProvider({ children, user, mode, initialSnapshot }: { children: ReactNode; user: AuthUser | null; mode: ClubMode; initialSnapshot: ClubSnapshot | null }) {
-  const state = useClubState(user, mode, initialSnapshot);
+/** `month` is the current month (YYYY-MM-01) as the server saw it for this request. */
+export function ClubProvider({ children, user, mode, initialSnapshot, month }: { children: ReactNode; user: AuthUser | null; mode: ClubMode; initialSnapshot: ClubSnapshot | null; month: string }) {
+  const state = useClubState(user, mode, initialSnapshot, month);
   return <ClubContext.Provider value={state}>{children}</ClubContext.Provider>;
 }
 

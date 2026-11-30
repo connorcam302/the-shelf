@@ -134,7 +134,7 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
         <aside className="admin-card admin-form-card"><div className="admin-section-heading"><h2>Create a round</h2><Plus size={21} /></div>
           <p>Opening a round lets members join and add recommendations until the deadline.</p>
           <form onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = event.currentTarget; const values = new FormData(form); const monthValue = String(values.get('month')); mutate({ action: 'create-round', clubId: club?.id, title: values.get('title'), month: `${monthValue}-01`, submissionDeadline: new Date(String(values.get('submissionDeadline'))).toISOString(), revealAt: new Date(String(values.get('revealAt'))).toISOString(), maxNominations: Number(values.get('maxNominations')) }, 'Round created.').then(saved => { if (saved) form.reset(); }); }}>
-            <Field label="Round title"><input name="title" maxLength={100} placeholder="December game swap" required /></Field>
+            <Field label="Round title"><input name="title" maxLength={100} placeholder="December 2026" required /></Field>
             <Field label="Month"><input type="month" name="month" required /></Field>
             <Field label="Submission deadline"><input type="datetime-local" name="submissionDeadline" required /></Field>
             <Field label="Reveal time"><input type="datetime-local" name="revealAt" required /></Field>

@@ -23,9 +23,9 @@ try {
       results.push({ state: 'film collection', sameCanvas: await canvas.evaluate(el => el === document.querySelector('canvas')) });
       await page.screenshot({ path: `${out}/collection.png`, fullPage: true });
       await page.getByRole('link', { name: 'The Shelf home', exact: true }).click();
-      await page.getByRole('button', { name: 'Join October’s game swap' }).click();
+      await page.getByRole('button', { name: /^Join .+’s games draw$/ }).click();
       await page.waitForURL('**/month');
-      results.push({ state: 'joined swap', joined: await page.getByRole('button', { name: 'You’re in for October' }).isVisible() });
+      results.push({ state: 'joined draw', joined: await page.getByRole('button', { name: 'Leave the games draw' }).isVisible() });
     }
     await page.close();
   }

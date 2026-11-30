@@ -1,5 +1,5 @@
 import { demoGames, demoMembers, type Game } from './club';
-import type { DrawStatus } from './club-api';
+import { monthTitle, type DrawStatus } from './club-api';
 import type { ClubHistory, HistoryDraw } from './history';
 import { MEDIA_TYPES, mediaTypeOf, upgradeMediaCollection, type MediaType } from './media';
 import type { ClubReview, ReviewInput } from './reviews';
@@ -85,13 +85,13 @@ export function monthsBefore(month: string, monthsAgo: number): string {
   return `${Math.floor(total / 12)}-${pad(total % 12 + 1)}-01`;
 }
 
-/** The preview's history: the sample rounds before October 2026, its sample month. */
-export function demoHistory(collection: Game[] = upgradeMediaCollection(demoGames)): ClubHistory {
+/** The preview's history: the sample rounds before `currentMonth` (YYYY-MM-01), the month the preview runs. */
+export function demoHistory(currentMonth: string, collection: Game[] = upgradeMediaCollection(demoGames)): ClubHistory {
   const byId = new Map(collection.map(item => [item.id, item]));
   return { hasMore: false, rounds: demoPastRounds(collection).map(round => {
-    const month = monthsBefore('2026-10-01', round.monthsAgo);
+    const month = monthsBefore(currentMonth, round.monthsAgo);
     const key = month.slice(0, 7);
-    const title = new Date(`${month}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const title = monthTitle(month);
     return { id: `preview-${key}`, month, title, revealAt: `${key}-08T18:00:00.000Z`,
       draws: round.draws.map((draw): HistoryDraw => {
         const pickId = (itemId: string) => `preview-${key}-${itemId}`;

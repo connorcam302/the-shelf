@@ -49,7 +49,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `/room`, `/room/[memberId]` | `room-page.tsx` + `shelf-page.tsx` + `room-editor.tsx` | A member's room and own shelves. In your own room you add and take off items, and customise colours and furniture on a floor plan. |
 | `/month` | `month-page.tsx` + `monthly-reveal.tsx` + `review-form.tsx` | The games, films and music draws: join each, run it, unwrap the assignment, swap one you've already had, track progress and notes, and review it when finished or stopped (a modal dialog over whatever is showing, with a reminder until it's done). Opens as a panel over the room in 3D. |
 | `/people` | `people-page.tsx` | Members directory. Also a panel over the room. |
-| `/history` | `history-page.tsx` | Past months: earlier rounds' draws, communal shelves, who received what (once revealed), progress and reviews; members write or edit their own past reviews here. A panel over the room, opened from This month. |
+| `/history` | `history-page.tsx` | Past months: earlier rounds' draws, communal shelves, who received what (once revealed), progress and reviews; members write or edit their own past reviews here. A panel over the room, opened from This month and from the overview. |
 | `/login` | `app/login/page.tsx` | Google sign-in. |
 | `/admin` | `app/admin/page.tsx` + `admin-panel.tsx` | Club administration desk (Overview, People & access, Rounds). A 404 for anyone who isn't an owner-granted admin; it renders outside the room shell. |
 | `/invite` | `app/invite/page.tsx` + `invite-accept.tsx` | Accept an invitation. The token is in the URL fragment (`/invite#<token>`), moved into `sessionStorage` so it survives Google sign-in and never reaches the server until the accept request. |
@@ -81,11 +81,13 @@ Key points:
 
 | Mode | When | Club data |
 | --- | --- | --- |
-| `preview` | Auth not configured and not production (`!isAuthRequired()`) | Fictional `demoMembers`/demo catalogue, the viewer is the `you` id, saved in `localStorage['game-shelf-demo-v1']`. |
+| `preview` | Auth not configured and not production (`!isAuthRequired()`) | Fictional `demoMembers`/demo catalogue, the viewer is the `you` id, saved in `localStorage['game-shelf-demo-v1']`. Runs the current month (`currentMonth()`, worked out by the layout per request and passed as `ClubProvider`'s `month`), with the two months before it as sample history. |
 | `club` | A verified session that resolves to a club member | A `ClubSnapshot` rendered by the layout, replaced by the snapshot every `/api/club` response returns. Re-fetched when the tab becomes visible. No club data in `localStorage`. |
 | `closed` | Signed out, not a member, or the club failed to load | None. The shell renders only the page (sign-in, invite or gate). Production never falls back to `preview`. |
 
-Components call provider actions (`setJoined`, `setDrawSize`, `addRecommendation`, `removeNomination`, `undoRemoval`, `runDraw`, `rejectAssignment`, `reveal`, `setProgress`, `addNote`, `saveReview`, `saveRoom`, `createInvitation`, `revokeInvitation`, `openRound`; the draw actions take a media type) rather than setting state directly; each does the local thing in preview and calls the member API in club mode. Use `meId` (never `'you'`) to recognise the viewer, and `roundName`/`roundTitle` for month copy. The 3D scene receives contributor names and the viewer through the `labels` prop.
+Components call provider actions (`setJoined`, `setDrawSize`, `addRecommendation`, `removeNomination`, `undoRemoval`, `runDraw`, `rejectAssignment`, `reveal`, `setProgress`, `addNote`, `saveReview`, `saveRoom`, `createInvitation`, `revokeInvitation`, `openRound`; the draw actions take a media type) rather than setting state directly; each does the local thing in preview and calls the member API in club mode. Use `meId` (never `'you'`) to recognise the viewer, and `roundName`/`roundTitle` for month copy.
+
+**Hydration.** Club pages are server-rendered, so a client component's first render must match the server's. Read `localStorage`, `matchMedia`, WebGL support and the clock in effects, not during render; the preview's first communal shelves come from a fixed seed (`seededRandom`), and later reshuffles are random. Dates shown in the viewer's time zone use `LocalTime` (`src/components/local-time.tsx`), which renders UTC for the server render and hydration and the local time straight after; use `currentMonth` from `useClub()` rather than `new Date()` for the month. The 3D scene receives contributor names and the viewer through the `labels` prop.
 
 Other `localStorage` keys: `game-shelf-view` (`'3d'`/`'2d'`) and `game-shelf-unwrapped:<assignment id>` (whether this device has played the unwrap presentation; the assignment itself lives in PostgreSQL).
 

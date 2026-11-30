@@ -31,7 +31,6 @@ export type Assignment = {
   gameId: string;
 };
 
-export const DEFAULT_MONTH = 'October 2026';
 export const DEMO_SEED_VERSION = 2;
 
 export const demoMembers: Member[] = [

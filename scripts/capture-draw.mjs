@@ -10,9 +10,9 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('http://localhost:3000/collection', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: '3D shelf', exact: true }).click();
-    await page.getByRole('button', { name: 'Join October’s draw', exact: true }).click();
+    await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
     await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-    await page.getByRole('button', { name: 'Run October’s draw', exact: true }).click();
+    await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
     const shelf = page.locator('.monthly-reveal');
     await shelf.locator('canvas').waitFor();
     await page.waitForTimeout(900);

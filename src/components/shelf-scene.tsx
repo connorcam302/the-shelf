@@ -17,7 +17,7 @@ import { demoMembers } from "@/lib/club";
 /** Who is viewing and how contributors are named. Defaults to the local preview. */
 /** `place` says where the shelf is (a member's room or this month's communal shelf), for the printed backs. */
 export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; roundName: string; place?: string };
-const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])), roundName: 'October' };
+const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])), roundName: 'this month' };
 import SceneLoading from './scene-loading';
 import type { WallArtwork } from '@/lib/shelf-details';
 import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
