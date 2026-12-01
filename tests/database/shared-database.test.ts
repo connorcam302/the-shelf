@@ -59,7 +59,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       const runtime = new pg.Client({ connectionString: runtimeUrl.toString() });
       await runtime.connect();
       try {
-        for (const table of ['rounds', 'draws', 'shelf_items', 'draw_picks', 'room_layouts']) {
+        for (const table of ['rounds', 'draws', 'shelf_items', 'draw_picks', 'rooms']) {
           assert.equal((await runtime.query(`SELECT * FROM game_shelf.${table}`)).rowCount, 0, table);
         }
         await assert.rejects(runtime.query("INSERT INTO game_shelf.clubs(name) VALUES ('Untrusted')"), /permission denied/);

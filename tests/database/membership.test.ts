@@ -8,6 +8,8 @@ import { sql } from 'drizzle-orm';
 import { loadEnvConfig } from '@next/env';
 import { invitations, memberships } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
+import { getSessionRoom, saveSessionRoom } from '../../src/server/session-room';
+import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addShelfItem, createDraw, drawType, setDrawParticipation } from '../../src/server/club-repository';
 import { acceptInvitation, createInvitation, getClubSnapshot, hashInvitationToken,
@@ -192,6 +194,32 @@ test('invitations are the only path from a verified Google account to a club mem
       assert.deepEqual(next.draws.map(draw => [draw.mediaType, draw.status, draw.perMember]), [['game', 'open', 5], ['game', 'drawn', 5]],
         'the started draw stays until the next starts');
       assert.equal(next.assignments[0]?.id, mine?.id);
+    });
+
+    await t.test('someone not in a club yet can design a room, and it comes with them when they join', async () => {
+      const design = { ...DEFAULT_ROOM_DESIGN, palette: { ...DEFAULT_ROOM_DESIGN.palette, floor: '#123456' } };
+      const newcomerSession = await signIn('google-newcomer', 'Nell Newcomer');
+      assert.equal(await getSessionRoom(newcomerSession), null);
+      assert.equal(await saveSessionRoom(newcomerSession, design), true);
+      assert.deepEqual(await getSessionRoom(newcomerSession), design);
+      assert.equal(await saveSessionRoom('forged-session', design), false);
+      assert.equal(await getSessionRoom('forged-session'), null);
+      const runtime = new pg.Client({ connectionString: runtimeUrl.toString() });
+      await runtime.connect();
+      try { await assert.rejects(runtime.query('SELECT * FROM game_shelf_private.waiting_rooms'), /permission denied/); }
+      finally { await runtime.end(); }
+
+      assert.equal(await acceptInvitation(newcomerSession, await createInvitation(organizerId), ['PC']), 'accepted');
+      const newcomerId = (await resolveSessionMember(newcomerSession))!;
+      assert.deepEqual((await getClubSnapshot(organizerId)).rooms[newcomerId], design, 'the club sees the room they made before joining');
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf_private.waiting_rooms')).rows[0].n, 0);
+
+      // Removed from every club, they keep the same room and can still change it.
+      await owner!.query('DELETE FROM game_shelf.memberships WHERE user_id=$1', [newcomerId]);
+      const changed = { ...design, palette: { ...design.palette, floor: '#654321' } };
+      assert.equal(await saveSessionRoom(newcomerSession, changed), true);
+      assert.deepEqual(await getSessionRoom(newcomerSession), changed);
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf.rooms WHERE owner_id=$1', [newcomerId])).rows[0].n, 1);
     });
 
     await t.test('removing a membership immediately removes access, even with a live session', async () => {

@@ -6,6 +6,7 @@ import { getVerifiedSession } from '@/lib/auth/server';
 import type { AuthUser } from '@/lib/auth/user';
 import { getClubSnapshot, resolveSessionMember } from './club-membership';
 import { isAdminSession } from './admin-repository';
+import { getSessionRoom } from './session-room';
 
 export type ClubAccess =
   | { kind: 'preview' }
@@ -32,6 +33,12 @@ export const getClubAccess = cache(async (): Promise<ClubAccess> => {
 export const loadClubSnapshot = cache(async (memberId: string): Promise<ClubSnapshot | null> => {
   try { return await getClubSnapshot(memberId); }
   catch (error) { console.error('Club snapshot failed:', (error as { code?: string }).code || 'unavailable'); return null; }
+});
+
+/** The signed-in person's own room, for accounts not in a club yet. Errors are logged by code only. */
+export const loadSessionRoom = cache(async (sessionToken: string): Promise<unknown | null> => {
+  try { return await getSessionRoom(sessionToken); }
+  catch (error) { console.error('Room lookup failed:', (error as { code?: string }).code || 'unavailable'); return null; }
 });
 
 /**

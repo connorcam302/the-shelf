@@ -8,7 +8,7 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 
 ## What is implemented
 
-- PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), draws per media type that organizers open and start on demand (`draws`; older ones belong to monthly `rounds`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, room designs (`room_layouts`) and private playthrough notes.
+- PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), draws per media type that organizers open and start on demand (`draws`; older ones belong to monthly `rounds`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, each person's one room design (`rooms`, not tied to a club) and private playthrough notes.
 - Row-level security scoped to a member ID supplied by trusted server code.
 - Restricted runtime access, separate from the database owner used for migrations.
 - Database constraints for unique recipients, contributors, picks and normalized titles per draw, no self-assignment, platform compatibility for games, shelf capacity, fair communal-shelf shares and complete draws.
@@ -264,6 +264,12 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 ## Admin desk migration
 
 `007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.
+
+## Rooms per person (015)
+
+`015_rooms_per_user.sql` replaces `room_layouts` (one per club and member) with `rooms`: one room per user, whichever clubs they're in. The owner can always read and change it, and anyone who shares a club with them can read it (`shares_club`). Members with rooms in several clubs keep the most recently changed one.
+
+People signed in with a verified Google account who aren't in a club yet can design their room too. They have no club user, so `game_shelf_private.waiting_rooms` keeps it against their Google subject; the runtime reaches it only through `session_room(token)` and `save_session_room(token, design)`, which resolve the account from a live session. When the identity is linked to a user (accepting an invitation, or an administrator linking it), a trigger moves the room into `rooms`, unless that user already has one. `tests/database/membership.test.ts` covers this.
 
 ## Personal rooms migration (008)
 

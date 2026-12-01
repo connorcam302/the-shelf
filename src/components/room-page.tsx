@@ -49,7 +49,7 @@ function RoomViewControls() {
 
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems } = useClub();
+  const { solo, members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
@@ -101,10 +101,16 @@ export default function RoomPage() {
         pictures={shelves.filter(item => item.contributorId === meId && item.cover)}
         onDiscard={() => { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); }}
         onSave={async () => {
-          if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage('Your room is saved. Friends see it when they visit.'); }
+          if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage(solo ? 'Your room is saved. It comes with you when you join a club.' : 'Your room is saved. Friends see it when they visit.'); }
         }} />
     </div></>;
   }
+
+  // Not in a club yet: shelves and draws need a club, but the room itself is theirs to design now.
+  if (solo) return <div className="room-bar">
+    <p>Your room, ready before you join a club. Make it yours now: it’s the same room every club you join will visit. Shelves fill up once you’re in.</p>
+    <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>
+  </div>;
 
   // In 3D a room opens on the whole room; the shelves' floor labels take you up to one.
   const wholeRoom = view === '3d' && !atShelf;

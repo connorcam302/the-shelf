@@ -23,9 +23,11 @@ type RemovedNomination = { game: Game; index: number };
  * preview: the unconfigured development server; fictional members, saved in this browser.
  * guest: signed-out production visitor; the same fictional room, read-only and never persisted.
  * club: a verified member; every change goes through the member API and PostgreSQL.
- * closed: signed out, not in a club, or the club is unavailable. No club data at all.
+ * solo: signed in but not in a club yet. Only their own room, which they can design and save;
+ *   it's the same room their clubs will see once they join.
+ * closed: the club is unavailable. No club data at all.
  */
-export type ClubMode = 'preview' | 'guest' | 'club' | 'closed';
+export type ClubMode = 'preview' | 'guest' | 'club' | 'solo' | 'closed';
 
 /** One media type's draws, as the UI sees them in either mode. */
 export type DrawView = {
@@ -58,6 +60,8 @@ type LocalState = {
 type LegacyState = { seedVersion?: number; collectionSeedVersion?: number; games: Game[]; joined?: boolean; removedNominations?: RemovedNomination[] };
 
 const PREVIEW_ID = DEMO_SELF_ID;
+/** Stands for the signed-in person in solo mode, who has no club member ID yet. */
+const SOLO_ID = 'you';
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 /** The reveal has popped up for this assignment on this device, so a visit doesn't open it again. */
 export const revealShownKey = (assignmentId: string) => `game-shelf-reveal-shown:${assignmentId}`;
@@ -80,8 +84,9 @@ function roomOwnerFor(pathname: string, meId: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null) {
+function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null, initialRoom: unknown) {
   const preview = mode === 'preview';
+  const solo = mode === 'solo';
   const localMode = preview || mode === 'guest';
   const pathname = usePathname();
   const router = useRouter();
@@ -95,6 +100,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [localConsumed, setLocalConsumed] = useState<Partial<Record<MediaType, string[]>>>({});
   const [localUnwrapped, setLocalUnwrapped] = useState<Partial<Record<MediaType, boolean>>>({});
   const [localDesign, setLocalDesign] = useState<RoomDesign | null>(null);
+  /** Solo mode: the room saved for this account, before they're in a club. */
+  const [soloRoom, setSoloRoom] = useState<unknown>(initialRoom);
   const [mediaType, setMediaType] = useState<MediaType>('game');
   const [drafts, setDrafts] = useState<Partial<Record<MediaType, RecommendationDraft>>>({});
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -120,10 +127,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [webgl, setWebgl] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
-  const meId = localMode ? PREVIEW_ID : snapshot?.me.id ?? '';
+  const meId = localMode ? PREVIEW_ID : solo ? SOLO_ID : snapshot?.me.id ?? '';
   const members: Member[] = useMemo(() => localMode
     ? demoMembers.map(member => member.id === PREVIEW_ID && user ? { ...member, name: user.name, initials: user.initials } : member)
-    : snapshot?.members ?? [], [localMode, user, snapshot?.members]);
+    : solo ? [{ id: SOLO_ID, name: user?.name ?? 'You', initials: user?.initials ?? '', platforms: [] }]
+    : snapshot?.members ?? [], [localMode, solo, user, snapshot?.members]);
   /** Everyone's own shelves; contributorId is the owner. */
   const shelves = localMode ? localCollection : snapshot?.shelves ?? [];
   /** Items a shelf needs before its owner can join that shelf's draw. */
@@ -156,7 +164,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const ownRoom = !!meId && roomOwnerId === meId;
   /** What the room is showing: an owner's own shelves, or the communal shelves of the current draws. */
   const collection = useMemo(() => roomOwnerId ? shelves.filter(item => item.contributorId === roomOwnerId) : communal, [roomOwnerId, shelves, communal]);
-  const rooms: Record<string, unknown> = localMode ? (localDesign ? { [PREVIEW_ID]: localDesign } : {}) : snapshot?.rooms ?? {};
+  const rooms: Record<string, unknown> = localMode ? (localDesign ? { [PREVIEW_ID]: localDesign } : {})
+    : solo ? (soloRoom ? { [SOLO_ID]: soloRoom } : {}) : snapshot?.rooms ?? {};
   const roomDesign = editingDesign ?? (roomOwnerId ? roomDesignOrDefault(rooms[roomOwnerId]) : DEFAULT_ROOM_DESIGN);
 
   // Compatibility for screens about the selected media type's draw.
@@ -460,6 +469,23 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   async function saveRoom(design: RoomDesign): Promise<boolean> {
     if (localMode) { setLocalDesign(design); return true; }
+    if (solo) {
+      setBusy(true);
+      try {
+        const response = await fetch('/api/room', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design }) });
+        const result = await response.json().catch(() => ({})) as { design?: RoomDesign; error?: string };
+        if (!response.ok || !result.design) {
+          setMessage(result.error || 'Your room couldn’t be saved. Please try again.');
+          if (response.status === 401) window.location.reload();
+          return false;
+        }
+        setSoloRoom(result.design);
+        return true;
+      } catch {
+        setMessage('Your room couldn’t be saved. Check your connection and try again.');
+        return false;
+      } finally { setBusy(false); }
+    }
     return !!await send({ action: 'save-room', design });
   }
 
@@ -498,7 +524,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setView(next);
   }
 
-  return { mode, preview, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
+  return { mode, preview, solo, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
@@ -510,8 +536,10 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
 const ClubContext = createContext<ReturnType<typeof useClubState> | null>(null);
 
-export function ClubProvider({ children, user, mode, initialSnapshot }: { children: ReactNode; user: AuthUser | null; mode: ClubMode; initialSnapshot: ClubSnapshot | null }) {
-  const state = useClubState(user, mode, initialSnapshot);
+export function ClubProvider({ children, user, mode, initialSnapshot, initialRoom = null }: { children: ReactNode; user: AuthUser | null; mode: ClubMode; initialSnapshot: ClubSnapshot | null;
+  /** Solo mode: the account's saved room, if any. */
+  initialRoom?: unknown }) {
+  const state = useClubState(user, mode, initialSnapshot, initialRoom);
   return <ClubContext.Provider value={state}>{children}</ClubContext.Provider>;
 }
 

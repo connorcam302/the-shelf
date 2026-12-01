@@ -92,7 +92,7 @@ export async function resetDevLoginAccount(userId: string): Promise<string> {
     // Leaving an open draw also takes their share off its communal shelf (draw_picks cascade).
     await client.query(`DELETE FROM game_shelf.draw_participants WHERE user_id = $1 AND game_shelf_private.draw_open(draw_id)`, [member.id]);
     await client.query('DELETE FROM game_shelf.shelf_items WHERE owner_id = $1', [member.id]);
-    await client.query('DELETE FROM game_shelf.room_layouts WHERE owner_id = $1', [member.id]);
+    await client.query('DELETE FROM game_shelf.rooms WHERE owner_id = $1', [member.id]);
     await client.query('UPDATE game_shelf.memberships SET intro_completed_at = NULL WHERE user_id = $1', [member.id]);
     await client.query('COMMIT');
     return member.name;

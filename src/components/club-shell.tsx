@@ -24,7 +24,7 @@ const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] =
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
@@ -76,7 +76,8 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   const Overlay = overlay ? PANEL_CONTENT[overlay] : null;
 
   // Sign-in, invitations and the not-a-member gate render their own page, with no club data.
-  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
+  // Someone not in a club yet has only their own room, at /room; everywhere else is the gate.
+  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed' || (solo && pathname !== '/room')) return <>{children}</>;
   if (mode === 'guest' && pathname === '/') return <div className={`guest-world ${immersive ? 'room-shell' : ''}`}>{immersive && <RoomWorld />}{children}</div>;
   if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
 
@@ -86,7 +87,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     <header className="site-header">
       <Link className="brand" onClick={() => setShowForm(false)} href="/" aria-label="The Shelf home"><span>the shelf<span className="brand-dot">.</span></span></Link>
       <nav aria-label="Main navigation">
-        {navigation.map(item => {
+        {(solo ? navigation.filter(item => 'href' in item && item.href === '/room') : navigation).map(item => {
           if ('panel' in item) {
             const active = shownPanel === item.panel;
             return <PanelLink key={item.panel} panel={item.panel} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>{ROOM_PANELS[item.panel].title}</PanelLink>;
@@ -95,7 +96,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
           return <Link key={item.href} href={item.href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
         })}
       </nav>
-      <div className="header-profile"><button type="button" className="text-button intro-tour-replay" aria-label="Take the intro tour" onClick={() => setTourOpen(true)}><Compass size={15} aria-hidden="true" /><span>Tour</span></button><span className="private-club">{preview ? 'Club preview' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
+      <div className="header-profile">{!solo && <button type="button" className="text-button intro-tour-replay" aria-label="Take the intro tour" onClick={() => setTourOpen(true)}><Compass size={15} aria-hidden="true" /><span>Tour</span></button>}<span className="private-club">{preview ? 'Club preview' : solo ? 'Not in a club yet' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
     </header>
 
     <main id="main">
@@ -105,9 +106,9 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
         {/* Only actions that belong to this place: adding is for your own shelves, and the Draws
             link in the header already covers browsing the draws, so the draw button appears only
             when there is something to do (join an open draw, or see the one you were given). */}
-        <div className="welcome-actions">{ownRoom && !panelOpen && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
+        {!solo && <div className="welcome-actions">{ownRoom && !panelOpen && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
           {shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
-            {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>
+            {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>}
       </section>}
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
@@ -128,7 +129,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       <div className={`notification ${message ? 'visible' : ''}`} role="status" aria-live="polite">{message && <><span>{message}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setMessage('')}><X size={17} /></button></>}</div>
     </main>
-    {tourOpen && ready && <IntroTour onClose={() => setTourOpen(false)} />}
+    {tourOpen && ready && !solo && <IntroTour onClose={() => setTourOpen(false)} />}
     <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>
   </div>;
 }

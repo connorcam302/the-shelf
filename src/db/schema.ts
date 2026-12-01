@@ -157,13 +157,12 @@ export const consumedItems = gameShelf.table('consumed_items', {
   createdAt: createdAt(),
 });
 
-/** A member's room design (008). The JSON is validated by parseRoomDesign in src/lib/room-design.ts. */
-export const roomLayouts = gameShelf.table('room_layouts', {
-  clubId: uuid('club_id').notNull(),
-  ownerId: uuid('owner_id').notNull(),
+/** Each person's one room, whichever clubs they're in (015). The JSON is validated by parseRoomDesign in src/lib/room-design.ts. */
+export const rooms = gameShelf.table('rooms', {
+  ownerId: uuid('owner_id').primaryKey(),
   design: jsonb('design').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, table => [primaryKey({ columns: [table.clubId, table.ownerId] })]);
+});
 
 // 004: invitation hashes are never selectable by the runtime role; list only the granted columns.
 export const invitations = gameShelf.table('invitations', {

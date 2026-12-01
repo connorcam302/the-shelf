@@ -3,7 +3,7 @@ import { MEDIA_TYPES, MEDIA_UNITS, type MediaType } from './media';
 
 /**
  * A member's room: its walls, openings, media shelves, wall decor and furniture. Saved per
- * member (room_layouts, migration 008) and drawn by RoomArchitecture, RoomFurnishings and
+ * person (rooms, migration 015) and drawn by RoomArchitecture, RoomFurnishings and
  * ShelfScene. Version 1 designs (one wall colour, fixed shelves) upgrade on read.
  *
  * Coordinates are scene units (1 unit ≈ 11.6 cm). The floor plan uses x (window wall →
@@ -599,6 +599,14 @@ function upgradeV1(value: Record<string, unknown>): Record<string, unknown> {
     openings: DEFAULT_ROOM_DESIGN.openings, shelves: DEFAULT_ROOM_DESIGN.shelves, decor: DEFAULT_ROOM_DESIGN.decor,
     furniture: value.furniture,
   };
+}
+
+/** A submitted design ready to save: valid, with no furniture overlapping. Otherwise the reason it can't be saved. */
+export function checkRoomDesign(value: unknown): RoomDesign | string {
+  const design = parseRoomDesign(value);
+  if (typeof design === 'string') return design;
+  const overlap = furnitureCollision(design);
+  return overlap ? `The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them before saving.` : design;
 }
 
 /** A saved design, or the default room when there is none or it no longer validates. */

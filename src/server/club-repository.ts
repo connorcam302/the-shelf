@@ -1,7 +1,7 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
-  recentPairings, roomLayouts, shelfItems, users } from '@/db/schema';
+  recentPairings, rooms, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { DRAW_SHARE_MINIMUM, drawShare, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
@@ -247,11 +247,10 @@ export async function rejectAssignment(actorId: string, assignmentId: string): P
   });
 }
 
-/** Saves the actor's own room design. Validate it with parseRoomDesign first. */
+/** Saves the actor's own room, the one every club they're in sees. Validate it with checkRoomDesign first. */
 export async function saveRoomDesign(actorId: string, design: unknown): Promise<void> {
   await withActor(actorId, async transaction => {
-    const { clubId } = await actorClub(transaction, actorId);
-    await transaction.insert(roomLayouts).values({ clubId, ownerId: actorId, design })
-      .onConflictDoUpdate({ target: [roomLayouts.clubId, roomLayouts.ownerId], set: { design, updatedAt: sql`now()` } });
+    await transaction.insert(rooms).values({ ownerId: actorId, design })
+      .onConflictDoUpdate({ target: rooms.ownerId, set: { design, updatedAt: sql`now()` } });
   });
 }

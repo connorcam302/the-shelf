@@ -18,6 +18,8 @@ export default function ClubGate({ kind, user, isAdmin = false }: { kind: 'outsi
         {outsider ? <>
           <p>You’re signed in as {name}{email ? ` (${email})` : ''}. This account isn’t connected to a club yet.</p>
           <p>Ask a club admin to invite you, then open their invitation link in this browser. If they invited a different Google account, sign out and choose that one.</p>
+          <p>In the meantime, your room is ready. Design it now and it comes with you when you join.</p>
+          <Link id="design-room-link" className="button primary gate-retry" href="/room">Design your room</Link>
         </> : <>
           <p>We couldn’t load your club just now. Nothing has been changed.</p>
           <p>Please try again in a moment.</p>

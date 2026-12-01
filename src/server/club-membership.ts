@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
-import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, roomLayouts,
+import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, rooms,
   shelfItems, users } from '@/db/schema';
 import type { Member } from '@/lib/club';
 import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot } from '@/lib/club-api';
@@ -73,8 +73,9 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
       .where(eq(memberships.clubId, membership.clubId)).orderBy(asc(memberships.joinedAt), asc(users.id));
     const shelves = await transaction.select().from(shelfItems).where(eq(shelfItems.clubId, membership.clubId))
       .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id));
-    const roomRows = await transaction.select({ ownerId: roomLayouts.ownerId, design: roomLayouts.design }).from(roomLayouts)
-      .where(eq(roomLayouts.clubId, membership.clubId));
+    // Rooms belong to people, not clubs: this club's members' rooms, wherever they were made.
+    const roomRows = members.length ? await transaction.select({ ownerId: rooms.ownerId, design: rooms.design }).from(rooms)
+      .where(inArray(rooms.ownerId, members.map(member => member.id))) : [];
     const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role, introDone: !!membership.introCompletedAt }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),

@@ -1,6 +1,6 @@
 import { ORGANIZER_ACTIONS, parseClubAction, invitationLink, type ClubAction } from '@/lib/club-api';
 import { getSiteOrigin } from '@/lib/auth/config';
-import { FURNITURE_CATALOGUE, furnitureCollision, parseRoomDesign } from '@/lib/room-design';
+import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
   setDrawParticipation, updateProgress } from '@/server/club-repository';
 import { createInvitation, finishIntro, getClubSnapshot, revokeInvitation } from '@/server/club-membership';
@@ -56,10 +56,8 @@ async function perform(memberId: string, action: ClubAction): Promise<{ invitati
     case 'note': await addPlaythroughNote(memberId, action.assignmentId, action.body); break;
     case 'reject': await rejectAssignment(memberId, action.assignmentId); break;
     case 'save-room': {
-      const design = parseRoomDesign(action.design);
+      const design = checkRoomDesign(action.design);
       if (typeof design === 'string') throw new ClubDataError(design);
-      const overlap = furnitureCollision(design);
-      if (overlap) throw new ClubDataError(`The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them before saving.`);
       await saveRoomDesign(memberId, design);
       break;
     }

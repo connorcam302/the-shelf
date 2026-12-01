@@ -4,7 +4,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { and, eq, sql } from 'drizzle-orm';
 import { loadEnvConfig } from '@next/env';
-import { drawPicks, draws, roomLayouts, shelfItems } from '../../src/db/schema';
+import { drawPicks, draws, rooms, shelfItems } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addPlaythroughNote, addShelfItem, cancelDraw, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
@@ -225,16 +225,26 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await assert.rejects(withActor(alice, tx => tx.update(draws).set({ status: 'open' }).where(eq(draws.id, next.id))), /cannot be reopened/);
     });
 
-    await t.test('room designs are saved per member and readable by the club only', async () => {
+    await t.test('each person has one room, readable by anyone who shares a club with them', async () => {
       const design = { ...DEFAULT_ROOM_DESIGN, palette: { ...DEFAULT_ROOM_DESIGN.palette, wall: '#b8c2ae' } };
       await saveRoomDesign(bob, design);
       await saveRoomDesign(bob, { ...design, furniture: design.furniture.slice(1) });
       const snapshot = await getClubSnapshot(alice);
       assert.equal((snapshot.rooms[bob] as typeof design).furniture.length, DEFAULT_ROOM_DESIGN.furniture.length - 1);
-      await assert.rejects(withActor(alice, tx => tx.update(roomLayouts).set({ design: {} }).where(eq(roomLayouts.ownerId, bob)).returning())
+      await assert.rejects(withActor(alice, tx => tx.update(rooms).set({ design: {} }).where(eq(rooms.ownerId, bob)).returning())
         .then(rows => { if (!rows.length) throw new Error('row-level security'); }), /row-level security/);
-      assert.equal((await withActor(outsider, tx => tx.select().from(roomLayouts))).length, 0);
-      await assert.rejects(withActor(bob, tx => tx.execute(sql`UPDATE game_shelf.room_layouts SET design = '{"palette": 1}'::jsonb WHERE owner_id = ${bob}`)), /check constraint/);
+      await assert.rejects(withActor(alice, tx => tx.insert(rooms).values({ ownerId: carol, design: DEFAULT_ROOM_DESIGN })), /row-level security/);
+      assert.equal((await withActor(outsider, tx => tx.select().from(rooms))).length, 0);
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`UPDATE game_shelf.rooms SET design = '{"palette": 1}'::jsonb WHERE owner_id = ${bob}`)), /check constraint/);
+
+      // A room isn't tied to a club: the same room follows its owner into every club they join.
+      await saveRoomDesign(outsider, design);
+      assert.equal((await withActor(outsider, tx => tx.select().from(rooms))).length, 1, 'owners always see their own room');
+      assert.equal((await getClubSnapshot(bob)).rooms[outsider], undefined, 'other clubs cannot see it');
+      await owner.query("INSERT INTO game_shelf.memberships (club_id,user_id,role) VALUES ($1,$2,'member')", [club, outsider]);
+      assert.ok((await getClubSnapshot(bob)).rooms[outsider], 'their new club sees the room they already had');
+      assert.equal((await withActor(bob, tx => tx.select().from(rooms))).length, 2);
+      await owner.query('DELETE FROM game_shelf.memberships WHERE club_id = $1 AND user_id = $2', [club, outsider]);
     });
   } finally {
     await closeDatabase();
