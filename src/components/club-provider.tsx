@@ -166,7 +166,10 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const collection = useMemo(() => roomOwnerId ? shelves.filter(item => item.contributorId === roomOwnerId) : communal, [roomOwnerId, shelves, communal]);
   const rooms: Record<string, unknown> = localMode ? (localDesign ? { [PREVIEW_ID]: localDesign } : {}) : snapshot?.rooms ?? {};
   // Someone not in a club yet has no communal room: everywhere but their own room shows an empty one.
-  const roomDesign = editingDesign ?? (roomOwnerId ? roomDesignOrDefault(rooms[roomOwnerId]) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN);
+  // Parsed once per saved room, not on every render: the 3D room re-renders whenever the design's identity changes.
+  const ownerRoom = roomOwnerId ? rooms[roomOwnerId] : undefined;
+  const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN, [roomOwnerId, ownerRoom, solo]);
+  const roomDesign = editingDesign ?? savedDesign;
   /** Your own saved room, and which of your shelves stand in it. */
   const myRoom = useMemo(() => roomDesignOrDefault(rooms[meId]), [rooms, meId]);
 

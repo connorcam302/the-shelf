@@ -66,10 +66,14 @@ export default function RoomWorld() {
   const select = useCallback((id: string) => {
     setSelectedId(id); setInspectedId(id); setBoxFace('back');
   }, [setSelectedId, setInspectedId, setBoxFace]);
+  // removeNomination is a new function on every club render (each keystroke in a form, say);
+  // reading it through a ref keeps this callback, and so the memoised scene, stable.
+  const removeLatest = useRef(removeNomination);
+  useLayoutEffect(() => { removeLatest.current = removeNomination; });
   const remove = useCallback((id: string) => {
-    void removeNomination(id); setInspectedId(null);
+    void removeLatest.current(id); setInspectedId(null);
     requestAnimationFrame(() => document.getElementById('undo-removal-button')?.focus({ preventScroll: true }));
-  }, [removeNomination, setInspectedId]);
+  }, [setInspectedId]);
 
   useEffect(() => { setInspectedId(null); }, [pathname, showForm, !!editingDesign, atShelf, setInspectedId]);
   // A member's room opens on the whole room; its floor labels take you up to a shelf.

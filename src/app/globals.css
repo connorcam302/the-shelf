@@ -428,7 +428,6 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .media-music .game-case img, .media-music .game-case .cover-fallback { aspect-ratio: 1; border-radius: 1px; }
 .detail-cover.media-music img, .detail-cover.media-music .cover-fallback { width: auto; aspect-ratio: 1; border-radius: 1px; }
 .simple-shelf { padding-top: 36px; padding-bottom: 146px; }
-.shelf-empty { position: absolute; inset: 40% 24px auto; text-align: center; font-size: 14px; color: var(--ink); z-index: 2; }
 @media (max-width: 1000px) {
   .scene-arrow { top: auto; bottom: 14px; }
 }
