@@ -79,6 +79,7 @@ Templates: `.env.example` (local) and `.env.dokploy.example` (deployment).
 | `bun run db:seed` | Optional demo data in the database. Never run in production. |
 | `bun run db:grant-admin` | Owner-only: grants club administration (`/admin`) to a verified Google account that has signed in (`--email`, `--revoke`). |
 | `bun run db:prune-auth-users` | Owner-only: deletes Google sign-ins older than `--days` (default 30) that never joined a club or the admin allowlist; `--dry-run` prints counts only. Run monthly. See [DATABASE.md](DATABASE.md#pruning-sign-ins-that-never-joined). |
+| `bun run db:prune-artwork` | Owner-only: deletes stored artwork folders that no `artwork_assets` record or cover URL references and that haven't changed for `--days` (default 7), plus abandoned upload staging folders. `--dry-run` lists them only. Needs `MIGRATION_DATABASE_URL` and write access to `ARTWORK_STORAGE_DIR` (or `--dir`). See [DATABASE.md](DATABASE.md#pruning-orphaned-artwork). |
 | `bun run db:invite-organizer` | Owner-only: creates the club if none exists and prints a single-use organizer invitation link (`--club <id>`, `--club-name`, `--days 1–30`, `--origin`). Also works inside the production image. |
 | `node scripts/capture*.mjs` | Desktop + mobile screenshots of specific surfaces into `.impeccable/review/` (needs a running dev server). |
 
@@ -106,20 +107,30 @@ Playwright tests assume the **unauthenticated preview** (level 1 behaviour). If 
 
 - **Next.js 16.** Read the relevant guide in `node_modules/next/dist/docs/` before using framework APIs; several conventions changed (e.g. `proxy.ts` replaces middleware). `next dev` re-adds a notice block to `AGENTS.md` — commit it rather than fighting it.
 - **Server-only code** imports `'server-only'` (`src/server/*`, `src/lib/auth/server.ts`). Never import those from client components.
-- **Pages stay thin.** A club route's `page.tsx` calls `requireMember('<path>')` (renders the not-a-member gate or redirects to sign-in) and renders a client component. New protected routes must also be added to the `proxy.ts` matcher and to `safeReturnPath` if they should be valid post-login destinations.
+- **Pages stay thin.** A club route's `page.tsx` calls `requireMember('<path>')` (renders the not-a-member gate or redirects to sign-in) and renders a client component. The `proxy.ts` matcher already covers every page; add new protected routes to `safeReturnPath` if they should be valid post-login destinations.
 - **New APIs** must check `isAuthRequired() && !await getAuthUser()` → 401, like `/api/games`. Member data APIs get the actor only from `getClubAccess()` (`src/server/club-access.ts`), which resolves it inside PostgreSQL from the verified session token; never accept a member, contributor, club or round ID as the actor. Cookie-authenticated mutations use `sameOriginJson()` from `src/server/member-api.ts`.
 - **Schema changes** = new numbered SQL migration + matching `src/db/schema.ts` update, together. Never edit an applied migration.
 - **Demo data changes** = bump `DEMO_SEED_VERSION` or `COLLECTION_SEED_VERSION` so existing browsers receive additions once (see [ARCHITECTURE.md](ARCHITECTURE.md#client-state-and-persistence)). Record provenance for new cover images in `public/covers/media/sources.json`.
 - **Parity.** Every feature must work in Simple (2D) view, by keyboard, and with reduced motion. 3D is an enhancement; see `PRODUCT.md` and `DESIGN.md`.
 - **One canvas.** Drive the existing room via `RoomPresentation` rather than mounting another `<Canvas>`.
 - **Panels pop over the room; places are routes.** Changing the route changes the scene, so only things that *are* a different place in the room (the communal shelf, a member's room, the overview) get their own navigation. Anything that sits on top — a panel, list, dialog or detail view — must open over whatever scene is already showing. Declare a new panel in `src/lib/room-panels.ts` (`ROOM_PANELS`) and `src/components/room-panels.tsx` (`PANEL_CONTENT`), give it a thin route page for direct links and the 2D view, and open it with `<PanelLink panel="…">` (`src/components/panel-link.tsx`, also exported from `room-panels.tsx`; panel content imports it from `panel-link` to avoid an import cycle) or `openPanel(…)` from `useClub()` — never a plain `<Link href>` or `router.push` to its route. `src/lib/room-panels.test.ts` fails on direct links to panel routes and on panels missing their route, proxy matcher or return-path entry. Smaller UI (popovers, menus, toasts) should be component state, not a route.
-- **External hosts** (images, scripts, APIs) need a CSP update in `next.config.js`.
+- **External hosts** (images, scripts, APIs) need a CSP update in `src/lib/content-security-policy.ts`. Never add `'unsafe-inline'` to `script-src`: inline scripts need the request's nonce (read it from the `Content-Security-Policy` request header if a `<Script>` ever needs one).
 - **Compatibility names.** Storage keys (`game-shelf-*`), Postgres schemas/roles (`game_shelf*`) and the `gameshelf.` domain are intentionally kept from earlier names; don't rename them without a migration plan for saved data and deployments.
 - **Design work** uses the Impeccable skill and the files in `.impeccable/` plus `DESIGN.md`; keep `DESIGN.md` in sync with what ships.
 
 ## Deploying
 
-Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one-shot `migrate` (runs `db:migrate` + `db:role` with the owner URL) → `app` (runtime URL only, healthchecked on `/api/health`). The `Dockerfile` builds with Bun on a Node 24 base. Full steps, using an external Postgres, release order and backups are in [DATABASE.md](DATABASE.md#dokploy-deploy-the-bundled-app-and-database). After deploying, check `/api/health` returns 200 and sign-in works at `/login`.
+Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one-shot `migrate` (runs `db:migrate` + `db:role` with the owner URL) → `app` (runtime URL only, healthchecked on `/api/health`). The `Dockerfile` builds with Bun on a Node 24 base.
+
+**Base images are pinned by digest** (`node:24-bookworm-slim` and `oven/bun:1.3.5` in the `Dockerfile`, `postgres:17-alpine` in both compose files), written as `name:tag@sha256:…` so the tag stays readable while the digest decides what is pulled. A rebuild therefore never picks up a changed image silently, including security fixes, so bump them deliberately, for example monthly and after a Node, Bun or PostgreSQL security release:
+
+```sh
+for image in node:24-bookworm-slim oven/bun:1.3.5 postgres:17-alpine; do
+  echo "$image"; docker buildx imagetools inspect "$image" | grep -m1 '^Digest:'
+done
+```
+
+Use the multi-architecture index digest this prints (not a single-platform manifest digest from `docker inspect` on a classic image store), replace the `@sha256:` part in all three files, then `docker build .`, `bun run test:database` and deploy. Change the tag itself (`postgres:18-…`, a new Bun) only as a planned upgrade: a PostgreSQL major version needs a dump and restore, and the Bun version must match `packageManager` in `package.json`. Full steps, using an external Postgres, release order and backups are in [DATABASE.md](DATABASE.md#dokploy-deploy-the-bundled-app-and-database). After deploying, check `/api/health` returns 200 and sign-in works at `/login`.
 
 ## Troubleshooting
 
@@ -131,7 +142,7 @@ Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one
 | `/api/health` returns 503 | Database unreachable, migrations not applied, or `DATABASE_URL` uses an owner/superuser role (refused by design). |
 | `Applied migration … changed` | An existing migration file was edited. Revert it and add a new migration. |
 | Game search says it isn't connected | `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` missing; restart dev after adding. |
-| Cover image from a new source doesn't render | Blocked by CSP `img-src` in `next.config.js`. |
+| Cover image from a new source doesn't render | Blocked by CSP `img-src` in `src/lib/content-security-policy.ts`. |
 | Starts in Simple view / 3D button disabled | Reduced motion is on, no WebGL2, or `game-shelf-view` is saved as `'2d'`. Expected. |
 | Shelf data differs between tabs/URLs | In the preview, `localhost` and `127.0.0.1` have separate `localStorage`. Signed-in members always see the shared database. |
 | Want a clean shelf | Clear site data, or `localStorage.removeItem('game-shelf-demo-v1')` in devtools. |

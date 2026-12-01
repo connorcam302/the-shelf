@@ -59,6 +59,16 @@ async function waitForServer() {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
+// Collects CSP violations (DOM events and console reports) from every page in a browser context.
+const cspViolations = [];
+async function watchContentSecurityPolicy(browserContext) {
+  await browserContext.exposeBinding('__reportCspViolation', ({ page }, report) => cspViolations.push(`${new URL(page.url()).pathname}: ${report}`));
+  await browserContext.addInitScript(() => document.addEventListener('securitypolicyviolation', event =>
+    window.__reportCspViolation(`${event.effectiveDirective} blocked ${event.blockedURI || 'inline'} (${event.sourceFile}:${event.lineNumber})`)));
+  browserContext.on('console', message => {
+    if (/Content Security Policy/i.test(message.text())) cspViolations.push(`console: ${message.text()}`);
+  });
+}
 let browser;
 try {
   await migrate(ownerUrl.toString(), { quiet: true });
@@ -76,8 +86,20 @@ try {
   await waitForServer();
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ baseURL: baseUrl, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  await watchContentSecurityPolicy(context);
   const page = await context.newPage();
   await mkdir('.impeccable/review/auth', { recursive: true });
+  const loginResponse = await context.request.get('/login');
+  const loginPolicy = loginResponse.headers()['content-security-policy'];
+  const scriptSrc = loginPolicy.split(';').map(part => part.trim()).find(part => part.startsWith('script-src '));
+  assert.ok(scriptSrc && !scriptSrc.includes("'unsafe-inline'") && !scriptSrc.includes("'unsafe-eval'"), scriptSrc);
+  const nonce = scriptSrc.match(/'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce, 'Pages carry a per-request script nonce.');
+  const loginScripts = [...(await loginResponse.text()).matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag);
+  assert.ok(loginScripts.length > 0 && loginScripts.every(tag => tag.includes(`nonce="${nonce}"`)), 'Every script tag carries this response’s nonce.');
+  assert.notEqual((await context.request.get('/login')).headers()['content-security-policy'], loginPolicy, 'Each request gets a fresh nonce.');
+  assert.equal((await context.request.get('/api/health')).headers()['content-security-policy'], "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  console.log('PASS: pages enforce a nonce script-src without unsafe-inline; every script tag carries the fresh nonce.');
 
   for (const path of ['/', '/collection', '/month', '/people', '/history']) {
     const response = await context.request.get(path, { maxRedirects: 0 });
@@ -267,6 +289,24 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Jamie’s pick', exact: true }).waitFor();
   console.log('PASS: the organizer’s draw, reveal timing, progress and notes persist in PostgreSQL through the UI.');
+  // The 3D room (WebGL, Drei's blob: text worker, fonts, data: and same-origin images) under the nonce CSP.
+  const roomContext = await browser.newContext({ baseURL: baseUrl, viewport: { width: 1440, height: 900 } });
+  await watchContentSecurityPolicy(roomContext);
+  await roomContext.addCookies((await context.cookies()).filter(cookie => cookie.name === cookieName));
+  const roomPage = await roomContext.newPage();
+  const workers = new Set();
+  roomPage.on('worker', worker => workers.add(new URL(worker.url()).protocol));
+  let canvases = 0;
+  for (const route of ['/', '/collection', '/month', '/room', `/room/${jamie.id}`, '/history', '/people']) {
+    await roomPage.goto(route);
+    await roomPage.waitForTimeout(2500);
+    canvases += await roomPage.locator('canvas').count();
+  }
+  const webgl = await roomPage.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+  if (webgl) assert.ok(canvases > 0, 'The 3D room rendered.');
+  await roomContext.close();
+  assert.deepEqual(cspViolations, []);
+  console.log(`PASS: club pages${webgl ? `, the 3D room (${canvases} canvases, workers: ${[...workers].join(', ') || 'none'})` : ' (no WebGL in this browser)'} raise no CSP violations.`);
   // The admin desk exists only for owner-granted accounts, and every call is checked by PostgreSQL.
   const adminPost = (data, headers = {}) => context.request.post('/api/admin', {
     headers: { Origin: baseUrl, 'Content-Type': 'application/json', ...headers }, data: typeof data === 'string' ? data : JSON.stringify(data),
@@ -363,6 +403,7 @@ try {
   assert.equal((await context.request.get('/api/games?q=Hades')).status(), 401);
   assert.equal((await context.request.get('/api/health')).status(), 503);
   console.log('PASS: using an owner connection fails closed for sessions, protected APIs and readiness.');
+  assert.deepEqual(cspViolations, [], 'No page in the run (login, invite, club pages, admin desk) raised a CSP violation.');
   await context.close();
 } finally {
   await browser?.close();

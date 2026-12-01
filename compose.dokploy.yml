@@ -1,6 +1,6 @@
 services:
   database:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     environment:
       POSTGRES_DB: game_shelf
@@ -32,6 +32,23 @@ services:
       ARTWORK_STORAGE_DIR: /app/data/artwork
     volumes:
       - artwork_data:/app/data/artwork:ro
+    depends_on:
+      database:
+        condition: service_healthy
+
+  # One-off owner maintenance that writes to the artwork volume (db:prune-artwork). The
+  # profile keeps it out of deploys; run it by hand, see docs/DATABASE.md. The long-running
+  # app never gets the owner connection, and migrate keeps the volume read-only.
+  artwork-maintenance:
+    build: .
+    profiles: ["maintenance"]
+    restart: "no"
+    command: ["bun", "run", "db:prune-artwork", "--dry-run"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://game_shelf_owner:${DATABASE_OWNER_PASSWORD:?Set DATABASE_OWNER_PASSWORD in Dokploy}@database:5432/game_shelf
+      ARTWORK_STORAGE_DIR: /app/data/artwork
+    volumes:
+      - artwork_data:/app/data/artwork
     depends_on:
       database:
         condition: service_healthy

@@ -20,6 +20,7 @@
     "db:grant-admin": "node scripts/database/grant-admin.mjs",
     "db:prune-auth-users": "node scripts/database/prune-auth-users.mjs",
     "db:backfill-artwork": "node scripts/database/backfill-artwork.mjs",
+    "db:prune-artwork": "node scripts/database/prune-artwork.mjs",
     "test:database": "node --conditions=react-server --import tsx --test tests/database/*.test.ts"
   },
   "dependencies": {
