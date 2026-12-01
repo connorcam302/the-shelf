@@ -7,7 +7,7 @@ import { useClub } from './club-provider';
 import { PanelLink } from './room-panels';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
-import { placedShelves, roomDesignOrDefault } from '@/lib/room-design';
+import { placedShelves } from '@/lib/room-design';
 import { sendRoomView } from './shelf-scene';
 
 const WIDTH_KEY = 'room-editor-width';
@@ -50,7 +50,7 @@ function RoomViewControls() {
 
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { solo, members, meId, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
+  const { solo, members, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
@@ -78,7 +78,7 @@ export default function RoomPage() {
   if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <PanelLink panel="members">See everyone’s rooms</PanelLink>.</p></section>;
 
   if (ownRoom && editingDesign) {
-    const saved = roomDesignOrDefault(rooms[meId]);
+    const saved = myRoom;
     const overScene = view === '3d';
     const expanded = width >= maxWidth() - 4;
     const frameControls = overScene && <button className="icon-button room-editor-expand" aria-label={expanded || tall ? 'Make the panel smaller' : 'Make the panel bigger'}
@@ -134,7 +134,7 @@ export default function RoomPage() {
     <div className="room-bar">
       <p>{intro}</p>
       {view === '3d' && atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
-      {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
+      {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(myRoom)}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
       {/* In 2D (reduced motion, no WebGL) there's no whole-room view, so they're always offered there. */}
       {(wholeRoom || view !== '3d') && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
         {unplaced.map(type => <button key={type} type="button" className="button secondary" disabled={busy} onClick={() => void addUnit(type)}>

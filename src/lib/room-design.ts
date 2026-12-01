@@ -657,11 +657,17 @@ export function checkRoomDesign(value: unknown): RoomDesign | string {
   return overlap ? `The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them before saving.` : design;
 }
 
-/** A saved personal room, or an empty one when there is none or it no longer validates. */
-export function roomDesignOrDefault(value: unknown): RoomDesign {
-  if (value === undefined || value === null) return EMPTY_ROOM_DESIGN;
-  const parsed = parseRoomDesign(value);
-  return typeof parsed === 'string' ? EMPTY_ROOM_DESIGN : parsed;
+/**
+ * A saved personal room. When there is none, or it no longer validates, an empty room with a unit
+ * standing for each media type in `filled`, so a member's shelves show before they've customised it.
+ */
+export function roomDesignOrDefault(value: unknown, filled: readonly MediaType[] = []): RoomDesign {
+  const parsed = value === undefined || value === null ? null : parseRoomDesign(value);
+  if (parsed && typeof parsed !== 'string') return parsed;
+  return MEDIA_TYPES.filter(type => filled.includes(type)).reduce<RoomDesign>((design, type) => {
+    const placed = addShelf(design, type);
+    return typeof placed === 'string' ? design : placed;
+  }, EMPTY_ROOM_DESIGN);
 }
 
 /** A part's colour on this piece: the owner's choice, or the original. */

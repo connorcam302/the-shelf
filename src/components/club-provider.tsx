@@ -171,10 +171,14 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   // Someone not in a club yet has no communal room: everywhere but their own room shows an empty one.
   // Parsed once per saved room, not on every render: the 3D room re-renders whenever the design's identity changes.
   const ownerRoom = roomOwnerId ? rooms[roomOwnerId] : undefined;
-  const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN, [roomOwnerId, ownerRoom, solo]);
+  /** The media types a member has something of: their shelves stand in their room until they save a design of their own. */
+  const filledFor = useCallback((memberId: string) => MEDIA_TYPES.filter(type => shelves.some(item => item.contributorId === memberId && mediaTypeOf(item) === type)), [shelves]);
+  const ownerFilled = useMemo(() => roomOwnerId ? filledFor(roomOwnerId) : [], [roomOwnerId, filledFor]);
+  const myFilled = useMemo(() => filledFor(meId), [meId, filledFor]);
+  const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom, ownerFilled) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN, [roomOwnerId, ownerRoom, ownerFilled, solo]);
   const roomDesign = editingDesign ?? savedDesign;
   /** Your own saved room, and which of your shelves stand in it. */
-  const myRoom = useMemo(() => roomDesignOrDefault(rooms[meId]), [rooms, meId]);
+  const myRoom = useMemo(() => roomDesignOrDefault(rooms[meId], myFilled), [rooms, meId, myFilled]);
 
   // Compatibility for screens about the selected media type's draw.
   const current = draws[mediaType];

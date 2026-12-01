@@ -32,7 +32,7 @@ export default function HomePage() {
     {view === '2d' && <div className="home-simple-room" aria-hidden="true">
       {MEDIA_TYPES.map(type => <div className={`home-mini-shelf media-${type}`} key={type}>
         {[0, 1].map(row => <div className="home-mini-row" key={row}>
-          {collection.filter(item => mediaTypeOf(item) === type).slice(row * 8, row * 8 + 8).map(item => <img src={item.cover} key={item.id} alt="" />)}
+          {collection.filter(item => mediaTypeOf(item) === type).slice(row * 8, row * 8 + 8).map(item => item.cover ? <img src={item.cover} key={item.id} alt="" /> : <span className="home-mini-blank" key={item.id} style={{ background: item.color }} />)}
         </div>)}
       </div>)}
     </div>}
