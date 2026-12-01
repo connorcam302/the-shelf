@@ -1000,18 +1000,28 @@ function ShadowRefresh({ design }: { design: RoomDesign }) {
   return null;
 }
 
+type SceneTypeProps = Pick<ShelfProps, 'games' | 'activeMediaType' | 'design' | 'onlyFilledShelves'>;
+const sceneTypes = (props: SceneTypeProps): readonly MediaType[] =>
+  props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
+
+/** The units actually drawn: in a furnished room, only the shelves its owner has placed. */
+function standingTypes(props: SceneTypeProps): MediaType[] {
+  const design = props.design ?? DEFAULT_ROOM_DESIGN;
+  const placed = sceneTypes(props).filter(type => !props.activeMediaType || design.shelves[type] !== undefined);
+  // In someone else's room, their units only show once something is on them.
+  return props.onlyFilledShelves ? placed.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : placed;
+}
+
 function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; onCameraState: (phase: string, x: number, zoom: number) => void }) {
   const [travelling, setTravelling] = useState(false);
   const travelChange = useCallback((moving: boolean) => { setTravelling(moving); props.onTravelChange?.(moving); }, [props.onTravelChange]);
-  const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
+  const types = sceneTypes(props);
   const active = props.activeMediaType ?? types[0];
   const design = props.design ?? DEFAULT_ROOM_DESIGN;
   // Every type has a place for the camera and light, so a unit added later doesn't move them;
   // a unit the owner hasn't added to their room uses its usual place but isn't drawn.
   const units = useMemo(() => ({ ...DEFAULT_ROOM_DESIGN.shelves, ...design.shelves }), [design.shelves]);
-  const placed = types.filter(type => !props.activeMediaType || design.shelves[type] !== undefined);
-  // In someone else's room, their units only show once something is on them.
-  const standing = props.onlyFilledShelves ? placed.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : placed;
+  const standing = standingTypes(props);
   return <>
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
       overviewInsets={props.overviewInsets} explore={props.explore} />
@@ -1058,10 +1068,14 @@ function ShelfScene(props: ShelfProps) {
   const additionalArtwork = props.activeMediaType ? [
     ...roomArtwork(props.games, props.design ?? DEFAULT_ROOM_DESIGN).map(frame => ({ id: frame.id, cover: frame.artwork.cover })),
   ] : [];
-  const loaded = props.games.reduce((count, game) => count
+  // Only what's drawn can report ready: an album with no music shelf in the room (never placed,
+  // or taken out with things still on it) is kept but not shown, and must not hold the loader.
+  const standing = standingTypes(props);
+  const shown = props.activeMediaType ? props.games.filter(game => standing.includes(mediaTypeOf(game))) : props.games;
+  const loaded = shown.reduce((count, game) => count
     + Number(assets[game.id]?.cover === game.cover) + Number(assets[game.id]?.spine === game.title),
     0) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
-  const assetCount = props.games.length * 2 + additionalArtwork.length;
+  const assetCount = shown.length * 2 + additionalArtwork.length;
   const assetsReady = loaded === assetCount;
   // Compared by content, not identity: a re-render that hands over an equal list (moving
   // furniture, resizing a panel) must not bring the loading screen back.
