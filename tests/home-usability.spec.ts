@@ -48,7 +48,12 @@ test('draft fields survive browsing, Escape, and route changes; explicit discard
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Continue recommendation', exact: true })).toBeFocused();
   await page.getByRole('navigation').getByRole('link', { name: 'Our people', exact: true }).click();
+  // Wait for the route change to land: leaving your own room closes the form, so
+  // reopening it before /people commits would be closed again as the route arrives.
+  await expect(page).toHaveURL('/people');
   await page.getByRole('button', { name: 'Continue recommendation', exact: true }).click();
+  // Continuing from someone else's page takes you back to your own room to finish.
+  await expect(page).toHaveURL('/room');
   await expect(page.getByLabel('Game title', { exact: true })).toHaveValue('My recommendation');
   await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
   await page.getByRole('button', { name: 'Add a game', exact: true }).click();

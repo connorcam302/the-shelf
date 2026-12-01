@@ -35,7 +35,9 @@ test('one scene travels through all three units and inspects film and album back
   await expect(page.locator('.game-index button')).toHaveCount(mayas('film'));
   await clickCaseSpine(page, { type: 'film', count: mayas('film'), unitX: MEDIA_UNITS.film.x });
   const film = page.getByRole('article', { name: 'Arrival box details', exact: true });
-  await expect(film).toBeVisible();
+  // The printed back turns readable once the case has spun round; at software-rendered
+  // frame rates (~300 ms a frame here) that takes several seconds, like the journeys.
+  await expect(film).toBeVisible(phase);
   await expect(film).toContainText('Denis Villeneuve');
   await expect(film).toContainText('116 min');
   await page.getByRole('button', { name: 'Next: Music', exact: true }).click();
@@ -43,13 +45,13 @@ test('one scene travels through all three units and inspects film and album back
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
   await clickCaseSpine(page, { type: 'music', count: mayas('music'), unitX: MEDIA_UNITS.music.x });
   const album = page.getByRole('article', { name: 'Dummy box details', exact: true });
-  await expect(album).toBeVisible();
+  await expect(album).toBeVisible(phase);
   await expect(album).toContainText('Portishead');
   await page.keyboard.press('Escape');
   await expect(album).toBeHidden();
   await page.getByRole('button', { name: 'Next: Games', exact: true }).click();
   await expect(scene).toHaveAttribute('data-camera-x', '0', { timeout: 15_000 });
-  await expect(scene).toHaveAttribute('data-camera-phase', 'settled');
+  await expect(scene).toHaveAttribute('data-camera-phase', 'settled', phase);
   expect(await canvas?.evaluate(element => element === document.querySelector('.scene-wrap canvas'))).toBe(true);
   expect(errors).toEqual([]);
 });

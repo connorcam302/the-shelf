@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { FURNITURE_CATALOGUE, FURNITURE_KINDS } from '../src/lib/room-design';
 
 const storageKey = 'game-shelf-demo-v1';
 const savedDesign = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').design, storageKey);
@@ -149,7 +150,11 @@ test('customising frames the room beside the panel, with furniture pictures and 
   await page.getByRole('button', { name: 'Customise your room', exact: true }).click();
   // Each piece of furniture is shown with a picture drawn from its model.
   await expect(page.getByRole('button', { name: 'Add armchair' }).locator('img')).toHaveAttribute('src', /^data:image\/png/, { timeout: 20_000 });
-  await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(6);
+  // One card per catalogue piece (the catalogue grew from six to twelve in 412064c).
+  await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(FURNITURE_KINDS.length);
+  for (const kind of FURNITURE_KINDS) {
+    await expect(page.getByRole('button', { name: `Add ${FURNITURE_CATALOGUE[kind].label.toLowerCase()}`, exact: true })).toBeVisible();
+  }
 
   // The view buttons sit in the free space left of the panel.
   const canvas = page.locator('canvas[data-explore="true"]');

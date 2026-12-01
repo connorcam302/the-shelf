@@ -16,11 +16,18 @@ test('the home room shows every shelf, enters the selected unit and keeps one ca
   await expect(scene).toHaveAttribute('data-camera-phase', 'settled', { timeout: 15000 });
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   await page.getByRole('link', { name: 'The Shelf home', exact: true }).click();
-  await expect(scene).toHaveAttribute('data-camera-phase', 'overview');
+  // The camera departs before it reaches the overview; software rendering stretches the journey.
+  await expect(scene).toHaveAttribute('data-camera-phase', 'overview', { timeout: 15000 });
+  // The month panel pops over the home room: the URL and the scene stay put.
   await page.getByRole('button', { name: `Join ${previewMonth}’s games draw` }).click();
-  await expect(page).toHaveURL('/month');
+  await expect(page.locator('#room-panel-title')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Leave the games draw' })).toBeVisible();
+  await expect(page).toHaveURL('/');
+  await expect(scene).toHaveAttribute('data-camera-phase', 'overview');
+  expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
+  // Joining is saved: after a reload the call to action says so and the panel still shows it.
   await page.reload();
+  await page.getByRole('button', { name: `You’re in. See ${previewMonth}’s draws` }).click();
   await expect(page.getByRole('button', { name: 'Leave the games draw' })).toBeVisible();
 });
 
