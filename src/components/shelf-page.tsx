@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Disc3, Film, Gamepad2, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Disc3, Film, Gamepad2, LocateFixed, Search, X } from 'lucide-react';
 import { type Game } from '@/lib/club';
 import type { NominationInput } from '@/lib/club-api';
 import { ArtworkError, uploadArtwork } from '@/lib/artwork';
@@ -166,7 +166,9 @@ export default function ShelfPage() {
         <p className="sr-only" id="shelf-keyboard-help">Use Left and Right arrow keys to choose a title, or Home and End to jump to the first and last titles.</p>
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionNotice}</p>
         <div className="shelf-toolbar"><div className="collection-label"><h2>{shelfTitle}</h2><span>{games.length} {unit.countLabel}</span></div>
-          <div className="shelf-tools">{view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}</div>
+          <div className="shelf-tools">{/* The overview is its own place in the room, so stepping back to it navigates. */}
+            {view === '3d' && !roomOwnerId && <Link id="whole-room-button" className="button secondary" href="/"><LocateFixed size={16} aria-hidden="true" />See the whole room</Link>}
+            {view === '3d' && <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button>}</div>
         </div>
         <p className="sr-only" role="status">{travelling ? `Moving to ${unit.label.toLowerCase()}` : `Viewing ${unit.label.toLowerCase()}`}</p>
         <section id="collection-search-panel" className="collection-browse" hidden={view === '3d' && !searchOpen} aria-label={`Find ${unit.singular} in the collection`}>
