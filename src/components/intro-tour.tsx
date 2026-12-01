@@ -5,7 +5,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, Compass, Minus, Plus, X } from 'lucide-react';
 import { useClub } from './club-provider';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
-import { roomDesignOrDefault } from '@/lib/room-design';
 import { INTRO_STEPS, INTRO_STEP_COUNT, drawStepState, introStepDone, introStepKey, parseIntroStep, readyShelves, type IntroFacts } from '@/lib/intro-tour';
 
 const addLabel = (type: MediaType) => type === 'music' ? 'Add an album' : `Add a ${MEDIA_UNITS[type].singular}`;
@@ -20,7 +19,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { snapshot, preview, meId, shelves, draws, rooms, minShelfItems, busy, setJoined, setMessage, openPanel, setPanel, panel, showForm, setShowForm,
-    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, addShelfToRoom } = useClub();
+    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, addShelfToRoom, myRoom } = useClub();
   const [step, setStep] = useState(() => {
     try { return parseIntroStep(sessionStorage.getItem(introStepKey(meId))); } catch { return 0; }
   });
@@ -137,7 +136,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
       title = 'Make the room yours';
       body = facts.customised ? <>Your room has your own touch. You can change the walls, floor and furniture any time from <strong>Customise your room</strong>.</>
         : <>Choose the wall and floor colours and move the furniture around on a floor plan. Optional, but it’s what friends see when they drop by.</>;
-      extra = <div className="intro-tour-actions-inline"><button type="button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}>Customise your room</button></div>;
+      extra = <div className="intro-tour-actions-inline"><button type="button" className="button secondary" onClick={() => setEditingDesign(myRoom)}>Customise your room</button></div>;
       break;
     case 'friends':
       title = 'The communal shelf and your friends';
