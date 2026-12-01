@@ -1,9 +1,8 @@
-import { ORGANIZER_ACTIONS, parseClubAction, invitationLink, type ClubAction } from '@/lib/club-api';
-import { getSiteOrigin } from '@/lib/auth/config';
+import { ORGANIZER_ACTIONS, parseClubAction, type ClubAction } from '@/lib/club-api';
 import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
   setDrawParticipation, updateProgress } from '@/server/club-repository';
-import { createInvitation, finishIntro, getClubSnapshot, getPersonalSnapshot, revokeInvitation } from '@/server/club-membership';
+import { finishIntro, getClubSnapshot, getPersonalSnapshot, resetJoinCode } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
@@ -37,14 +36,9 @@ export async function GET() {
   catch (error) { return errorResponse(error); }
 }
 
-async function perform(memberId: string, action: ClubAction): Promise<{ invitationUrl?: string }> {
+async function perform(memberId: string, action: ClubAction): Promise<void> {
   switch (action.action) {
-    case 'invite': {
-      const origin = getSiteOrigin();
-      if (!origin) throw new ClubDataError('The site address isn’t configured.', 503);
-      return { invitationUrl: invitationLink(origin, await createInvitation(memberId)) };
-    }
-    case 'revoke-invitation': await revokeInvitation(memberId, action.invitationId); break;
+    case 'reset-join-code': await resetJoinCode(memberId); break;
     case 'create-draw': await createDraw(memberId, action.mediaType); break;
     case 'cancel-draw': await cancelDraw(memberId, action.mediaType); break;
     case 'finish-intro': await finishIntro(memberId); break;
@@ -70,7 +64,6 @@ async function perform(memberId: string, action: ClubAction): Promise<{ invitati
       break;
     }
   }
-  return {};
 }
 
 export async function POST(request: Request) {
@@ -82,14 +75,14 @@ export async function POST(request: Request) {
   if (body instanceof Response) return body;
   const action = parseClubAction(body);
   if (typeof action === 'string') return json({ error: action }, 400);
-  if (!actor.inClub && !PERSONAL_ACTIONS.has(action.action)) return json({ error: 'This account isn’t in a club yet. Ask a club admin for an invitation.' }, 403);
+  if (!actor.inClub && !PERSONAL_ACTIONS.has(action.action)) return json({ error: 'This account isn’t in a club yet. Ask a club organizer for the join code.' }, 403);
   try {
     if (ORGANIZER_ACTIONS.has(action.action)) {
       // Checked here for a clear response; RLS enforces the same rule independently.
       const { me } = await getClubSnapshot(actor.memberId);
       if (me.role !== 'organizer') return json({ error: 'Only an organizer can do that.' }, 403);
     }
-    const result = await perform(actor.memberId, action);
-    return json({ ...result, snapshot: await snapshotFor(actor) });
+    await perform(actor.memberId, action);
+    return json({ snapshot: await snapshotFor(actor) });
   } catch (error) { return errorResponse(error); }
 }

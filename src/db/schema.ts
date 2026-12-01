@@ -178,6 +178,13 @@ export const invitations = gameShelf.table('invitations', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
 });
 
+/** Each club's permanent join code (019). Readable by the club's organizers only; written only by owner functions. */
+export const clubJoinCodes = gameShelf.table('club_join_codes', {
+  clubId: uuid('club_id').primaryKey(),
+  code: text('code').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Pairings from each draw's recent earlier draws of the same media type, limited by clubs.pairing_history_rounds (008). */
 export const recentPairings = gameShelf.view('recent_pairings', {
   drawId: uuid('draw_id').notNull(),

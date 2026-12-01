@@ -25,7 +25,7 @@ The unconfigured development preview (no Google credentials) still uses browser-
 
 ## Starting a club
 
-Anyone signed in who isn't in a club yet can start one from the home page (**Start a club**) and becomes its organizer. `game_shelf_private.create_club` (migration 018) resolves the person from the verified session, refuses anyone already in a club, and creates the club and organizer membership together; the runtime still can't insert clubs or memberships directly. Members of the new club still join only by invitation.
+Anyone signed in who isn't in a club yet can start one from the home page (**Start a club**) and becomes its organizer. `game_shelf_private.create_club` (migration 018) resolves the person from the verified session, refuses anyone already in a club, and creates the club and organizer membership together; the runtime still can't insert clubs or memberships directly. Members of the new club join with its join code (below).
 
 ## Bootstrapping a club from the command line
 
@@ -39,7 +39,7 @@ It creates the club if none exists (or use `--club <id>`; it refuses to guess wh
 
 To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
 
-The organizer then invites members from **Members → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
+The organizer then shares the club's **join code** from **Members** (shown as `XXXX-XXXX`, with a `/join#XXXX-XXXX` link that fills it in). Every club has one, made when the club is. It doesn't expire and works for any number of people, so share it only with people you want in the club. **Make a new code** replaces it, and the old code and its links stop working. People join at `/join`, choose their platforms and become members; an account already in a club can't join another. Admins can still issue single-use, expiring member or organizer links from **/admin → People & access**, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
@@ -152,7 +152,7 @@ When adding or changing a column, add a SQL migration and update the Drizzle map
 There is no Drizzle Kit migration or `push` workflow: the existing migration history and checksums are preserved.
 The migration and role-provisioning scripts continue to use `pg` directly for database administration.
 
-Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from accepting an invitation through `game_shelf_private.accept_invitation()`, which runs as the owner and re-verifies the Better Auth session inside the transaction.
+Application members cannot create identities, grant themselves membership or promote themselves to organizer. Membership comes only from owner-defined functions that re-verify the Better Auth session inside the transaction: `create_club()`, `join_club()` (a club's join code) and `accept_invitation()` (owner and admin links).
 `withActor()` passes a typed Drizzle transaction to its callback and uses the same pooled connection for the runtime-role check, transaction-local actor setting, all queries and `COMMIT`/`ROLLBACK`; actor state is not reused for the next request.
 Use that callback's transaction for every member query. Round-state reads use repeatable-read isolation, and draws hold the round's row lock until the complete draw commits.
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
@@ -315,3 +315,13 @@ Rooms, shelves and uploaded artwork belong to people, not clubs, so one person k
 `013_carry_over_participants.sql` starts each new draw with everyone from the club's previous draw of the same type who is still a member and whose shelf meets the minimum (`carry_over_participants`, organizer-only, called by `createDraw()`). They can leave before it starts.
 
 `014_share_from_participants.sql` removes the organizer's share setting. Each person puts in one item per person in the draw, at least five and at most 40 (`drawShare()` in `src/lib/club-api.ts`). `replace_draw_picks` works it out from the participant count on every re-selection and stores it in `draws.per_member`; the runtime can no longer update that column.
+
+## Join codes (019)
+
+`019_join_codes.sql` replaces organizers' single-use member invitations with one permanent join code per club, in `game_shelf.club_join_codes`. Codes are eight characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0, O, 1 or I), generated inside PostgreSQL from `gen_random_uuid()`'s random bytes. Every existing club gets one, and a trigger gives every new club one, however it is created.
+
+- **Reading.** RLS shows a club's code to its organizers only; the snapshot's `joinCode` is `null` for members.
+- **Replacing.** `reset_join_code(club)` (organizer only, checked inside the function) swaps in a new code. The runtime has no write access to the table.
+- **Joining.** `join_club(session_token, code, platforms)` resolves the person from the verified session (`session_person`), accepts the code in any case and with spaces or dashes, and returns `joined`, `already_member`, `in_other_club`, `unauthenticated` or `invalid`. It takes the same per-person lock as `create_club`, so one account can't end up in two clubs. Codes only ever make members.
+- **Invitations.** Organizers can no longer insert invitations (the runtime's insert policy and grant are dropped). Owner bootstrap and admin-desk links (`accept_invitation`) are unchanged, including organizer links; links organizers made earlier keep working until they expire.
+

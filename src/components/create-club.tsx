@@ -30,7 +30,7 @@ export default function CreateClub() {
   if (!open) return <button type="button" id="start-club-button" className="button secondary" onClick={() => setOpen(true)}>Start a club</button>;
   return <form className="invite-form create-club-form" onSubmit={create} aria-labelledby="create-club-title">
     <h2 id="create-club-title">Start a club</h2>
-    <p>You’ll be its organizer: you invite friends from Members and open each draw.</p>
+    <p>You’ll be its organizer: you share the club’s join code from Members and open each draw.</p>
     <label className="create-club-name">Club name
       <input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus autoComplete="off" />
     </label>

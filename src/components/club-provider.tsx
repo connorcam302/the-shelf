@@ -496,12 +496,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     return true;
   }
 
-  async function createInvitation(): Promise<string | null> {
-    return (await send({ action: 'invite' }))?.invitationUrl ?? null;
-  }
-
-  async function revokeInvitation(invitationId: string): Promise<boolean> {
-    return !!await send({ action: 'revoke-invitation', invitationId });
+  /** Organizer only: a new join code; the old code and its links stop working. */
+  async function resetJoinCode(): Promise<boolean> {
+    return !!await send({ action: 'reset-join-code' });
   }
 
   function clearDraft() { setDraft(emptyDraft(mediaType)); }
@@ -543,7 +540,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    createInvitation, revokeInvitation, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

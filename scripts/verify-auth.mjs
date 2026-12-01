@@ -147,10 +147,12 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible(), true);
   assert.equal(await page.locator('.game-case, .room-world, .member-list').count(), 0);
   await page.screenshot({ path: '.impeccable/review/auth/not-member-desktop.png', fullPage: true });
+  const organizerInvitationReuse = async () => (await acceptPost({ token: organizerToken })).json();
   const clubPost = (data, headers = {}) => context.request.post('/api/club', {
     headers: { Origin: baseUrl, 'Content-Type': 'application/json', ...headers }, data: typeof data === 'string' ? data : JSON.stringify(data), maxRedirects: 0,
   });
   const acceptPost = data => context.request.post('/api/invitations/accept', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: JSON.stringify(data) });
+  const joinPost = data => context.request.post('/api/join', { headers: { Origin: baseUrl, 'Content-Type': 'application/json' }, data: JSON.stringify(data) });
   assert.equal((await context.request.get('/api/club')).status(), 403);
   assert.equal((await clubPost({ action: 'join', actorId: '00000000-0000-4000-8000-000000000100' })).status(), 403);
   // A valid session reaches request validation; an anonymous request was 401.
@@ -176,14 +178,14 @@ try {
   assert.equal(alex.role, 'organizer');
   assert.deepEqual(alex.platforms, ['PC', 'Switch']);
   assert.equal((await acceptPost({ token: organizerToken })).status(), 200, 'Accepting again as the same member is harmless.');
-  await page.getByRole('button', { name: 'Create invitation link', exact: true }).click();
-  const memberLink = new URL(await page.getByLabel('New invitation link', { exact: true }).inputValue());
-  assert.equal(memberLink.origin, publicOrigin);
-  assert.equal(memberLink.pathname, '/invite');
-  const memberToken = memberLink.hash.slice(1);
-  assert.match(memberToken, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal((await owner.query('SELECT * FROM game_shelf.invitations WHERE token_hash = $1', [createHash('sha256').update(memberToken).digest('hex')])).rowCount, 1);
-  assert.ok(!serverLog.includes(organizerToken) && !serverLog.includes(memberToken), 'Invitation tokens never reach server logs.');
+  // Organizers share the club's permanent join code, or a link carrying it.
+  const memberLink = new URL(await page.getByLabel('Join link', { exact: true }).inputValue());
+  assert.equal(memberLink.origin, new URL(page.url()).origin);
+  assert.equal(memberLink.pathname, '/join');
+  const joinCode = memberLink.hash.slice(1);
+  assert.match(joinCode, /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
+  assert.equal((await owner.query('SELECT * FROM game_shelf.club_join_codes WHERE code = $1', [joinCode.replace('-', '')])).rowCount, 1);
+  assert.ok(!serverLog.includes(organizerToken) && !serverLog.includes(joinCode), 'Invitation tokens and join codes never reach server logs.');
   const opened = await clubPost({ action: 'create-draw', mediaType: 'game' });
   assert.equal(opened.status(), 200, await opened.text());
   const nominate = (title, platforms, extra = {}) => clubPost({ action: 'add-item', ...extra, item: { title, mediaType: 'game', cover: '', platforms, hours: 6, note: 'A verification favourite.', color: '#405b4e', ...extra } });
@@ -202,8 +204,10 @@ try {
   // A second account accepts the organizer's link, then tries to act as someone else.
   await page.waitForLoadState('networkidle');
   await context.addCookies([await sessionCookie('member-two', 'Jamie Doe')]);
-  await page.goto(`/invite${memberLink.hash}`);
-  await page.getByRole('button', { name: 'Accept invitation', exact: true }).click();
+  await page.goto(`/join${memberLink.hash}`);
+  assert.equal(await page.getByLabel('Join code', { exact: true }).inputValue(), joinCode, 'The link fills in the code.');
+  assert.equal(new URL(page.url()).hash, '', 'The join code is removed from the address bar.');
+  await page.getByRole('button', { name: 'Join club', exact: true }).click();
   await page.waitForURL(url => new URL(url).pathname === '/');
   const jamie = await memberRow('Jamie Doe');
   assert.equal(jamie.role, 'member');
@@ -213,14 +217,14 @@ try {
   assert.deepEqual(picks.map(row => row.owner_id), [alex.id, jamie.id], 'The owner always comes from the session.');
   assert.equal((await clubPost({ action: 'remove-item', itemId: picks[0].id, actorId: alex.id })).status(), 409);
   assert.equal((await owner.query('SELECT * FROM game_shelf.shelf_items WHERE id = $1', [picks[0].id])).rowCount, 1);
-  for (const action of [{ action: 'draw', mediaType: 'game' }, { action: 'invite' }, { action: 'create-draw', mediaType: 'film' }, { action: 'cancel-draw', mediaType: 'game' }]) {
+  for (const action of [{ action: 'draw', mediaType: 'game' }, { action: 'reset-join-code' }, { action: 'create-draw', mediaType: 'film' }, { action: 'cancel-draw', mediaType: 'game' }]) {
     const denied = await clubPost({ ...action, actorId: alex.id, role: 'organizer' });
     assert.equal(denied.status(), 403, JSON.stringify(action));
   }
   const { snapshot: jamieView } = await (await context.request.get('/api/club')).json();
   assert.equal(jamieView.me.id, jamie.id);
   assert.equal(jamieView.me.role, 'member');
-  assert.equal(jamieView.invitations, null);
+  assert.equal(jamieView.joinCode, null);
   assert.equal((await clubPost({ action: 'join' }, { Origin: 'https://evil.example' })).status(), 403);
   assert.equal((await clubPost({ action: 'join' }, { 'Sec-Fetch-Site': 'cross-site' })).status(), 403);
   assert.equal((await clubPost(JSON.stringify({ action: 'join' }), { 'Content-Type': 'text/plain' })).status(), 415);
@@ -233,7 +237,9 @@ try {
   // Single use, expiry and invalid tokens, for a third account.
   await page.waitForLoadState('networkidle');
   await context.addCookies([await sessionCookie('member-three', 'Robin Late')]);
-  assert.deepEqual(await (await acceptPost({ token: memberToken })).json(), { status: 'used', error: 'This invitation has already been used. Ask the organizer for a new one.' });
+  assert.equal((await organizerInvitationReuse()).status, 'used');
+  assert.equal((await joinPost({ code: 'ZZZZ-ZZZZ' })).status(), 404);
+  assert.equal((await joinPost({ code: joinCode, platforms: ['Dreamcast'] })).status(), 400);
   const expiredToken = randomBytes(32).toString('base64url');
   await owner.query(`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, created_at, expires_at)
     SELECT club_id, $1, user_id, now() - interval '8 days', now() - interval '1 day' FROM game_shelf.memberships WHERE user_id = $2`, [createHash('sha256').update(expiredToken).digest('hex'), alex.id]);
@@ -241,10 +247,9 @@ try {
   assert.equal(expired.status(), 410);
   assert.equal((await expired.json()).status, 'expired');
   assert.equal((await acceptPost({ token: randomBytes(32).toString('base64url') })).status(), 404);
-  assert.equal((await acceptPost({ token: memberToken, platforms: ['Dreamcast'] })).status(), 400);
   await page.goto('/members');
   await page.getByRole('heading', { name: 'You’re not a member yet', exact: true }).waitFor();
-  console.log('PASS: invitations are single use, expire and reject unknown tokens.');
+  console.log('PASS: invitations are single use, expire and reject unknown tokens; unknown join codes are refused.');
 
   // The organizer starts the draw; the assignment is there to unwrap on the next visit.
   await page.waitForLoadState('networkidle');

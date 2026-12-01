@@ -72,7 +72,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   // Wait until the view has settled, so the panel pops over the room rather than navigating in 3D.
   const viewSettled = view === (webgl && !reducedMotion ? '3d' : '2d');
   useEffect(() => {
-    if (mode !== 'club' || !ready || !viewSettled || tourOpen || !unopened || !unopenedId || pathname === '/invite' || pathname === '/admin') return;
+    if (mode !== 'club' || !ready || !viewSettled || tourOpen || !unopened || !unopenedId || pathname === '/invite' || pathname === '/join' || pathname === '/admin') return;
     try {
       if (localStorage.getItem(revealShownKey(unopenedId))) return;
       localStorage.setItem(revealShownKey(unopenedId), '1');
@@ -99,8 +99,8 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   const panelClass = (id: RoomPanelId) => `room-panel ${ROOM_PANELS[id].className} ${scenePresentation ? 'is-revealing' : ''} ${scenePresentation?.inspectedId || scenePresentation?.teasedId ? 'is-presenting-case' : ''} ${scenePresentation?.inspectedId && scenePresentation.face === 'back' ? 'is-reading-back' : ''}`;
   const Overlay = overlay ? PANEL_CONTENT[overlay] : null;
 
-  // Sign-in, invitations and the not-a-member gate render their own page, with no club data.
-  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
+  // Sign-in, invitations, joining and the not-a-member gate render their own page, with no club data.
+  if (pathname === '/invite' || pathname === '/join' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
   // Someone not in a club yet has only their own room, at /room; everywhere else is the gate,
   // shown over a blank room like the sign-in page.
   if (solo && pathname !== '/room') return immersive ? <GateOverRoom>{children}</GateOverRoom> : <>{children}</>;
