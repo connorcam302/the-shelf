@@ -14,8 +14,7 @@ import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
 /** Places in the room are routes; panels pop over whichever place is showing (see room-panels). */
 const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] = [
-  { href: '/', label: 'The room' },
-  { href: '/collection', label: 'Communal shelf' },
+  { href: '/collection', label: 'Common room' },
   { href: '/room', label: 'Your room' },
   { panel: 'draws' },
   { panel: 'members' },
@@ -56,7 +55,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${unit.singular}`;
   const roomOwner = members.find(member => member.id === roomOwnerId);
   const routePanel = panelForPath(pathname);
-  const pageTitle = routePanel ? ROOM_PANELS[routePanel].title : roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The communal shelf';
+  const pageTitle = routePanel ? ROOM_PANELS[routePanel].title : roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The common room';
 
   const home = pathname === '/';
   const immersive = view === '3d';

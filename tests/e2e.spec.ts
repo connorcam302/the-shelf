@@ -278,7 +278,7 @@ test('monthly reveal teases spine-out cases and reveals the saved assignment', a
 test('skipping and leaving a reveal never rerolls the draw', async ({ page }) => {
   const assignments = await prepareAnimatedDraw(page);
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'Communal shelf', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Common room', exact: true }).click();
   await expect(page.locator('.monthly-reveal')).toBeHidden();
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   // Leaving mid-sequence normally returns to an unopened reveal, but a slow route

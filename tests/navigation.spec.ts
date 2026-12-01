@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const routes = [
-  { path: '/collection', label: 'Communal shelf', heading: 'The communal shelf', title: 'The communal shelf | The Shelf' },
+  { path: '/collection', label: 'Common room', heading: 'The common room', title: 'The common room | The Shelf' },
   { path: '/room', label: 'Your room', heading: 'Your room', title: 'Your room | The Shelf' },
   { path: '/draws', label: 'Draws', heading: 'Draws', title: 'Draws | The Shelf' },
   { path: '/members', label: 'Members', heading: 'Members', title: 'Members | The Shelf' },
