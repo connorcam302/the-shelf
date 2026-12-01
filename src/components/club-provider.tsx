@@ -429,7 +429,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (!localMode) return;
     setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds) }));
     setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
-    setMessage('Demo draw reset. Your shelves and notes are still saved.');
+    setMessage('Draw reset. Your shelves and notes are still saved.');
   }
 
   /** Swaps an assignment the member has already played, watched or heard for another from the same person. */

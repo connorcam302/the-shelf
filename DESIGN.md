@@ -195,7 +195,7 @@ components:
 
 Warm paper, quiet forest green, and walnut shelving create a familiar place for a small group of friends. Real game covers supply the strongest color; the surrounding interface feels calm, personal, and lived in. Small serif headings give the collection a literary warmth while readable sans controls keep joining, recommending, and revealing straightforward.
 
-Physical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The ordinary Simple view uses cream surfaces and fine dividers. The complete semantic 2D shelf is an equal way to use the product; reduced motion selects it and removes transitions. This documents the implemented local prototype, whose sample friends and device-local state are labeled in the interface.
+Physical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The ordinary Simple view uses cream surfaces and fine dividers. The complete semantic 2D shelf is an equal way to use the product; reduced motion selects it and removes transitions. In the local development preview, sample friends and device-local state are labeled in the interface.
 
 The admin surface translates the same materials into a quieter operations desk: a deep forest rail frames warm paper, walnut dividers give dense records structure, and serif headings preserve the product voice without decorative eyebrow kickers. Access and round readiness stay explicit in compact rows, badges, counts, and plain-language labels.
 
@@ -363,7 +363,7 @@ Draw feedback is inline so no notification covers Unwrap or Skip. Once revealed,
 
 ### Feedback
 
-In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. Keep the visible demo banner and contextual preview wording; visual documentation must not imply accounts, invitations, or shared persistence already exist.
+In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. In the local development preview only, keep the preview banner and contextual preview wording so sample data is never mistaken for a real club.
 
 ### Admin Operations Desk
 

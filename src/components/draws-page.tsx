@@ -193,7 +193,7 @@ function NewDraw({ type }: { type: MediaType }) {
   const noun = NOUN[type], unit = MEDIA_UNITS[type];
   return <form className="draw-card draw-new" onSubmit={async event => {
     event.preventDefault();
-    if (await createDraw(type)) setMessage(preview ? 'A new demo draw is open.' : `The ${unit.label.toLowerCase()} draw is open. Copy its link and share it with everyone.`);
+    if (await createDraw(type)) setMessage(preview ? 'A new preview draw is open.' : `The ${unit.label.toLowerCase()} draw is open. Copy its link and share it with everyone.`);
   }}>
     <h3>New {unit.label.toLowerCase()} draw</h3>
     <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone from the last {unit.label.toLowerCase()} draw is already in, and can leave before it starts. Everyone in puts one {noun.one} from their shelf for each person in the draw, and at least {DRAW_SHARE_MINIMUM}, then gets {noun.a} from someone else’s shelf.</p>
