@@ -32,7 +32,8 @@ export async function resolveSessionMember(sessionToken: string): Promise<string
   });
 }
 
-export type AcceptStatus = 'accepted' | 'already_member' | 'unauthenticated' | 'invalid' | 'expired' | 'used';
+/** wrong_account (013): a sign-in link for one member, opened with a Google account linked to someone else. */
+export type AcceptStatus = 'accepted' | 'already_member' | 'unauthenticated' | 'invalid' | 'expired' | 'used' | 'wrong_account';
 
 export const hashInvitationToken = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
 export const newInvitationToken = () => randomBytes(32).toString('base64url');

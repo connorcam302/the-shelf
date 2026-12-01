@@ -8,6 +8,8 @@ export type AdminAction =
   | { action: 'update-member'; clubId: string; memberId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }
   | { action: 'link-member'; memberId: string; accountId: string | null }
   | { action: 'remove-member'; clubId: string; memberId: string }
+  | { action: 'restore-member'; clubId: string; memberId: string }
+  | { action: 'create-member-invitation'; clubId: string; memberId: string; days: number }
   | { action: 'create-round'; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string; maxNominations: number }
   | { action: 'create-invitation'; clubId: string; role: 'organizer' | 'member'; days: number }
   | { action: 'revoke-invitation'; invitationId: string }
@@ -43,9 +45,15 @@ export function parseAdminAction(value: unknown): AdminAction | string {
       if (!memberId || (body.accountId !== null && body.accountId !== '' && !accountId)) return 'Choose a member and a verified account.';
       return { action: 'link-member', memberId, accountId };
     }
-    case 'remove-member': {
+    case 'remove-member': case 'restore-member': {
       const clubId = id(body.clubId), memberId = id(body.memberId);
-      return clubId && memberId ? { action: 'remove-member', clubId, memberId } : 'Choose a club member.';
+      return clubId && memberId ? { action: body.action, clubId, memberId } : 'Choose a club member.';
+    }
+    case 'create-member-invitation': {
+      const clubId = id(body.clubId), memberId = id(body.memberId);
+      const days = body.days === undefined ? 7 : Number.isInteger(body.days) && Number(body.days) >= 1 && Number(body.days) <= 30 ? Number(body.days) : null;
+      if (!clubId || !memberId || !days) return 'Choose a club member and 1–30 days.';
+      return { action: 'create-member-invitation', clubId, memberId, days };
     }
     case 'create-round': {
       const clubId = id(body.clubId), title = text(body.title, 100);

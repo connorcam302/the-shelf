@@ -187,6 +187,8 @@ export const invitations = gameShelf.table('invitations', {
   acceptedBy: uuid('accepted_by'),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** A sign-in link for one existing club user (013). Not readable by the runtime: never select it. */
+  forUserId: uuid('for_user_id'),
 });
 
 /** Pairings from each draw's recent earlier draws of the same media type, limited by clubs.pairing_history_rounds (008). */

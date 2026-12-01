@@ -107,16 +107,25 @@ test('database draws avoid recent pairings within each club’s configured windo
     await t.test('the history view honours row-level security and the club window', async () => {
       const may = await openRound(5);
       const mayDraw = await gameDraw(may.id);
+      // Draws are private until reveal, for organizers too (013); open rounds never contribute history.
+      assert.equal((await withActor(alice, transaction => transaction.select().from(recentPairings))).length, 0);
+      assert.equal((await withActor(bob, transaction => transaction.select().from(recentPairings))).length, 0);
+      assert.equal((await withActor(outsider, transaction => transaction.select().from(recentPairings))).length, 0);
+      // The shelf builder and the organizer's draw still get the club's history (draw_pairing_history).
+      const history = async () => (await withActor(alice, transaction => transaction.execute<{ rounds_ago: number }>(
+        sql`SELECT rounds_ago FROM game_shelf_private.draw_pairing_history(${mayDraw})`))).rows.map(row => row.rounds_ago).sort();
+      assert.deepEqual(await history(), [1, 1, 1]);
+      await setPairingHistoryRounds(alice, club, 3);
+      assert.deepEqual(await history(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
+      await setPairingHistoryRounds(alice, club, 1);
+      await owner!.query("UPDATE game_shelf.rounds r SET submission_deadline=now()-interval '2 days', reveal_at=now()-interval '1 day' WHERE club_id=$1 AND EXISTS (SELECT FROM game_shelf.draws d WHERE d.round_id = r.id AND d.status = 'drawn')", [club]);
+      // Once revealed, organizers read the club's pairings through the view, within the window.
       const forOrganizer = await withActor(alice, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.equal(forOrganizer.length, 3);
       assert.ok(forOrganizer.every(row => row.roundsAgo === 1));
       await setPairingHistoryRounds(alice, club, 3);
       const wider = await withActor(alice, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.deepEqual(wider.map(row => row.roundsAgo).sort(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
-      // Draws are private until reveal; open rounds never contribute history.
-      assert.equal((await withActor(bob, transaction => transaction.select().from(recentPairings))).length, 0);
-      assert.equal((await withActor(outsider, transaction => transaction.select().from(recentPairings))).length, 0);
-      await owner!.query("UPDATE game_shelf.rounds r SET submission_deadline=now()-interval '2 days', reveal_at=now()-interval '1 day' WHERE club_id=$1 AND EXISTS (SELECT FROM game_shelf.draws d WHERE d.round_id = r.id AND d.status = 'drawn')", [club]);
       const forBob = await withActor(bob, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.equal(forBob.length, 3);
       assert.ok(forBob.every(row => row.recipientId === bob));

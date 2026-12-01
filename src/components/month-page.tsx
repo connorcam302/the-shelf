@@ -121,7 +121,7 @@ function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: s
 }
 
 function DrawPanel({ draw }: { draw: DrawView }) {
-  const { preview, members, meId, setJoined, runDraw, resetDraw, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage,
+  const { preview, members, memberOf, nameOf, meId, setJoined, runDraw, resetDraw, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage,
     round, roundName, isOrganizer, busy, view, webgl, reducedMotion, shelves } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
@@ -135,7 +135,8 @@ function DrawPanel({ draw }: { draw: DrawView }) {
   const joined = draw.participantIds.includes(meId);
   const participants = members.filter(member => draw.participantIds.includes(member.id));
   const myItem = draw.picks.find(pick => pick.id === draw.assignment?.gameId);
-  const contributor = members.find(member => member.id === myItem?.contributorId)?.name ?? 'a friend';
+  // A contributor an administrator removed after the draw is named as a former member.
+  const contributor = nameOf(myItem?.contributorId);
   const animatedReveal = view === '3d' && webgl && !reducedMotion;
   const ownCount = shelves.filter(item => item.contributorId === meId && mediaTypeOf(item) === type).length;
   const canDraw = preview ? joined && participants.length >= 2 : isOrganizer && participants.length >= 2;
@@ -219,7 +220,7 @@ function DrawPanel({ draw }: { draw: DrawView }) {
     {draw.status === 'drawn' && !draw.revealPending && draw.reviews.some(review => review.reviewerId !== meId) && <section className="club-reviews" aria-labelledby={`club-reviews-${type}`}>
       <h3 id={`club-reviews-${type}`}>What the club thought</h3>
       {draw.reviews.filter(review => review.reviewerId !== meId).map(review => <ReviewCard key={review.assignmentId} review={review}
-        reviewer={members.find(member => member.id === review.reviewerId)} item={draw.picks.find(pick => pick.id === review.pickId)} />)}
+        reviewer={memberOf(review.reviewerId)} item={draw.picks.find(pick => pick.id === review.pickId)} />)}
     </section>}
     {preview && draw.status === 'drawn' && <button className="text-button reset-button" onClick={() => resetDraw(type)}>Reset demo {unit.label.toLowerCase()} draw</button>}
   </div>;

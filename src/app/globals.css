@@ -1117,6 +1117,17 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 .admin-remove-member { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .admin-remove-member p { margin: 0 0 10px; max-width: 60ch; }
 .admin-remove-member .text-button { display: inline-flex; align-items: center; gap: 6px; }
+.admin-member-signin { grid-column: 1 / -1; display: grid; gap: 10px; justify-items: start; }
+.admin-member-signin p { margin: 0; max-width: 60ch; }
+.admin-member-signin .admin-field, .admin-member-signin input { width: 100%; font-size: 12px; }
+.admin-former-members { margin-top: 28px; }
+.admin-former-members > p { margin: 0 0 12px; max-width: 64ch; color: var(--muted); }
+.admin-former-members ul { list-style: none; margin: 0; padding: 0; }
+.admin-former-members li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.admin-former-members li > div { display: flex; flex-direction: column; min-width: 0; }
+.admin-former-members small { margin-top: 3px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-former-members .button { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) { .admin-former-members li { grid-template-columns: 40px minmax(0, 1fr); } .admin-former-members li .button { grid-column: 1 / -1; } }
 /*
  * Compact phone header and panels that use the screen.
  * Header tabs stay on one line: on phones they show short labels (the full label is the accessible name).

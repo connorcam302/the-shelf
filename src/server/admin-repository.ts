@@ -16,6 +16,8 @@ export type AdminMember = {
   /** The signed-in administrator's own membership (012), which they can't remove. */
   isSelf?: boolean;
 };
+/** A member an administrator removed (012), who can be restored (013). */
+export type AdminFormerMember = Omit<AdminMember, 'isSelf'> & { leftAt: string };
 export type AdminRound = {
   id: string; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string;
   maxNominations: number; status: 'open' | 'drawn' | 'archived'; participantCount: number;
@@ -25,8 +27,12 @@ export type AdminAccount = { accountId: string; email: string; name: string; lin
 export type AdminInvitation = {
   id: string; clubId: string; role: 'organizer' | 'member'; createdAt: string; expiresAt: string;
   acceptedBy: string | null; acceptedAt: string | null; revokedAt: string | null;
+  /** A sign-in link for this one existing member (013), or null for an ordinary invitation. */
+  forUserId?: string | null;
 };
-export type AdminSnapshot = { clubs: AdminClub[]; members: AdminMember[]; rounds: AdminRound[]; accounts: AdminAccount[]; invitations: AdminInvitation[] };
+export type AdminSnapshot = {
+  clubs: AdminClub[]; members: AdminMember[]; formerMembers: AdminFormerMember[]; rounds: AdminRound[]; accounts: AdminAccount[]; invitations: AdminInvitation[];
+};
 
 const platformArray = (platforms: string[]) => sql`ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(platforms)}::jsonb))`;
 
@@ -44,7 +50,7 @@ export async function isAdminSession(sessionToken: string): Promise<boolean> {
 
 export async function getAdminSnapshot(sessionToken: string): Promise<AdminSnapshot> {
   const snapshot = await call<AdminSnapshot>(sql`SELECT game_shelf_private.admin_snapshot(${sessionToken}) AS result`);
-  return snapshot ?? { clubs: [], members: [], rounds: [], accounts: [], invitations: [] };
+  return { clubs: [], members: [], formerMembers: [], rounds: [], accounts: [], invitations: [], ...snapshot };
 }
 
 export async function createAdminMember(sessionToken: string, input: { clubId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }) {
@@ -79,6 +85,27 @@ export async function createAdminInvitation(sessionToken: string, input: { clubI
   await call(sql`SELECT game_shelf_private.admin_create_invitation(${sessionToken}, ${input.clubId}::uuid, ${hashInvitationToken(token)},
     ${input.role}, ${input.days}) AS result`);
   return token;
+}
+
+/**
+ * A single-use sign-in link for one club member without a linked Google account (013): accepting
+ * it links the signed-in account to that existing member, keeping their history, and restores
+ * them if they are a former member. Returns the raw token once.
+ */
+export async function createAdminMemberInvitation(sessionToken: string, input: { clubId: string; memberId: string; days: number }): Promise<string> {
+  const token = newInvitationToken();
+  await call(sql`SELECT game_shelf_private.admin_create_member_invitation(${sessionToken}, ${input.clubId}::uuid, ${input.memberId}::uuid,
+    ${hashInvitationToken(token)}, ${input.days}) AS result`);
+  return token;
+}
+
+/**
+ * Restores a removed member (admin_restore_member, 013): the same club user is a current member
+ * again, with their history, shelves and room. Returns whether they still have a linked Google
+ * account; if not, link one or send them a sign-in link (createAdminMemberInvitation).
+ */
+export async function restoreAdminMember(sessionToken: string, input: { clubId: string; memberId: string }): Promise<boolean> {
+  return (await call<boolean>(sql`SELECT game_shelf_private.admin_restore_member(${sessionToken}, ${input.clubId}::uuid, ${input.memberId}::uuid) AS result`)) === true;
 }
 
 export async function revokeAdminInvitation(sessionToken: string, invitationId: string) {

@@ -11,7 +11,7 @@ const DATE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
 const ShortDate = ({ value }: { value: string }) => <LocalTime value={value} options={DATE} />;
 
 function Invitations() {
-  const { snapshot, members, createInvitation, revokeInvitation, busy, setMessage } = useClub();
+  const { snapshot, nameOf, createInvitation, revokeInvitation, busy, setMessage } = useClub();
   const [link, setLink] = useState('');
   const invitations = snapshot?.invitations ?? [];
   const pendingInvitations = invitations.filter(invitation => invitation.status === 'pending');
@@ -33,7 +33,7 @@ function Invitations() {
     {invitations.length > 0 && <ul className="invitation-list" aria-label="Recent invitations">{invitations.map(invitation => <li key={invitation.id}>
       <span>Created <ShortDate value={invitation.createdAt} /></span>
       <span className={`invitation-status ${invitation.status}`}>{invitation.status === 'pending' ? <>Pending · expires <ShortDate value={invitation.expiresAt} /></>
-        : invitation.status === 'accepted' ? `Accepted${invitation.acceptedBy ? ` by ${members.find(member => member.id === invitation.acceptedBy)?.name ?? 'a member'}` : ''}`
+        : invitation.status === 'accepted' ? `Accepted${invitation.acceptedBy ? ` by ${nameOf(invitation.acceptedBy, 'a member')}` : ''}`
         : invitation.status === 'revoked' ? 'Revoked' : 'Expired'}</span>
       {invitation.status === 'pending' && <button className="text-button" disabled={busy} onClick={async () => { if (await revokeInvitation(invitation.id)) setMessage('Invitation revoked.'); }}>Revoke</button>}
     </li>)}</ul>}
