@@ -48,7 +48,7 @@ function GateOverRoom({ children }: { children: ReactNode }) {
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready, myRoom } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready, myRoom } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
@@ -65,7 +65,8 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   /** The panel being shown, whether it came from the route or was popped over the room. */
   const shownPanel = overlay ?? routePanel;
   const panelOpen = !!shownPanel;
-  useEffect(() => { setPanel(null); }, [pathname, setPanel]);
+  // Arriving somewhere closes the panel, unless the walk there was to open one (see openPanel).
+  useEffect(() => { setPanel(takePendingPanel()); }, [pathname, setPanel, takePendingPanel]);
   // A started draw is revealed on each member's next visit: the Draws panel opens on it once per device.
   const unopened = MEDIA_TYPES.find(type => draws[type].assignment && !draws[type].unwrapped);
   const unopenedId = unopened ? draws[unopened].assignment!.id : null;

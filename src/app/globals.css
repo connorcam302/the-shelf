@@ -527,6 +527,15 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .room-shell .removal-recovery { bottom: 205px; }
 .room-shell .room-panel.draws-panel.is-revealing { left: 28px; right: auto; width: 360px; }
 .room-shell .monthly-reveal .draw-room { display: none; }
+/* While the cases are being pulled out, the panel steps aside so the whole shelf shows; only
+   Skip stays, floating over the room. The panel comes back once the reveal is done. The status
+   line stays in the accessibility tree so screen readers still hear the reveal. */
+.room-shell .room-panel.draws-panel:has(.monthly-reveal:is([data-reveal-phase="anticipation"], [data-reveal-phase="winner"])) { visibility: hidden; background: transparent; box-shadow: none; pointer-events: none; overflow: visible; }
+.room-shell .room-panel.draws-panel:has(.monthly-reveal:is([data-reveal-phase="anticipation"], [data-reveal-phase="winner"])) .monthly-reveal-status { visibility: visible; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.room-shell .room-panel.draws-panel:has(.monthly-reveal:is([data-reveal-phase="anticipation"], [data-reveal-phase="winner"])) .monthly-reveal-controls { visibility: visible; pointer-events: auto; position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); margin: 0; z-index: 5; }
+.room-shell .room-panel.draws-panel:has(.monthly-reveal[data-reveal-phase="complete"]) { animation: panel-return .35s ease-out; }
+@keyframes panel-return { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .room-shell .room-panel.draws-panel:has(.monthly-reveal[data-reveal-phase="complete"]) { animation: none; } }
 .room-shell .room-panel .assignment-reveal { grid-template-columns: 86px minmax(0, 1fr); gap: 16px; }
 .room-shell .room-panel .assignment-reveal > img { width: 86px; }
 .room-shell .room-panel .assignment-reveal h3 { font-size: 24px; }
