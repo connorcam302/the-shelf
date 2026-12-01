@@ -11,8 +11,12 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Our people', exact: true }).click();
   await expect(page.locator('#room-panel-title')).toBeFocused();
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
+  // The panel popped over your room, so Escape closes it and leaves you there.
+  await expect(page).toHaveURL('/room');
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL('/collection');
+  await expect(page.locator('.room-panel')).toHaveCount(0);
+  await expect(page).toHaveURL('/room');
+  expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   // Firewatch is on your own shelf, in your room.
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Your room', exact: true }).click();
   await expect(page).toHaveURL('/room');
@@ -35,8 +39,10 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show back', exact: true }).click();
   await expect(scene).toHaveAttribute('aria-busy', 'false');
+  // Escape first puts the case back; the month panel stays open over your room.
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL('/month');
+  await expect(page).toHaveURL('/room');
+  await expect(page.locator('#room-panel-title')).toHaveText('This month');
   await expect(page.getByRole('button', { name: 'Show your game', exact: true })).toBeVisible();
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   await expect(page.locator('canvas')).toHaveCount(1);

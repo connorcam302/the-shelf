@@ -287,6 +287,10 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
   await waitForSaved(page, 'draws.game.assignments', assignments);
   await waitForSaved(page, 'unwrapped.game', true);
   await page.reload();
+  // In 3D the month panel pops over the communal shelf without changing the URL,
+  // so a reload lands back on /collection; reopen the panel to read the saved reveal.
+  await expect(page).toHaveURL('/collection');
+  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(title);
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toHaveCount(0);
 });
