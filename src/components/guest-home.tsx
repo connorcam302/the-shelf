@@ -35,13 +35,11 @@ export default function GuestHome() {
 
         <main id="guest-main" className="guest-main">
             <section className="guest-copy" aria-labelledby="guest-title">
-                <h1 id="guest-title">What would love to share?</h1>
+                <h1 id="guest-title">What would you love to share?</h1>
                 <p className="guest-lede">Don't just retire it to the shelf when you're done, share it with your friends. Trade games, films and music with those you trust the most to not let you down.</p>
                 <div className="guest-actions">
-                    <Link className="button primary" href="/login?next=%2F">Enter the room <ArrowRight size={17} aria-hidden="true" /></Link>
-                    <a className="text-button" href="#communal-shelf">Meet the communal shelf</a>
+                    <Link className="button primary" href="/login?next=%2F">Sign up <ArrowRight size={17} aria-hidden="true" /></Link>
                 </div>
-                <p className="guest-invite-copy">Already invited? Sign in with the same Google account your friend invited.</p>
             </section>
 
             {!immersive && <figure id="communal-shelf" className="guest-room" aria-labelledby="guest-shelf-title">
