@@ -7,7 +7,6 @@ import { MEDIA_TYPES, type MediaType } from './media';
 export const PROGRESS_STATES = ['Not started', 'Playing', 'Finished', 'Stopped'] as const;
 export type Progress = typeof PROGRESS_STATES[number];
 export const PLATFORMS = ['PC', 'Switch', 'PlayStation', 'Xbox'] as const;
-export const INVITATION_DAYS = 7;
 /** Items a member can keep on each of their own shelves (enforced by migration 008). */
 export const SHELF_CAPACITY = 40;
 /** The fewest items each person in a draw puts on its communal shelf. */
@@ -51,12 +50,6 @@ export type ClubAssignment = {
   canSwap: boolean;
 };
 
-export type ClubInvitation = {
-  id: string; createdAt: string; expiresAt: string;
-  status: 'pending' | 'accepted' | 'expired' | 'revoked';
-  acceptedBy: string | null;
-};
-
 export type ClubSnapshot = {
   /** minShelfItems: what a member's shelf needs before they can join its draw. */
   club: { id: string; name: string; minShelfItems: number };
@@ -71,8 +64,8 @@ export type ClubSnapshot = {
   draws: ClubDraw[];
   /** The actor's own assignments from the latest started draws. */
   assignments: ClubAssignment[];
-  /** Organizers only. */
-  invitations: ClubInvitation[] | null;
+  /** The club's permanent join code, for organizers only (null for members). */
+  joinCode: string | null;
 };
 
 export type ShelfItemInput = Omit<Game, 'id' | 'contributorId'>;
@@ -92,13 +85,12 @@ export type ClubAction =
   | { action: 'note'; assignmentId: string; body: string }
   | { action: 'reject'; assignmentId: string }
   | { action: 'save-room'; design: unknown }
-  | { action: 'invite' }
-  | { action: 'revoke-invitation'; invitationId: string }
+  | { action: 'reset-join-code' }
   | { action: 'finish-intro' };
 
-export type ClubResponse = { snapshot?: ClubSnapshot; invitationUrl?: string; error?: string };
+export type ClubResponse = { snapshot?: ClubSnapshot; error?: string };
 
-export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['create-draw', 'cancel-draw', 'draw', 'invite', 'revoke-invitation']);
+export const ORGANIZER_ACTIONS: ReadonlySet<ClubAction['action']> = new Set(['create-draw', 'cancel-draw', 'draw', 'reset-join-code']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -156,7 +148,7 @@ const assignmentId = (value: Record<string, unknown>) => typeof value.assignment
 export function parseClubAction(value: unknown): ClubAction | string {
   if (!isRecord(value) || typeof value.action !== 'string') return 'Choose an action.';
   switch (value.action) {
-    case 'invite': case 'finish-intro':
+    case 'reset-join-code': case 'finish-intro':
       return { action: value.action };
     case 'join-draw': case 'leave-draw': case 'draw': case 'cancel-draw': case 'create-draw':
       return mediaAction(value.action, value);
@@ -166,8 +158,6 @@ export function parseClubAction(value: unknown): ClubAction | string {
     }
     case 'remove-item':
       return typeof value.itemId === 'string' && UUID.test(value.itemId) ? { action: 'remove-item', itemId: value.itemId } : 'That item is unavailable.';
-    case 'revoke-invitation':
-      return typeof value.invitationId === 'string' && UUID.test(value.invitationId) ? { action: 'revoke-invitation', invitationId: value.invitationId } : 'That invitation is unavailable.';
     case 'progress': {
       const id = assignmentId(value);
       if (!id) return 'That assignment is unavailable.';
@@ -204,4 +194,23 @@ export function parseJoinParam(value: string | null): string | null {
 export function invitationLink(origin: string, token: string): string {
   // The token travels in the fragment so it never reaches server or proxy logs.
   return `${origin}/invite#${token}`;
+}
+
+/** Join codes: eight characters with no 0, O, 1 or I, so they survive being read aloud or typed. */
+export const JOIN_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const JOIN_CODE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
+
+/** A join code however it was typed (any case, spaces or dashes), or null if it can't be one. */
+export function normalizeJoinCode(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 32) return null;
+  const code = value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return JOIN_CODE.test(code) ? code : null;
+}
+
+/** XXXX-XXXX, for reading. */
+export const formatJoinCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+/** A link that opens the join page with the code filled in. Same as typing the code. */
+export function joinLink(origin: string, code: string): string {
+  return `${origin}/join#${formatJoinCode(code)}`;
 }

@@ -22,7 +22,7 @@ You can work at three levels; each adds to the previous one.
 Notes:
 
 - `db:setup` writes generated database URLs/passwords into `.env.local` and refuses to overwrite existing database settings. Afterwards use `bun run db:start` / `db:stop`.
-- Once Google credentials **and** `DATABASE_URL` are set, anyone with a verified Google account can sign in. Club pages still require a club invitation; a signed-in account without a club sees “You’re not in a club yet”, where they can ask for an invitation or start their own club. Remove the `AUTH_GOOGLE_*` values to get back to the open preview.
+- Once Google credentials **and** `DATABASE_URL` are set, anyone with a verified Google account can sign in. Club pages still require a club membership; a signed-in account without a club sees “You’re not in a club yet”, where they can join with a club's code or start their own club. Remove the `AUTH_GOOGLE_*` values to get back to the open preview.
 - `db:seed` members have no Google identity, so they appear in the club but nobody can sign in as them. To use the club yourself, run `bun run db:invite-organizer` and open the link in the browser you sign in with — or use dev login (below).
 
 ### Dev login (dummy accounts)
@@ -33,7 +33,7 @@ For level 2 without Google credentials, set `DEV_LOGIN=true` in `.env.local`, ru
 | --- | --- |
 | Connor | Organizer of the demo club, with the `/admin` desk |
 | Maya, Sam, Alex | Demo club members |
-| Riley | Signed in but not in a club (shows the club invitation gate) |
+| Riley | Signed in but not in a club (shows the “not in a club yet” gate, where they can join with a code) |
 
 Each dummy member signs in to the seeded demo club, where every member already has a full shelf of games, films and albums and has joined this month's draws.
 
@@ -131,7 +131,7 @@ Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one
 | Symptom | Likely cause |
 | --- | --- |
 | Every page redirects to `/login` locally | Google credentials and `DATABASE_URL` are both set, so auth is required. Sign in, or remove `AUTH_GOOGLE_*`. |
-| Signed in but “You’re not in a club yet” | The Google account has not accepted a club invitation. Use **Start a club** on that page, run `bun run db:invite-organizer`, or ask a club admin for a link from *Members*. |
+| Signed in but “You’re not in a club yet” | The Google account hasn't joined a club. Use **Start a club** on that page, run `bun run db:invite-organizer`, or join with a club's code at `/join` (organizers find it in *Members*). |
 | Production shows only `/login` and sign-in fails | Auth is required in production; check `AUTH_URL` is HTTPS with no path, `AUTH_SECRET` ≥32 chars, Google IDs set, database migrated and reachable. |
 | `/api/health` returns 503 | Database unreachable, migrations not applied, or `DATABASE_URL` uses an owner/superuser role (refused by design). |
 | `Applied migration … changed` | An existing migration file was edited. Revert it and add a new migration. |

@@ -11,8 +11,8 @@ import { migrate } from '../../scripts/database/migrate.mjs';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addShelfItem, createDraw, drawType, saveRoomDesign, setDrawParticipation } from '../../src/server/club-repository';
-import { acceptInvitation, createClub, createInvitation, getClubSnapshot, hashInvitationToken,
-  getPersonalSnapshot, resolveSessionMember, resolveSessionPerson, revokeInvitation } from '../../src/server/club-membership';
+import { acceptInvitation, createClub, getClubSnapshot, hashInvitationToken, joinClub,
+  getPersonalSnapshot, newInvitationToken, resetJoinCode, resolveSessionMember, resolveSessionPerson } from '../../src/server/club-membership';
 
 loadEnvConfig(process.cwd());
 
@@ -55,6 +55,14 @@ test('invitations are the only path from a verified Google account to a club mem
       return link[1];
     };
 
+    /** A single-use member invitation, as the admin desk issues them (organizers use join codes instead). */
+    const ownerInvitation = async () => {
+      const token = newInvitationToken();
+      await owner!.query(`INSERT INTO game_shelf.invitations (club_id, token_hash, expires_at)
+        SELECT id, $1, now() + interval '7 days' FROM game_shelf.clubs ORDER BY created_at, id LIMIT 1`, [hashInvitationToken(token)]);
+      return token;
+    };
+
     const organizerSession = await signIn('google-organizer', 'Olive Organizer');
     const memberSession = await signIn('google-member', 'Mo Member');
     const outsiderSession = await signIn('google-outsider', 'Otto Outsider');
@@ -87,7 +95,7 @@ test('invitations are the only path from a verified Google account to a club mem
       assert.equal(snapshot.me.role, 'organizer');
       assert.equal(snapshot.club.name, 'Test club');
       assert.deepEqual(snapshot.members.map(member => [member.name, member.initials, member.platforms]), [['Olive Organizer', 'OO', ['PC', 'Switch']]]);
-      assert.equal(snapshot.invitations?.[0].status, 'accepted');
+      assert.match(snapshot.joinCode ?? '', /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/, 'organizers see the club’s join code');
       // A second bootstrap reuses the existing club instead of creating another.
       await bootstrap();
       assert.equal((await owner!.query('SELECT * FROM game_shelf.clubs')).rowCount, 1);
@@ -101,7 +109,7 @@ test('invitations are the only path from a verified Google account to a club mem
     });
 
     await t.test('forged, expired and unverified sessions cannot accept invitations or act as members', async () => {
-      const token = await createInvitation(organizerId);
+      const token = await ownerInvitation();
       const expiredSession = await signIn('google-expired', 'Expired Session', { expiresIn: -60 });
       const unverifiedSession = await signIn('google-unverified', 'Unverified', { verified: false });
       for (const session of [randomBytes(32).toString('base64url'), expiredSession, unverifiedSession, organizerId]) {
@@ -116,8 +124,8 @@ test('invitations are the only path from a verified Google account to a club mem
       assert.equal(await resolveSessionMember(memberSession), null, 'A failed acceptance must roll back completely.');
     });
 
-    await t.test('an organizer invites a member; concurrent acceptance of one link admits one account', async () => {
-      const token = await createInvitation(organizerId);
+    await t.test('an invitation link admits one account under concurrent acceptance of one link admits one account', async () => {
+      const token = await ownerInvitation();
       const rivalSession = await signIn('google-rival', 'Rival Account');
       const results = await Promise.all([acceptInvitation(memberSession, token, ['PlayStation']), acceptInvitation(rivalSession, token, ['PC'])]);
       assert.deepEqual([...results].sort(), ['accepted', 'used']);
@@ -127,11 +135,11 @@ test('invitations are the only path from a verified Google account to a club mem
       assert.equal(await resolveSessionMember(results[0] === 'accepted' ? rivalSession : memberSession), null);
       const snapshot = await getClubSnapshot(memberId);
       assert.equal(snapshot.me.role, 'member');
-      assert.equal(snapshot.invitations, null, 'Members never see invitations.');
+      assert.equal(snapshot.joinCode, null, 'Members never see the join code.');
       assert.equal(snapshot.members.length, 2);
       if (winner !== memberSession) {
         // Keep the rest of the scenario on the expected member account.
-        assert.equal(await acceptInvitation(memberSession, await createInvitation(organizerId), ['PlayStation']), 'accepted');
+        assert.equal(await acceptInvitation(memberSession, await ownerInvitation(), ['PlayStation']), 'accepted');
         memberId = (await resolveSessionMember(memberSession))!;
       }
     });
@@ -142,27 +150,22 @@ test('invitations are the only path from a verified Google account to a club mem
       await owner!.query(`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, created_at, expires_at)
         VALUES ($1, $2, $3, now() - interval '8 days', now() - interval '1 day')`, [club.id, hashInvitationToken(expired), organizerId]);
       assert.equal(await acceptInvitation(outsiderSession, expired, ['PC']), 'expired');
-      const revoked = await createInvitation(organizerId);
-      const { rows: [pending] } = await owner!.query('SELECT id FROM game_shelf.invitations WHERE token_hash=$1', [hashInvitationToken(revoked)]);
-      await assert.rejects(revokeInvitation(memberId, pending.id), /unavailable/);
-      await revokeInvitation(organizerId, pending.id);
-      await assert.rejects(revokeInvitation(organizerId, pending.id), /unavailable/);
+      const revoked = await ownerInvitation();
+      await owner!.query('UPDATE game_shelf.invitations SET revoked_at = now() WHERE token_hash=$1', [hashInvitationToken(revoked)]);
       assert.equal(await acceptInvitation(outsiderSession, revoked, ['PC']), 'invalid');
       assert.equal(await resolveSessionMember(outsiderSession), null);
-      const statuses = (await getClubSnapshot(organizerId)).invitations!.map(invitation => invitation.status);
-      assert.ok(statuses.includes('expired') && statuses.includes('revoked') && statuses.includes('accepted'));
     });
 
     await t.test('organizer-only operations are enforced by the server and again by row security', async () => {
-      await assert.rejects(createInvitation(memberId), /Only an organizer/);
+      await assert.rejects(resetJoinCode(memberId), /Only an organizer/);
       const { rows: [club] } = await owner!.query('SELECT id FROM game_shelf.clubs');
       const forge = (actor: string, createdBy: string, role?: string) => withActor(actor, transaction => transaction.execute(role
         ? sql`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, expires_at, role) VALUES (${club.id}, ${'a'.repeat(64)}, ${createdBy}, now() + interval '1 day', ${role})`
         : sql`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, expires_at) VALUES (${club.id}, ${'a'.repeat(64)}, ${createdBy}, now() + interval '1 day')`));
-      await assert.rejects(forge(memberId, memberId), /row-level security/);
-      await assert.rejects(forge(memberId, organizerId), /row-level security/);
-      await assert.rejects(forge(organizerId, memberId), /row-level security/);
-      // Even organizers cannot mint organizer invitations, accept on someone's behalf, or promote anyone.
+      // Since 019 nobody in the runtime mints invitations; organizers share the join code instead.
+      await assert.rejects(forge(memberId, memberId), /permission denied/);
+      await assert.rejects(forge(organizerId, organizerId), /permission denied/);
+      // Organizers cannot mint organizer invitations, accept on someone's behalf, or promote anyone.
       await assert.rejects(forge(organizerId, organizerId, 'organizer'), /permission denied/);
       await assert.rejects(withActor(organizerId, transaction => transaction.update(invitations).set({ acceptedBy: memberId })), /permission denied/);
       await assert.rejects(withActor(organizerId, transaction => transaction.update(memberships).set({ role: 'organizer' })), /permission denied/);
@@ -216,12 +219,13 @@ test('invitations are the only path from a verified Google account to a club mem
       await assert.rejects(getClubSnapshot(personId), /not a member/);
       await assert.rejects(setDrawParticipation(personId, 'game', true), /not a member/);
 
-      assert.equal(await acceptInvitation(newcomerSession, await createInvitation(organizerId), ['Switch']), 'accepted');
+      const { joinCode } = await getClubSnapshot(organizerId);
+      assert.equal(await joinClub(newcomerSession, joinCode!, ['Switch']), 'joined');
       assert.equal(await resolveSessionMember(newcomerSession), personId, 'joining keeps the same user');
       const club = await getClubSnapshot(organizerId);
       assert.deepEqual(club.rooms[personId], design, 'the club sees the room they made before joining');
       assert.deepEqual(club.shelves.filter(item => item.contributorId === personId).map(item => item.title), ['Celeste']);
-      assert.deepEqual(club.members.find(member => member.id === personId)?.platforms, ['Switch'], 'platforms come from the invitation');
+      assert.deepEqual(club.members.find(member => member.id === personId)?.platforms, ['Switch'], 'platforms come from joining');
 
       // Removed from every club, they keep the same shelves and room.
       await owner!.query('DELETE FROM game_shelf.memberships WHERE user_id=$1', [personId]);
@@ -231,7 +235,7 @@ test('invitations are the only path from a verified Google account to a club mem
 
     await t.test('removing a membership immediately removes access, even with a live session', async () => {
       const leaverSession = await signIn('google-leaver', 'Lee Leaver');
-      assert.equal(await acceptInvitation(leaverSession, await createInvitation(organizerId), ['PC']), 'accepted');
+      assert.equal(await acceptInvitation(leaverSession, await ownerInvitation(), ['PC']), 'accepted');
       const leaverId = (await resolveSessionMember(leaverSession))!;
       assert.ok(leaverId);
       await owner!.query('DELETE FROM game_shelf.memberships WHERE user_id=$1', [leaverId]);
@@ -241,6 +245,31 @@ test('invitations are the only path from a verified Google account to a club mem
       await owner!.query('DELETE FROM game_shelf_auth.session WHERE token=$1', [memberSession]);
       assert.equal(await resolveSessionMember(memberSession), null);
       assert.equal(await resolveSessionMember(organizerSession), organizerId);
+    });
+
+    await t.test('a join code works for anyone, any number of times, until an organizer replaces it', async () => {
+      const code = (await getClubSnapshot(organizerId)).joinCode!;
+      const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`;
+      const sessions = await Promise.all(['google-j1', 'google-j2', 'google-j3'].map((subject, index) => signIn(subject, `Joiner ${index + 1}`)));
+      assert.deepEqual(await Promise.all(sessions.map(session => joinClub(session, typed, ['PC']))), ['joined', 'joined', 'joined'], 'reusable, any typing');
+      assert.equal(await joinClub(sessions[0], code, ['PC']), 'already_member');
+      const joinerId = (await resolveSessionMember(sessions[0]))!;
+      assert.equal((await getClubSnapshot(joinerId)).me.role, 'member', 'a code only ever makes members');
+      assert.equal(await joinClub('forged-session', code, ['PC']), 'unauthenticated');
+      const nobody = await signIn('google-j4', 'Joiner Four');
+      assert.equal(await joinClub(nobody, 'ZZZZZZZZ', ['PC']), 'invalid');
+      assert.equal(await joinClub(nobody, '', ['PC']), 'invalid');
+      assert.equal(await resolveSessionMember(nobody), null);
+      // Members can't read it, nobody in the runtime can write it, and only organizers replace it.
+      assert.equal((await withActor(joinerId, transaction => transaction.execute(sql`SELECT code FROM game_shelf.club_join_codes`))).rows.length, 0);
+      await assert.rejects(withActor(organizerId, transaction => transaction.execute(sql`UPDATE game_shelf.club_join_codes SET code = 'AAAAAAAA'`)), /permission denied/);
+      await assert.rejects(withActor(joinerId, transaction => transaction.execute(sql`SELECT game_shelf_private.reset_join_code(club_id) FROM game_shelf.memberships`)), /Only an organizer/);
+      await assert.rejects(resetJoinCode(joinerId), /Only an organizer/);
+      const fresh = await resetJoinCode(organizerId);
+      assert.notEqual(fresh, code);
+      assert.equal((await getClubSnapshot(organizerId)).joinCode, fresh);
+      assert.equal(await joinClub(nobody, code, ['PC']), 'invalid', 'the old code stops working');
+      assert.equal(await joinClub(nobody, fresh, ['PC']), 'joined');
     });
 
     await t.test('someone without a club can start one and organize it; members can’t start another', async () => {
@@ -256,8 +285,11 @@ test('invitations are the only path from a verified Google account to a club mem
       assert.ok(['Fern’s Friday Club', 'Twice'].includes(club.club.name), 'the name is trimmed');
       assert.equal(club.me.role, 'organizer');
       assert.deepEqual(club.members.map(member => member.id), [founderId]);
-      assert.equal(await acceptInvitation(await signIn('google-friend', 'Fay Friend'), await createInvitation(founderId), ['PC']), 'accepted', 'the founder can invite');
+      assert.ok(club.joinCode, 'a new club gets a join code');
+      assert.notEqual(club.joinCode, (await getClubSnapshot(organizerId)).joinCode);
+      assert.equal(await joinClub(await signIn('google-friend', 'Fay Friend'), club.joinCode!, ['PC']), 'joined', 'the founder can invite');
       assert.equal(await createClub(organizerSession, 'Second club', ['PC']), 'already_member');
+      assert.equal(await joinClub(organizerSession, club.joinCode!, ['PC']), 'in_other_club', 'one club per account');
       const runtime = new pg.Client({ connectionString: runtimeUrl.toString() });
       await runtime.connect();
       try { await assert.rejects(runtime.query("INSERT INTO game_shelf.clubs (name) VALUES ('Direct')"), /permission denied/); }

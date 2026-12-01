@@ -1,10 +1,10 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
-import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, memberships, playthroughNotes, rooms,
+import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, rooms,
   shelfItems, users } from '@/db/schema';
 import type { Member } from '@/lib/club';
-import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot } from '@/lib/club-api';
+import type { ClubAssignment, ClubDraw, ClubSnapshot } from '@/lib/club-api';
 import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
@@ -56,6 +56,18 @@ export async function acceptInvitation(sessionToken: string, token: string, plat
   });
 }
 
+export type JoinStatus = 'joined' | 'already_member' | 'in_other_club' | 'unauthenticated' | 'invalid';
+
+/** Joins the club whose join code this is, as a member, unless the person is already in a club (019). */
+export async function joinClub(sessionToken: string, code: string, platforms: string[]): Promise<JoinStatus> {
+  return sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows } = await transaction.execute<{ status: JoinStatus }>(sql`SELECT status FROM game_shelf_private.join_club(
+      ${sessionToken}, ${code.slice(0, 32)}, ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(platforms)}::jsonb)))`);
+    return rows[0]?.status ?? 'invalid';
+  });
+}
+
 export type CreateClubStatus = 'created' | 'already_member' | 'unauthenticated' | 'invalid_name';
 
 /** Starts a club with the session's person as its organizer, unless they're already in one (018). */
@@ -67,9 +79,6 @@ export async function createClub(sessionToken: string, name: string, platforms: 
     return rows[0]?.status ?? 'unauthenticated';
   });
 }
-
-const invitationStatus =(row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
-  row.acceptedAt ? 'accepted' : row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= Date.now() ? 'expired' : 'pending';
 
 type Membership = { clubId: string; clubName: string; minShelfItems: number; role: 'organizer' | 'member'; introCompletedAt: Date | null };
 
@@ -101,7 +110,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role, introDone: !!membership.introCompletedAt }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
-      draws: [], assignments: [], invitations: null,
+      draws: [], assignments: [], joinCode: null,
     };
     // Per media type: the open draw members can join, and the latest started draw (their assignment).
     const drawRows = (await transaction.select().from(draws)
@@ -140,12 +149,9 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
       });
     }
     if (membership.role === 'organizer') {
-      const rows = await transaction.select({
-        id: invitations.id, createdAt: invitations.createdAt, expiresAt: invitations.expiresAt,
-        acceptedBy: invitations.acceptedBy, acceptedAt: invitations.acceptedAt, revokedAt: invitations.revokedAt,
-      }).from(invitations).where(eq(invitations.clubId, membership.clubId)).orderBy(desc(invitations.createdAt)).limit(20);
-      snapshot.invitations = rows.map(row => ({ id: row.id, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
-        status: invitationStatus(row), acceptedBy: row.acceptedBy }));
+      // RLS shows the code to organizers only.
+      const [row] = await transaction.select({ code: clubJoinCodes.code }).from(clubJoinCodes).where(eq(clubJoinCodes.clubId, membership.clubId));
+      snapshot.joinCode = row?.code ?? null;
     }
     return snapshot;
   }, 'repeatable read');
@@ -165,22 +171,19 @@ export async function getPersonalSnapshot(actorId: string): Promise<ClubSnapshot
     const [room] = await transaction.select({ design: rooms.design }).from(rooms).where(eq(rooms.ownerId, actorId));
     return {
       club: { id: '', name: '', minShelfItems: MIN_SHELF_ITEMS }, me: { id: actorId, role: 'member', introDone: true }, members: [me],
-      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], invitations: null,
+      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], joinCode: null,
     };
   });
 }
 
-/** Organizer only (RLS-enforced): returns the raw token once. Only its hash is stored. */
-export async function createInvitation(actorId: string): Promise<string> {
-  const token = newInvitationToken();
-  await withActor(actorId, async transaction => {
+/** Organizer only (checked inside PostgreSQL): replaces the club's join code, so old links stop working. */
+export async function resetJoinCode(actorId: string): Promise<string> {
+  return withActor(actorId, async transaction => {
     const membership = await currentMembership(transaction, actorId);
-    if (membership.role !== 'organizer') throw new ClubDataError('Only an organizer can invite members.', 403);
-    // Explicit columns: the runtime may insert only these (Drizzle would name every column).
-    await transaction.execute(sql`INSERT INTO game_shelf.invitations (club_id, token_hash, created_by, expires_at)
-      VALUES (${membership.clubId}, ${hashInvitationToken(token)}, ${actorId}, now() + make_interval(days => ${INVITATION_DAYS}))`);
+    if (membership.role !== 'organizer') throw new ClubDataError('Only an organizer can change the join code.', 403);
+    const { rows } = await transaction.execute<{ code: string }>(sql`SELECT game_shelf_private.reset_join_code(${membership.clubId}) AS code`);
+    return rows[0].code;
   });
-  return token;
 }
 
 /** Records that the actor finished or skipped the intro walkthrough. Keeps the first time. */
@@ -189,13 +192,5 @@ export async function finishIntro(actorId: string): Promise<void> {
     const { clubId } = await currentMembership(transaction, actorId);
     await transaction.update(memberships).set({ introCompletedAt: sql`coalesce(${memberships.introCompletedAt}, now())` })
       .where(and(eq(memberships.clubId, clubId), eq(memberships.userId, actorId)));
-  });
-}
-
-export async function revokeInvitation(actorId: string, invitationId: string): Promise<void> {
-  await withActor(actorId, async transaction => {
-    const result = await transaction.update(invitations).set({ revokedAt: sql`now()` })
-      .where(and(eq(invitations.id, invitationId), sql`${invitations.acceptedAt} IS NULL`, sql`${invitations.revokedAt} IS NULL`));
-    if (!result.rowCount) throw new ClubDataError('That invitation is unavailable or was already used.', 409);
   });
 }

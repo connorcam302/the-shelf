@@ -1,58 +1,55 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useClub } from './club-provider';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf } from '@/lib/media';
-import { INVITATION_DAYS } from '@/lib/club-api';
+import { formatJoinCode, joinLink } from '@/lib/club-api';
 import type { Member } from '@/lib/club';
 
-const formatDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** Organizers: the club's permanent join code, its link, and replacing it. */
+function JoinCode() {
+  const { snapshot, resetJoinCode, busy, setMessage } = useClub();
+  const [confirming, setConfirming] = useState(false);
+  const [origin, setOrigin] = useState('');
+  useEffect(() => setOrigin(window.location.origin), []);
+  const code = snapshot?.joinCode;
+  if (!code) return null;
+  const link = origin ? joinLink(origin, code) : '';
 
-function Invitations() {
-  const { snapshot, members, createInvitation, revokeInvitation, busy, setMessage } = useClub();
-  const [link, setLink] = useState('');
-  const invitations = snapshot?.invitations ?? [];
-  const pending = invitations.filter(invitation => invitation.status === 'pending');
-  const past = invitations.filter(invitation => invitation.status !== 'pending');
-
-  async function invite() {
-    const url = await createInvitation();
-    if (url) { setLink(url); setMessage('Invitation link created. Copy it now; it is only shown once.'); }
+  async function copy(value: string, what: string) {
+    try { await navigator.clipboard.writeText(value); setMessage(`${what} copied.`); }
+    catch { setMessage(`Copy the ${what.toLowerCase()} from the box below.`); }
   }
-  async function copy() {
-    try { await navigator.clipboard.writeText(link); setMessage('Invitation link copied.'); }
-    catch { setMessage('Copy the link from the box below.'); }
+  async function reset() {
+    setConfirming(false);
+    if (await resetJoinCode()) setMessage('New join code made. The old code and links no longer work.');
   }
-  const pastStatus = (invitation: (typeof invitations)[number]) => invitation.status === 'accepted'
-    ? `Accepted${invitation.acceptedBy ? ` by ${members.find(member => member.id === invitation.acceptedBy)?.name ?? 'a member'}` : ''}`
-    : invitation.status === 'revoked' ? 'Revoked' : 'Expired';
 
-  return <section className="member-invites" aria-labelledby="invitations-title">
+  return <section className="member-invites" aria-labelledby="join-code-title">
     <div className="member-invites-heading">
       <div>
-        <h2 id="invitations-title">Invite someone</h2>
-        <p>Each link works once, for one Google account, and expires after {INVITATION_DAYS} days. Send it privately.</p>
+        <h2 id="join-code-title">Invite people</h2>
+        <p>Anyone with this code or link can join, as many people as you like, and it doesn’t expire. Share it with people you want in the club.</p>
       </div>
-      <button className="button secondary" onClick={invite} disabled={busy}>Create invitation link</button>
+    </div>
+    <div className="join-code">
+      <span className="join-code-label" id="join-code-label">Join code</span>
+      <output className="join-code-value" aria-labelledby="join-code-label">{formatJoinCode(code)}</output>
+      <button className="button secondary" onClick={() => copy(formatJoinCode(code), 'Join code')}>Copy code</button>
     </div>
     {link && <div className="invitation-link">
-      <label htmlFor="invitation-link">New invitation link</label>
-      <div><input id="invitation-link" readOnly value={link} onFocus={event => event.currentTarget.select()} /><button className="button primary" onClick={copy}>Copy link</button></div>
+      <label htmlFor="join-link">Join link</label>
+      <div><input id="join-link" readOnly value={link} onFocus={event => event.currentTarget.select()} /><button className="button primary" onClick={() => copy(link, 'Join link')}>Copy link</button></div>
     </div>}
-    {pending.length > 0 && <ul className="invitation-list" aria-label="Waiting invitations">{pending.map(invitation => <li key={invitation.id}>
-      <span>Created {formatDate(invitation.createdAt)}</span>
-      <span className="invitation-status pending">Waiting · expires {formatDate(invitation.expiresAt)}</span>
-      <button className="text-button" disabled={busy} onClick={async () => { if (await revokeInvitation(invitation.id)) setMessage('Invitation revoked.'); }}>Revoke</button>
-    </li>)}</ul>}
-    {past.length > 0 && <details className="invitation-history">
-      <summary>Past invitations ({past.length})</summary>
-      <ul className="invitation-list" aria-label="Past invitations">{past.map(invitation => <li key={invitation.id}>
-        <span>Created {formatDate(invitation.createdAt)}</span>
-        <span className={`invitation-status ${invitation.status}`}>{pastStatus(invitation)}</span>
-      </li>)}</ul>
-    </details>}
+    <div className="join-code-reset">
+      {confirming ? <>
+        <span role="alert">Make a new code? The current code and every link with it stop working.</span>
+        <button className="text-button" disabled={busy} onClick={reset}>Make new code</button>
+        <button className="text-button" onClick={() => setConfirming(false)}>Cancel</button>
+      </> : <button className="text-button" disabled={busy} onClick={() => setConfirming(true)}>Make a new code</button>}
+    </div>
   </section>;
 }
 
@@ -92,6 +89,6 @@ export default function MembersPage() {
         </Link>
       </li>;
     })}</ul>
-    {!preview && isOrganizer && <Invitations />}
+    {!preview && isOrganizer && <JoinCode />}
   </section>;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drawJoinLink, drawShare, invitationLink, parseClubAction, parseJoinParam, parseNomination, validCover } from './club-api';
+import { drawJoinLink, drawShare, formatJoinCode, invitationLink, joinLink, normalizeJoinCode, parseClubAction, parseJoinParam, parseNomination, validCover } from './club-api';
 
 const game = { title: ' Outer Wilds ', mediaType: 'game', cover: '/covers/outer-wilds.jpg', platforms: ['PC'], hours: 16, note: 'Go in blind.', color: '#405b4e' };
 
@@ -17,7 +17,7 @@ const assignment = '6f1c3c8e-4b8f-4f39-9a51-0b1b8e0a6d2a';
 
 test('member actions validate shapes and reject unknown actions', () => {
   for (const value of [null, [], 'join', {}, { action: 'promote' }, { action: 'join' }, { action: 'nominate', nomination: game },
-    { action: 'remove-item', itemId: 'you' }, { action: 'revoke-invitation', invitationId: '1' },
+    { action: 'remove-item', itemId: 'you' }, { action: 'revoke-invitation', invitationId: '1' }, { action: 'invite' },
     { action: 'join-draw' }, { action: 'join-draw', mediaType: 'book' }, { action: 'draw' },
     { action: 'set-draw-size', mediaType: 'game', perMember: 0 }, { action: 'set-draw-size', mediaType: 'game', perMember: 11 },
     { action: 'set-draw-size', mediaType: 'game', perMember: 2.5 },
@@ -87,4 +87,17 @@ test('invitation links keep the token in the fragment', () => {
   assert.equal(link.pathname, '/invite');
   assert.equal(link.search, '');
   assert.equal(link.hash, '#token-value');
+});
+
+test('join codes accept any typing and links carry the code in the fragment', () => {
+  for (const typed of ['K7QM-3XPD', 'k7qm3xpd', ' k7qm 3xpd ', 'K7QM–3XPD']) assert.equal(normalizeJoinCode(typed), 'K7QM3XPD', typed);
+  for (const bad of ['', 'K7QM3XP', 'K7QM3XPDD', 'K0QM3XPD', 'KIQM3XPD', 'K1QM3XPD', 'KOQM3XPD', null, 12345678, 'x'.repeat(40)]) {
+    assert.equal(normalizeJoinCode(bad), null, String(bad));
+  }
+  assert.equal(formatJoinCode('K7QM3XPD'), 'K7QM-3XPD');
+  const link = new URL(joinLink('https://games.example', 'K7QM3XPD'));
+  assert.equal(link.pathname, '/join');
+  assert.equal(link.search, '');
+  assert.equal(link.hash, '#K7QM-3XPD');
+  assert.deepEqual(parseClubAction({ action: 'reset-join-code', clubId: 'other' }), { action: 'reset-join-code' });
 });
