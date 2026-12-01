@@ -83,11 +83,12 @@ export default function RoomWorld() {
     : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation, readingBack]);
 
   const live: ShelfProps = { labels, design: roomDesign, inspectionInsets, ...(scenePresentation ?? {
-    games: collection, activeMediaType: mediaType, onlyFilledShelves: !!roomOwnerId, selectedId, inspectedId, face: boxFace,
+    // Your own room shows every shelf you've added; in someone else's, only the ones with something on them.
+    games: collection, activeMediaType: mediaType, onlyFilledShelves: !!roomOwnerId && !ownRoom, selectedId, inspectedId, face: boxFace,
     onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
     overview, interactive: shelfRoute && !overview && !showForm, onTravelChange: setTravelling,
     // While customising, the room is framed beside the panel and can be zoomed and panned.
-    ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : {}),
+    ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };
   const { passage, scene, onLoadingChange } = useRoomPassage(roomOwnerId ?? 'communal', live);
   const destination = !roomOwnerId ? 'The communal shelf' : ownRoom ? 'Your room' : `${members.find(member => member.id === roomOwnerId)?.name ?? 'A friend'}’s room`;

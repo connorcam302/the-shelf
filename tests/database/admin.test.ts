@@ -8,7 +8,9 @@ import { loadEnvConfig } from '@next/env';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { grantAdmin } from '../../scripts/database/grant-admin.mjs';
 import { closeDatabase } from '../../src/server/database';
-import { acceptInvitation, resolveSessionMember } from '../../src/server/club-membership';
+import { acceptInvitation, getClubSnapshot, resolveSessionMember, resolveSessionPerson } from '../../src/server/club-membership';
+import { addShelfItem, saveRoomDesign } from '../../src/server/club-repository';
+import { EMPTY_ROOM_DESIGN, addShelf } from '../../src/lib/room-design';
 import { createAdminInvitation, createAdminMember, createAdminRound, getAdminSnapshot, isAdminSession, linkAdminMember,
   revokeAdminInvitation, updateAdminMember } from '../../src/server/admin-repository';
 
@@ -110,6 +112,24 @@ test('the admin desk is owner-granted, session-bound and cannot be reached by na
       assert.equal(await resolveSessionMember(friendSession), null);
       await linkAdminMember(adminSession, friendId, 'fran-google');
       assert.equal(await resolveSessionMember(friendSession), friendId);
+    });
+
+    await t.test('linking an account that already filled its own shelves folds them into the member', async () => {
+      // Gil signed in before an admin made them a member, and started their shelves and room.
+      const gilSession = await signIn('gil-google', 'Gil G');
+      const early = (await resolveSessionPerson(gilSession))!;
+      await addShelfItem(early, { title: 'Tunic', cover: '', platforms: ['PC'], hours: 12, note: 'A fox.', color: '#405b4e' });
+      const room = addShelf(EMPTY_ROOM_DESIGN, 'game');
+      assert.equal(typeof room, 'object');
+      await saveRoomDesign(early, room);
+      await createAdminMember(adminSession, { clubId: club.id, displayName: 'Gil Member', initials: 'GM', platforms: ['PC'], role: 'member' });
+      const gil = (await getAdminSnapshot(adminSession)).members.find(member => member.displayName === 'Gil Member')!;
+      await linkAdminMember(adminSession, gil.id, 'gil-google');
+      assert.equal(await resolveSessionMember(gilSession), gil.id);
+      const snapshot = await getClubSnapshot(adminMemberId);
+      assert.deepEqual(snapshot.shelves.filter(item => item.contributorId === gil.id).map(item => item.title), ['Tunic']);
+      assert.deepEqual(snapshot.rooms[gil.id], room);
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf.users WHERE id = $1', [early])).rows[0].n, 0, 'the early user is gone');
     });
 
     await t.test('admins open one round at a time and issue organizer or member invitations', async () => {

@@ -51,8 +51,11 @@ export type RoomDesign = {
   walls: Record<WallId, WallFinish>;
   /** Centre of the doorway along the back wall (x), and of the window along the window wall (z). */
   openings: { door: number; window: number };
-  /** Centre of each media shelving unit along the back wall (x). */
-  shelves: Record<MediaType, number>;
+  /**
+   * Centre of each media shelving unit along the back wall (x). A personal room has only the
+   * units its owner has added; a type that's missing isn't in the room.
+   */
+  shelves: Partial<Record<MediaType, number>>;
   decor: DecorPiece[];
   furniture: FurniturePiece[];
 };
@@ -135,14 +138,19 @@ export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 9.2, film: 
 const HALL_REACH = 6.5;
 /** How each unit is named in messages. */
 export const SHELF_NAMES: Record<MediaType, string> = { game: 'Games shelves', film: 'Film shelves', music: 'Music shelves' };
+/** The same names, for messages about adding a unit to a room. */
+export const MEDIA_SHELF_NAMES: Record<MediaType, string> = { game: 'A games shelf', film: 'A film shelf', music: 'A music shelf' };
 
 export const DEFAULT_DOOR = (DOOR.left + DOOR.right) / 2;
 export const DEFAULT_WINDOW = (WINDOW.front + WINDOW.back) / 2;
 const DEFAULT_WALL: WallFinish = { paint: '#daccb7', pattern: 'plain' };
 const TURN_STEP = Math.PI / 12;
 
-/** Today's room, exactly as it was before rooms could be customised, with turns on the 15° grid. */
-export const DEFAULT_ROOM_DESIGN: RoomDesign = {
+/**
+ * The communal room: today's room exactly as it was before rooms could be customised, with turns
+ * on the 15° grid and every shelving unit in place. Personal rooms start from EMPTY_ROOM_DESIGN.
+ */
+export const DEFAULT_ROOM_DESIGN: RoomDesign & { shelves: Record<MediaType, number> } = {
   version: 2,
   palette: { trim: '#e7ddcb', floor: '#c4ad8c', curtain: '#9aa58b' },
   // The window wall was always a shade darker: it faces away from the light.
@@ -164,6 +172,15 @@ export const DEFAULT_ROOM_DESIGN: RoomDesign = {
     { id: 'guitar', kind: 'guitar', x: GUITAR.x, z: GUITAR.z, turn: -TURN_STEP },
   ],
 };
+
+/** A new personal room: the same walls, floor and openings, with nothing in it. Its owner adds shelves and furniture. */
+export const EMPTY_ROOM_DESIGN: RoomDesign = {
+  version: 2, palette: DEFAULT_ROOM_DESIGN.palette, walls: DEFAULT_ROOM_DESIGN.walls, openings: DEFAULT_ROOM_DESIGN.openings,
+  shelves: {}, decor: [], furniture: [],
+};
+
+/** The shelving units standing in a room, in MEDIA_TYPES order. */
+export const placedShelves = (design: Pick<RoomDesign, 'shelves'>): MediaType[] => MEDIA_TYPES.filter(type => design.shelves[type] !== undefined);
 
 /** Curated, warm swatches; any colour can still be chosen. */
 export const WALL_SWATCHES = [
@@ -216,7 +233,15 @@ export function stepTurn(turn: number, direction: 1 | -1): number {
   const next = exact ? snapped + direction : direction > 0 ? Math.ceil(turn / TURN_STEP) : Math.floor(turn / TURN_STEP);
   return normalizeTurn(next * TURN_STEP);
 }
-export const turnDegrees = (turn: number) => Math.round(turn * 180 / Math.PI);
+/** `steps` 15° steps from `turn` (snapped first): 6 is a quarter turn, 12 turns it around. Positive turns left. */
+export function turnBy(turn: number, steps: number): number {
+  let next = turn;
+  for (let index = 0; index < Math.abs(steps); index++) next = stepTurn(next, steps > 0 ? 1 : -1);
+  return next;
+}
+export const QUARTER_TURN = 6, HALF_TURN = 12;
+/** A turn in whole degrees, with turning right round reading 180° rather than −180°. */
+export const turnDegrees = (turn: number) => { const degrees = Math.round(turn * 180 / Math.PI); return degrees === -180 ? 180 : degrees; };
 
 /** The floor area a piece covers, as an axis-aligned box around its turned footprint. */
 export function pieceBounds(piece: Pick<FurniturePiece, 'kind' | 'x' | 'z' | 'turn'>): Box {
@@ -237,7 +262,7 @@ export const doorBounds = (door: number): Box => ({ x: [door - DOOR_HALF_WIDTH -
 /** Floor areas furniture can't cover: the shelving units and the doorway. */
 export function blockedAreas(design: Pick<RoomDesign, 'shelves' | 'openings'>): Area[] {
   return [
-    ...MEDIA_TYPES.map(type => ({ label: SHELF_NAMES[type], ...shelfBounds(design.shelves[type]) })),
+    ...placedShelves(design).map(type => ({ label: SHELF_NAMES[type], ...shelfBounds(design.shelves[type]!) })),
     { label: 'Doorway', ...doorBounds(design.openings.door) },
   ];
 }
@@ -362,7 +387,7 @@ export function freeSpot(design: RoomDesign, kind: FurnitureKind): { x: number; 
 /** Why the shelving unit for `type` can't stand at `x` on the back wall, or null. */
 export function shelfProblem(design: RoomDesign, type: MediaType, x: number): string | null {
   if (x - SHELF_HALF_WIDTH < ROOM.left - 0.01 || x + SHELF_HALF_WIDTH > ROOM.right + 0.01) return 'It needs to stay against the back wall.';
-  const other = MEDIA_TYPES.find(other => other !== type && Math.abs(design.shelves[other] - x) < SHELF_HALF_WIDTH * 2 - 0.01);
+  const other = placedShelves(design).find(other => other !== type && Math.abs(design.shelves[other]! - x) < SHELF_HALF_WIDTH * 2 - 0.01);
   if (other) return `It would run into the ${SHELF_NAMES[other].toLowerCase()}.`;
   if (overlaps(shelfBounds(x).x, doorBounds(design.openings.door).x)) return 'It would block the doorway.';
   const bounds = shelfBounds(x);
@@ -379,11 +404,33 @@ export function moveShelf(design: RoomDesign, type: MediaType, x: number): RoomD
   return problem ?? { ...design, shelves: { ...design.shelves, [type]: placed } };
 }
 
+/**
+ * Stands the unit for `type` on the back wall: at its usual place if that's free, otherwise the
+ * nearest free spot on the grid. A message when the wall has no room for it.
+ */
+export function addShelf(design: RoomDesign, type: MediaType): RoomDesign | string {
+  if (design.shelves[type] !== undefined) return design;
+  const usual = DEFAULT_ROOM_DESIGN.shelves[type];
+  const candidates = [usual];
+  for (let step = 0.5; step <= ROOM.right - ROOM.left; step += 0.5) candidates.push(usual - step, usual + step);
+  for (const x of candidates) {
+    const placed = moveShelf(design, type, x);
+    if (typeof placed !== 'string') return placed;
+  }
+  return `There’s no room on the back wall for the ${SHELF_NAMES[type].toLowerCase()}. Move something to make space.`;
+}
+
+/** Takes the unit for `type` out of the room. What's on that shelf stays on it, ready for when it's back. */
+export function removeShelf(design: RoomDesign, type: MediaType): RoomDesign {
+  const { [type]: _removed, ...shelves } = design.shelves;
+  return { ...design, shelves };
+}
+
 /** Why the doorway can't be centred at `x`, or null. The hall behind it must fit behind the room. */
 export function doorProblem(design: RoomDesign, x: number): string | null {
   if (x - HALL_REACH < ROOM.left - 0.01 || x + HALL_REACH > ROOM.right + 0.01) return 'The doorway needs room for the hall behind it.';
   const door = doorBounds(x);
-  const shelf = MEDIA_TYPES.find(type => overlaps(door.x, shelfBounds(design.shelves[type]).x));
+  const shelf = placedShelves(design).find(type => overlaps(door.x, shelfBounds(design.shelves[type]!).x));
   if (shelf) return `It would open onto the ${SHELF_NAMES[shelf].toLowerCase()}.`;
   const piece = design.furniture.find(item => !FURNITURE_CATALOGUE[item.kind].flat && overlaps(door.x, pieceBounds(item).x) && overlaps(door.z, pieceBounds(item).z));
   if (piece) return `The ${FURNITURE_CATALOGUE[piece.kind].label.toLowerCase()} is in the way.`;
@@ -419,7 +466,7 @@ export function decorBounds(piece: Pick<DecorPiece, 'kind' | 'u' | 'v'>): { u: R
 export function wallBlockedAreas(design: RoomDesign, wall: WallId): { label: string; u: Range; v: Range }[] {
   if (wall === 'left') return [{ label: 'Window', ...windowBounds(design.openings.window) }];
   return [
-    ...MEDIA_TYPES.map(type => ({ label: SHELF_NAMES[type], u: shelfBounds(design.shelves[type]).x, v: [0, SHELF_DRESSING_TOP[type]] as Range })),
+    ...placedShelves(design).map(type => ({ label: SHELF_NAMES[type], u: shelfBounds(design.shelves[type]!).x, v: [0, SHELF_DRESSING_TOP[type]] as Range })),
     { label: 'Doorway', u: doorBounds(design.openings.door).x, v: [0, DOOR.height + DOOR_CASING] as Range },
   ];
 }
@@ -487,7 +534,7 @@ export const snapToGrid = (value: number, grid = 0.5) => Math.round(value / grid
 /** Lines furniture lines up with: the walls, and the edges and centres of the shelves and other pieces. */
 export function floorSnapTargets(design: RoomDesign, movingId?: string): { x: number[]; y: number[] } {
   const x: number[] = [PLACEABLE.left, PLACEABLE.right], y: number[] = [PLACEABLE.back, PLACEABLE.front];
-  for (const type of MEDIA_TYPES) { const bounds = shelfBounds(design.shelves[type]); x.push(bounds.x[0], design.shelves[type], bounds.x[1]); y.push(bounds.z[1]); }
+  for (const type of placedShelves(design)) { const at = design.shelves[type]!, bounds = shelfBounds(at); x.push(bounds.x[0], at, bounds.x[1]); y.push(bounds.z[1]); }
   for (const piece of design.furniture) {
     if (piece.id === movingId) continue;
     const bounds = pieceBounds(piece);
@@ -529,7 +576,8 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
   if (!isRecord(walls) || !WALL_IDS.every(wall => isRecord(walls[wall]) && hex((walls[wall] as Record<string, unknown>).paint)
     && (WALL_PATTERNS as readonly unknown[]).includes((walls[wall] as Record<string, unknown>).pattern))) return 'Choose a paint and pattern for each wall.';
   if (!isRecord(openings) || !finite(openings.door, openings.window)) return 'The door and window positions aren’t valid.';
-  if (!isRecord(shelves) || !MEDIA_TYPES.every(type => finite(shelves[type]))) return 'The shelf positions aren’t valid.';
+  // A missing unit isn't in the room; any other key, or a position that isn't a number, is invalid.
+  if (!isRecord(shelves) || !Object.keys(shelves).every(key => (MEDIA_TYPES as readonly string[]).includes(key) && finite(shelves[key]))) return 'The shelf positions aren’t valid.';
   if (!Array.isArray(furniture) || furniture.length > MAX_FURNITURE) return `A room can hold up to ${MAX_FURNITURE} pieces.`;
   if (!Array.isArray(decor) || decor.length > MAX_DECOR) return `A room can hold up to ${MAX_DECOR} things on its walls.`;
   const lower = (colour: unknown) => (colour as string).toLowerCase();
@@ -538,12 +586,12 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
     palette: { trim: lower(palette.trim), floor: lower(palette.floor), curtain: lower(palette.curtain) },
     walls: Object.fromEntries(WALL_IDS.map(wall => { const finish = walls[wall] as Record<string, unknown>; return [wall, { paint: lower(finish.paint), pattern: finish.pattern as WallPattern }]; })) as Record<WallId, WallFinish>,
     openings: { door: openings.door as number, window: openings.window as number },
-    shelves: Object.fromEntries(MEDIA_TYPES.map(type => [type, shelves[type] as number])) as Record<MediaType, number>,
+    shelves: Object.fromEntries(MEDIA_TYPES.filter(type => shelves[type] !== undefined).map(type => [type, shelves[type] as number])),
     decor: [], furniture: [],
   };
   // Shelves and openings are checked against each other before anything is placed around them.
-  for (const type of MEDIA_TYPES) {
-    const problem = shelfProblem(design, type, design.shelves[type]);
+  for (const type of placedShelves(design)) {
+    const problem = shelfProblem(design, type, design.shelves[type]!);
     if (problem) return `${SHELF_NAMES[type]}: ${problem}`;
   }
   const doorIssue = doorProblem(design, design.openings.door), windowIssue = windowProblem(design, design.openings.window);
@@ -609,11 +657,11 @@ export function checkRoomDesign(value: unknown): RoomDesign | string {
   return overlap ? `The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them before saving.` : design;
 }
 
-/** A saved design, or the default room when there is none or it no longer validates. */
+/** A saved personal room, or an empty one when there is none or it no longer validates. */
 export function roomDesignOrDefault(value: unknown): RoomDesign {
-  if (value === undefined || value === null) return DEFAULT_ROOM_DESIGN;
+  if (value === undefined || value === null) return EMPTY_ROOM_DESIGN;
   const parsed = parseRoomDesign(value);
-  return typeof parsed === 'string' ? DEFAULT_ROOM_DESIGN : parsed;
+  return typeof parsed === 'string' ? EMPTY_ROOM_DESIGN : parsed;
 }
 
 /** A part's colour on this piece: the owner's choice, or the original. */

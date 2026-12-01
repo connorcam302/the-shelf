@@ -3,9 +3,9 @@ import './globals.css';
 import { ClubProvider, type ClubMode } from '@/components/club-provider';
 import AuthSession from '@/components/auth-session';
 import ClubShell from '@/components/club-shell';
-import { getAuthUser, getVerifiedSession } from '@/lib/auth/server';
+import { getAuthUser } from '@/lib/auth/server';
 import type { ClubSnapshot } from '@/lib/club-api';
-import { getAdminAccess, getClubAccess, loadClubSnapshot, loadSessionRoom } from '@/server/club-access';
+import { getAdminAccess, getClubAccess, loadClubSnapshot, loadPersonalSnapshot } from '@/server/club-access';
 import { connection } from 'next/server';
 import Script from 'next/script';
 import DaylightBackdrop from '@/components/daylight-backdrop';
@@ -21,11 +21,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   await connection();
   const user = await getAuthUser();
   const access = await getClubAccess();
-  const snapshot: ClubSnapshot | null = access.kind === 'member' ? await loadClubSnapshot(access.memberId) : null;
-  // Anonymous visitors get fictional room data only; signed-in accounts not in a club yet get their own room only.
-  const mode: ClubMode = access.kind === 'preview' ? 'preview' : access.kind === 'anonymous' ? 'guest' : access.kind === 'outsider' ? 'solo' : snapshot ? 'club' : 'closed';
-  const session = mode === 'solo' ? await getVerifiedSession() : null;
-  const room = session ? await loadSessionRoom(session.sessionToken) : null;
+  // Signed-in accounts not in a club yet get only their own shelves and room (a personal snapshot).
+  const snapshot: ClubSnapshot | null = access.kind === 'member' ? await loadClubSnapshot(access.memberId)
+    : access.kind === 'outsider' ? await loadPersonalSnapshot(access.personId) : null;
+  // Anonymous visitors get fictional room data only.
+  const mode: ClubMode = access.kind === 'preview' ? 'preview' : access.kind === 'anonymous' ? 'guest' : !snapshot ? 'closed' : access.kind === 'outsider' ? 'solo' : 'club';
   // The page behind the room follows the time of day; the head script sets it before first paint.
-  return <html lang="en" suppressHydrationWarning><body><Script id="daylight-backdrop" strategy="beforeInteractive">{BACKDROP_SCRIPT}</Script><DaylightBackdrop />{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot} initialRoom={room}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
+  return <html lang="en" suppressHydrationWarning><body><Script id="daylight-backdrop" strategy="beforeInteractive">{BACKDROP_SCRIPT}</Script><DaylightBackdrop />{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
 }

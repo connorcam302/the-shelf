@@ -93,7 +93,7 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
   const participants: Member[] = await transaction.select(memberColumns).from(users)
     .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, drawId));
   const ids = participants.map(member => member.id);
-  const items = ids.length ? (await transaction.select().from(shelfItems).where(and(eq(shelfItems.clubId, draw.clubId),
+  const items = ids.length ? (await transaction.select().from(shelfItems).where(and(
     eq(shelfItems.mediaType, draw.mediaType), inArray(shelfItems.ownerId, ids)))).map(toGame) : [];
   const consumed = ids.length ? await transaction.select({ memberId: consumedItems.memberId, title: consumedItems.normalizedTitle })
     .from(consumedItems).where(and(eq(consumedItems.clubId, draw.clubId), eq(consumedItems.mediaType, draw.mediaType), inArray(consumedItems.memberId, ids))) : [];
@@ -103,34 +103,36 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
   await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
 }
 
-/** Re-selects the open draws of `mediaType` that `ownerId` takes part in, after their shelf changed. */
-async function reselectForOwner(transaction: ActorTransaction, clubId: string, ownerId: string, mediaType: MediaType): Promise<void> {
+/** Re-selects the open draws of `mediaType` that `ownerId` takes part in, in any club, after their shelf changed. */
+async function reselectForOwner(transaction: ActorTransaction, ownerId: string, mediaType: MediaType): Promise<void> {
   const open = await transaction.select({ id: draws.id }).from(draws)
     .innerJoin(drawParticipants, and(eq(drawParticipants.drawId, draws.id), eq(drawParticipants.userId, ownerId)))
-    .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), eq(draws.status, 'open')));
+    .where(and(eq(draws.mediaType, mediaType), eq(draws.status, 'open')));
   for (const { id } of open) await reselect(transaction, id);
 }
 
-/** Puts an item on the actor's own shelf. An uploaded cover must be artwork this club recorded (005). */
+/**
+ * Puts an item on the actor's own shelf. Shelves belong to the person, so this works before
+ * they've joined a club. An uploaded cover must be artwork they recorded themselves (016).
+ */
 export async function addShelfItem(actorId: string, item: ShelfItemInput): Promise<Game> {
   return withActor(actorId, async transaction => {
-    const { clubId } = await actorClub(transaction, actorId);
     const uploadedKey = /^\/api\/artwork\/([0-9a-f]{64})\/display\.webp$/.exec(item.cover)?.[1];
     let artworkAssetId: string | null = null;
     if (uploadedKey) {
       const [asset] = await transaction.select({ id: artworkAssets.id }).from(artworkAssets)
-        .where(and(eq(artworkAssets.clubId, clubId), eq(artworkAssets.storageKey, uploadedKey)));
+        .where(and(eq(artworkAssets.uploadedBy, actorId), eq(artworkAssets.storageKey, uploadedKey)));
       if (!asset) throw new ClubDataError('That cover art is unavailable. Upload the image again.', 404);
       artworkAssetId = asset.id;
     }
     const mediaType = mediaTypeOf(item);
     const [row] = await transaction.insert(shelfItems).values({
-      clubId, ownerId: actorId, mediaType, title: item.title.trim(), normalizedTitle: normalizeTitle(item.title),
+      ownerId: actorId, mediaType, title: item.title.trim(), normalizedTitle: normalizeTitle(item.title),
       creator: item.creator?.trim() || '', cover: item.cover, artworkAssetId, platforms: item.platforms, hours: item.hours,
       note: item.note.trim(), color: item.color, igdbId: item.igdbId || null,
       tmdbId: item.tmdbId || null, musicbrainzId: item.musicbrainzId || null,
     }).returning();
-    await reselectForOwner(transaction, clubId, actorId, mediaType);
+    await reselectForOwner(transaction, actorId, mediaType);
     return toGame(row);
   });
 }
@@ -139,9 +141,9 @@ export async function addShelfItem(actorId: string, item: ShelfItemInput): Promi
 export async function removeShelfItem(actorId: string, itemId: string): Promise<void> {
   await withActor(actorId, async transaction => {
     const [removed] = await transaction.delete(shelfItems).where(and(eq(shelfItems.id, itemId), eq(shelfItems.ownerId, actorId)))
-      .returning({ clubId: shelfItems.clubId, mediaType: shelfItems.mediaType });
+      .returning({ mediaType: shelfItems.mediaType });
     if (!removed) throw new ClubDataError('That item is no longer on your shelf.', 409);
-    await reselectForOwner(transaction, removed.clubId, actorId, removed.mediaType);
+    await reselectForOwner(transaction, actorId, removed.mediaType);
   });
 }
 
@@ -152,7 +154,7 @@ export async function setDrawParticipation(actorId: string, mediaType: MediaType
     const { draw } = await currentDraw(transaction, clubId, mediaType);
     if (joined) {
       const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
-        .where(and(eq(shelfItems.clubId, clubId), eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
+        .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
       const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, clubId));
       if (size < minimum) throw new ClubDataError(shelfTooShortMessage(mediaType, size, minimum), 409);
       await transaction.insert(drawParticipants).values({ drawId: draw.id, clubId, userId: actorId }).onConflictDoNothing();

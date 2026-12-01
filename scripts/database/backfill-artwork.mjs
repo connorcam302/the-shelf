@@ -26,7 +26,7 @@ export async function backfillArtwork(connectionString, storageDir) {
   const result = { linked: 0, missingFiles: [], failed: [] };
   try {
     for (const { table, owner } of SOURCES) {
-      const { rows } = await client.query(`SELECT id, club_id, ${owner} AS owner_id, cover FROM game_shelf.${table}
+      const { rows } = await client.query(`SELECT id, ${owner} AS owner_id, cover FROM game_shelf.${table}
         WHERE artwork_asset_id IS NULL AND cover ~ '^/api/artwork/[0-9a-f]{64}/display\\.webp$'`);
       for (const item of rows) {
         const key = COVER.exec(item.cover)[1];
@@ -42,10 +42,11 @@ export async function backfillArtwork(connectionString, storageDir) {
         const { width, height } = await sharp(display).metadata();
         try {
           await client.query('BEGIN');
-          const { rows: [asset] } = await client.query(`INSERT INTO game_shelf.artwork_assets (club_id, uploaded_by, storage_key, width, height, source_bytes)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (club_id, storage_key) DO UPDATE SET storage_key = EXCLUDED.storage_key RETURNING id`,
-          [item.club_id, item.owner_id, key, width, height, Math.min(Math.max(display.byteLength, 1), 2_097_152)]);
+          // Artwork belongs to its uploader (016): the shelf's owner, or the pick's contributor.
+          const { rows: [asset] } = await client.query(`INSERT INTO game_shelf.artwork_assets (uploaded_by, storage_key, width, height, source_bytes)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (uploaded_by, storage_key) DO UPDATE SET storage_key = EXCLUDED.storage_key RETURNING id`,
+          [item.owner_id, key, width, height, Math.min(Math.max(display.byteLength, 1), 2_097_152)]);
           await client.query(`UPDATE game_shelf.${table} SET artwork_asset_id = $1 WHERE id = $2`, [asset.id, item.id]);
           await client.query('COMMIT');
           result.linked += 1;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_ROOM_DESIGN, FURNITURE_KINDS, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
+import { readFileSync } from 'node:fs';
+import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, FURNITURE_KINDS, addShelf, placedShelves, removeShelf, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
   stepTurn, turnDegrees, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
 
@@ -61,7 +62,40 @@ test('validation rejects bad shapes, colours, ids, kinds and patterns', () => {
     { ...DEFAULT_ROOM_DESIGN, furniture: Array.from({ length: MAX_FURNITURE + 1 }, (_, index) => ({ ...piece, id: `p${index}` })) }]) {
     assert.equal(typeof parseRoomDesign(value), 'string', JSON.stringify(value)?.slice(0, 80));
   }
-  assert.equal(roomDesignOrDefault({ version: 9 }), DEFAULT_ROOM_DESIGN);
+  assert.equal(roomDesignOrDefault({ version: 9 }), EMPTY_ROOM_DESIGN);
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, shelves: { game: 0, records: 10 } }), 'string', 'only media shelves');
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, shelves: { game: 'left' } }), 'string');
+});
+
+test('migration 017 saved the furnished room for members who had never saved one', () => {
+  const sql = readFileSync(new URL('../../db/migrations/017_keep_existing_rooms.sql', import.meta.url), 'utf8');
+  const design = JSON.parse(/'(\{.*\})'::jsonb/.exec(sql)![1]);
+  assert.deepEqual(parseRoomDesign(design), DEFAULT_ROOM_DESIGN);
+});
+
+test('personal rooms start empty, and shelves stand only once they are added', () => {
+  assert.equal(roomDesignOrDefault(undefined), EMPTY_ROOM_DESIGN);
+  assert.deepEqual(placedShelves(EMPTY_ROOM_DESIGN), []);
+  assert.deepEqual([EMPTY_ROOM_DESIGN.furniture.length, EMPTY_ROOM_DESIGN.decor.length], [0, 0]);
+  assert.deepEqual(parseRoomDesign(JSON.parse(JSON.stringify(EMPTY_ROOM_DESIGN))), EMPTY_ROOM_DESIGN, 'an empty room saves and loads');
+  assert.equal(blockedAreas(EMPTY_ROOM_DESIGN).length, 1, 'only the doorway blocks the floor');
+
+  const films = addShelf(EMPTY_ROOM_DESIGN, 'film') as RoomDesign;
+  assert.equal(films.shelves.film, DEFAULT_ROOM_DESIGN.shelves.film, 'a unit goes to its usual place when it is free');
+  assert.deepEqual(placedShelves(films), ['film']);
+  assert.equal(addShelf(films, 'film'), films, 'adding a unit that is already there changes nothing');
+  assert.deepEqual(parseRoomDesign(JSON.parse(JSON.stringify(films))), films);
+
+  // Its usual place taken, a unit finds the nearest free stretch of the back wall.
+  const crowded = { ...EMPTY_ROOM_DESIGN, shelves: { film: DEFAULT_ROOM_DESIGN.shelves.game } };
+  const games = addShelf(crowded, 'game') as RoomDesign;
+  assert.equal(typeof games, 'object');
+  assert.notEqual(games.shelves.game, DEFAULT_ROOM_DESIGN.shelves.game);
+  assert.equal(typeof parseRoomDesign(games), 'object', 'the spot it found is valid');
+
+  const without = removeShelf(games, 'film');
+  assert.deepEqual(placedShelves(without), ['game']);
+  assert.equal('film' in without.shelves, false);
 });
 
 test('turns step and snap in 15° increments', () => {

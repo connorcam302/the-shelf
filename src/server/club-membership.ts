@@ -5,7 +5,7 @@ import { assignments, clubs, drawParticipants, drawPicks, draws, invitations, me
   shelfItems, users } from '@/db/schema';
 import type { Member } from '@/lib/club';
 import { INVITATION_DAYS, type ClubAssignment, type ClubDraw, type ClubInvitation, type ClubSnapshot } from '@/lib/club-api';
-import { MEDIA_TYPES } from '@/lib/media';
+import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
 
@@ -28,6 +28,15 @@ export async function resolveSessionMember(sessionToken: string): Promise<string
     await assertRuntimeRole(transaction);
     const { rows } = await transaction.execute<{ member: string | null }>(sql`SELECT game_shelf_private.session_member(${sessionToken}) AS member`);
     return rows[0]?.member ?? null;
+  });
+}
+
+/** The user for a live, verified session, in a club or not. Created on first use (016). */
+export async function resolveSessionPerson(sessionToken: string): Promise<string | null> {
+  return sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows } = await transaction.execute<{ person: string | null }>(sql`SELECT game_shelf_private.session_person(${sessionToken}) AS person`);
+    return rows[0]?.person ?? null;
   });
 }
 
@@ -71,7 +80,8 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const members: Member[] = await transaction.select({ id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms })
       .from(users).innerJoin(memberships, eq(memberships.userId, users.id))
       .where(eq(memberships.clubId, membership.clubId)).orderBy(asc(memberships.joinedAt), asc(users.id));
-    const shelves = await transaction.select().from(shelfItems).where(eq(shelfItems.clubId, membership.clubId))
+    // Shelves belong to people, not clubs: this club's members' shelves.
+    const shelves = await transaction.select().from(shelfItems).where(inArray(shelfItems.ownerId, members.map(member => member.id)))
       .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id));
     // Rooms belong to people, not clubs: this club's members' rooms, wherever they were made.
     const roomRows = members.length ? await transaction.select({ ownerId: rooms.ownerId, design: rooms.design }).from(rooms)
@@ -127,6 +137,25 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     }
     return snapshot;
   }, 'repeatable read');
+}
+
+/**
+ * For someone not in a club yet: only their own shelves and room, in the shape of a club snapshot
+ * (an empty club with them as its only member), so the UI can treat it the same way.
+ */
+export async function getPersonalSnapshot(actorId: string): Promise<ClubSnapshot> {
+  return withActor(actorId, async transaction => {
+    const [me] = await transaction.select({ id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms })
+      .from(users).where(eq(users.id, actorId));
+    if (!me) throw new ClubDataError('Your account is unavailable.', 404);
+    const shelves = await transaction.select().from(shelfItems).where(eq(shelfItems.ownerId, actorId))
+      .orderBy(asc(shelfItems.createdAt), asc(shelfItems.id));
+    const [room] = await transaction.select({ design: rooms.design }).from(rooms).where(eq(rooms.ownerId, actorId));
+    return {
+      club: { id: '', name: '', minShelfItems: MIN_SHELF_ITEMS }, me: { id: actorId, role: 'member', introDone: true }, members: [me],
+      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], invitations: null,
+    };
+  });
 }
 
 /** Organizer only (RLS-enforced): returns the raw token once. Only its hash is stored. */

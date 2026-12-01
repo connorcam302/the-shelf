@@ -8,7 +8,7 @@ export const WALL_Z = -0.635;
 export const WALL_THICKNESS = 0.5;
 
 /** Inner faces of the side walls, the open front edge, and the 2.5 m ceiling line. */
-export const ROOM = { left: -8, right: 46, front: 22, height: 21.5 } as const;
+export const ROOM = { left: -8, right: 50, front: 26, height: 21.5 } as const;
 /** An 85 cm doorway between Films and Music, opening onto a short hall. */
 export const DOOR = { left: 24.8, right: 32.2, height: 17.6 } as const;
 export const HALL = { left: 22, right: 35, back: -9.5, height: 19.6 } as const;
@@ -21,7 +21,7 @@ export const ARMCHAIR = { x: 7.5, z: 0.7, turn: 0.12 } as const;
 export const SIDE_TABLE = { x: 13.4, z: 3.0 } as const;
 export const FLOOR_LAMP = { x: 14.2, z: 0.6 } as const;
 export const CORNER_PLANT = { x: -5.6, z: 1.2 } as const;
-export const GUITAR = { x: 43.4, z: 2.2 } as const;
+export const GUITAR = { x: 47.4, z: 2.2 } as const;
 /** The lamp's pole is lengthened so the shade sits at about 1.5 m. */
 export const LAMP_RISE = 0.8;
 

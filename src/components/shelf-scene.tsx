@@ -906,15 +906,31 @@ function ShelfUnit({ games, selectedId, onSelect, inspectedId, face, onDismiss, 
   </>;
 }
 
-function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
+/** How far back along its own direction the key light sits, so the whole room is in front of it. */
+const KEY_LIGHT_DISTANCE = 70;
+
+/**
+ * The key light's shadow volume, fitted around the whole room box as the light sees it, so a
+ * piece of furniture casts its shadow wherever it is moved, including the front of the room.
+ */
+function fitShadowToRoom(position: THREE.Vector3, target: THREE.Vector3) {
+  const camera = new THREE.OrthographicCamera();
+  camera.position.copy(position); camera.lookAt(target); camera.updateMatrixWorld();
+  const [low, high] = ROOM_BOUNDS;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const corner = new THREE.Vector3();
+  for (const x of [low[0], high[0]]) for (const y of [low[1], high[1]]) for (const z of [low[2], high[2]]) {
+    corner.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+    [corner.x, corner.y, -corner.z].forEach((value, axis) => { min[axis] = Math.min(min[axis], value); max[axis] = Math.max(max[axis], value); });
+  }
+  const pad = 1;
+  return { left: min[0] - pad, right: max[0] + pad, bottom: min[1] - pad, top: max[1] + pad, near: Math.max(0.5, min[2] - pad), far: max[2] + pad };
+}
+
+function RoomLighting({ unitPositions, room }: { unitPositions: number[]; room: boolean }) {
   const left = Math.min(...unitPositions);
   const right = Math.max(...unitPositions);
   const center = (left + right) / 2;
-  // Cover every cabinet, wall print and their cast shadows, independently of
-  // the viewing camera. Moving a narrow shadow volume clips neighbouring units
-  // during the zoom-out and makes stationary shadows slide as the camera pans.
-  const shadowWidth = (right - left) / 2 + (unitPositions.length > 1 ? 11 : 6);
-  const shadowHeight = 5 + (right - left) / 4;
   const target = useMemo(() => {
     const object = new THREE.Object3D();
     object.position.set(center, 1.8, 0);
@@ -925,13 +941,30 @@ function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
   // The key light is the window: it drops and swings further from the left as
   // the sun gets low, so shadows lengthen through the day.
   const elevation = Math.round(daylight.key.elevation * 20) / 20;
-  const keyPosition: [number, number, number] = [center - 3 - (8 - elevation) * 0.6, elevation, 6];
+  const sill: [number, number, number] = [center - 3 - (8 - elevation) * 0.6, elevation, 6];
+  // Cover every cabinet, wall print and their cast shadows, independently of the viewing
+  // camera: a volume that moved with it would clip neighbouring units during the zoom-out and
+  // make stationary shadows slide as the camera pans. The furnished room covers the whole room.
+  const shadow = useMemo(() => {
+    if (!room) {
+      const width = (right - left) / 2 + (unitPositions.length > 1 ? 11 : 6), height = 5 + (right - left) / 4;
+      return { position: sill, left: -width, right: width, bottom: -height, top: height, near: 0.5, far: 40, mapSize: [2048, 2048] as [number, number] };
+    }
+    const aim = target.position, position = new THREE.Vector3(...sill).sub(aim).normalize().multiplyScalar(KEY_LIGHT_DISTANCE).add(aim);
+    const fit = fitShadowToRoom(position, aim);
+    // About 60 texels a unit across the room, in the volume's own proportions.
+    const ratio = (fit.top - fit.bottom) / (fit.right - fit.left);
+    return { position: position.toArray() as [number, number, number], ...fit, mapSize: [4096, Math.min(4096, Math.ceil(4096 * ratio / 256) * 256)] as [number, number] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, left, right, unitPositions.length, elevation, target]);
+  const key = useRef<THREE.DirectionalLight>(null);
   useEffect(() => {
+    key.current?.shadow.camera.updateProjectionMatrix();
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
     invalidate();
     return () => { gl.shadowMap.autoUpdate = true; };
-  }, [gl, invalidate, center, shadowWidth, shadowHeight, elevation]);
+  }, [gl, invalidate, shadow]);
   useEffect(() => {
     gl.domElement.dataset.daylight = daylight.phase;
     return () => { delete gl.domElement.dataset.daylight; };
@@ -945,10 +978,21 @@ function RoomLighting({ unitPositions }: { unitPositions: number[] }) {
     <hemisphereLight args={['#f5f1e6', '#a8957c']} intensity={0.5 * daylight.fill} />
     <primitive object={target} />
     <directionalLight target={target} position={[center + 8, 4, 5]} intensity={0.25 * daylight.fill} color="#dfe8f0" />
-    <directionalLight target={target} position={keyPosition} intensity={daylight.key.intensity} color={daylight.key.color} castShadow
-      shadow-mapSize={[unitPositions.length > 1 ? 4096 : 2048, 2048]} shadow-bias={-0.00015} shadow-normalBias={0.025} shadow-radius={8}
-      shadow-camera-near={0.5} shadow-camera-far={40} shadow-camera-left={-shadowWidth} shadow-camera-right={shadowWidth} shadow-camera-top={shadowHeight} shadow-camera-bottom={-shadowHeight} />
+    <directionalLight ref={key} key={shadow.mapSize.join('x')} target={target} position={shadow.position} intensity={daylight.key.intensity} color={daylight.key.color} castShadow
+      shadow-mapSize={shadow.mapSize} shadow-bias={-0.00015} shadow-normalBias={0.025} shadow-radius={8}
+      shadow-camera-near={shadow.near} shadow-camera-far={shadow.far} shadow-camera-left={shadow.left} shadow-camera-right={shadow.right} shadow-camera-top={shadow.top} shadow-camera-bottom={shadow.bottom} />
   </>;
+}
+
+/**
+ * Shadows are drawn on demand (see RoomLighting), so anything that moves in the room has to
+ * ask for a fresh shadow map, or the old shadow stays where a piece used to stand.
+ */
+function ShadowRefresh({ design }: { design: RoomDesign }) {
+  const { gl, invalidate } = useThree();
+  const layout = JSON.stringify([design.furniture, design.shelves, design.openings, design.decor]);
+  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [layout, gl, invalidate]);
+  return null;
 }
 
 function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetReady: OnAssetReady; onCameraState: (phase: string, x: number, zoom: number) => void }) {
@@ -957,16 +1001,20 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
   const active = props.activeMediaType ?? types[0];
   const design = props.design ?? DEFAULT_ROOM_DESIGN;
-  const units = design.shelves;
-  // A member's cabinets only stand in their room once something is on them.
-  const standing = props.onlyFilledShelves ? types.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : types;
+  // Every type has a place for the camera and light, so a unit added later doesn't move them;
+  // a unit the owner hasn't added to their room uses its usual place but isn't drawn.
+  const units = useMemo(() => ({ ...DEFAULT_ROOM_DESIGN.shelves, ...design.shelves }), [design.shelves]);
+  const placed = types.filter(type => !props.activeMediaType || design.shelves[type] !== undefined);
+  // In someone else's room, their units only show once something is on them.
+  const standing = props.onlyFilledShelves ? placed.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : placed;
   return <>
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
       overviewInsets={props.overviewInsets} explore={props.explore} />
     {/* Lit for every cabinet's place, so a shelf arriving doesn't move the light or shadows. */}
-    <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} />
+    <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} room={!!props.activeMediaType} />
     {props.activeMediaType && <>
-      <RoomFurnishings design={design} />
+      <RoomFurnishings design={design} shelves={standing} />
+      <ShadowRefresh design={design} />
       {roomArtwork(props.games, design).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} />)}
       {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <FloatingShelf key={piece.id} piece={piece} />)}
     </>}
@@ -998,7 +1046,7 @@ export default function ShelfScene(props: ShelfProps) {
   // A stable portal keeps all printed backs mounted independently of Canvas's event root.
   const portal = useRef<HTMLDivElement>(null!);
   const [assets, setAssets] = useState<Record<string, Partial<Record<SceneAssetKind, string>>>>({});
-  const [renderedGames, setRenderedGames] = useState<Game[] | null>(null);
+  const [renderedGames, setRenderedGames] = useState<string | null>(null);
   const onAssetReady = useCallback<OnAssetReady>((id, kind, source) => {
     setAssets(current => current[id]?.[kind] === source ? current : { ...current, [id]: { ...current[id], [kind]: source } });
   }, []);
@@ -1010,9 +1058,12 @@ export default function ShelfScene(props: ShelfProps) {
     0) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
   const assetCount = props.games.length * 2 + additionalArtwork.length;
   const assetsReady = loaded === assetCount;
-  const loading = !assetsReady || renderedGames !== props.games;
-  const onSceneReady = useCallback(() => { setRenderedGames(props.games); props.onReady?.(); }, [props.games, props.onReady]);
-  const progress = (loaded + Number(renderedGames === props.games)) / (assetCount + 1) * 100;
+  // Compared by content, not identity: a re-render that hands over an equal list (moving
+  // furniture, resizing a panel) must not bring the loading screen back.
+  const gamesKey = props.games.map(game => `${game.id}\u0000${game.cover ?? ''}\u0000${game.title}`).join('\u0001');
+  const loading = !assetsReady || renderedGames !== gamesKey;
+  const onSceneReady = useCallback(() => { setRenderedGames(gamesKey); props.onReady?.(); }, [gamesKey, props.onReady]);
+  const progress = (loaded + Number(renderedGames === gamesKey)) / (assetCount + 1) * 100;
   useEffect(() => { if (!loading) props.onReady?.(); }, [loading, props.onReady]);
   const { onLoadingChange } = props;
   useEffect(() => { onLoadingChange?.(loading); }, [loading, onLoadingChange]);

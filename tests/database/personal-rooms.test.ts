@@ -70,8 +70,8 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await addShelfItem(bob, item('Bob film', 'film'));
       await assert.rejects(addShelfItem(alice, item('alice game 0')), (error: { code?: string; cause?: { code?: string } }) => (error.code ?? error.cause?.code) === '23505', 'titles are unique per shelf');
       const [bobs] = await withActor(bob, tx => tx.select().from(shelfItems).where(eq(shelfItems.ownerId, bob)).limit(1));
-      await assert.rejects(withActor(alice, tx => tx.execute(sql`INSERT INTO game_shelf.shelf_items (club_id, owner_id, media_type, title, normalized_title, platforms, hours, note)
-        VALUES (${club}, ${bob}, 'game', 'Forged', 'forged', '{PC}', 3, 'x')`)), /row-level security/);
+      await assert.rejects(withActor(alice, tx => tx.execute(sql`INSERT INTO game_shelf.shelf_items (owner_id, media_type, title, normalized_title, platforms, hours, note)
+        VALUES (${bob}, 'game', 'Forged', 'forged', '{PC}', 3, 'x')`)), /row-level security/);
       const removed = await withActor(alice, tx => tx.delete(shelfItems).where(eq(shelfItems.id, bobs.id)).returning());
       assert.equal(removed.length, 0);
       assert.equal((await withActor(outsider, tx => tx.select().from(shelfItems))).length, 0, 'other clubs’ shelves are invisible');

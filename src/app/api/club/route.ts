@@ -3,29 +3,37 @@ import { getSiteOrigin } from '@/lib/auth/config';
 import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
   setDrawParticipation, updateProgress } from '@/server/club-repository';
-import { createInvitation, finishIntro, getClubSnapshot, revokeInvitation } from '@/server/club-membership';
+import { createInvitation, finishIntro, getClubSnapshot, getPersonalSnapshot, revokeInvitation } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Resolves the actor from the verified session only. Request bodies never name a member. */
-async function member(): Promise<{ memberId: string } | Response> {
+/** What someone not in a club yet can do: fill their own shelves and design their own room. */
+const PERSONAL_ACTIONS = new Set<ClubAction['action']>(['add-item', 'remove-item', 'save-room']);
+
+/**
+ * Resolves the actor from the verified session only. Request bodies never name a member.
+ * inClub: false for someone signed in who hasn't joined a club; they get a personal snapshot.
+ */
+async function member(): Promise<{ memberId: string; inClub: boolean } | Response> {
   const access = await getClubAccess();
   switch (access.kind) {
-    case 'member': return { memberId: access.memberId };
+    case 'member': return { memberId: access.memberId, inClub: true };
+    case 'outsider': return { memberId: access.personId, inClub: false };
     case 'preview': return json({ error: 'The shared club isn’t configured in this preview.' }, 404);
     case 'anonymous': return json({ error: 'Sign in to use the club.' }, 401);
-    case 'outsider': return json({ error: 'This account isn’t in a club yet. Ask a club admin for an invitation.' }, 403);
     case 'unavailable': return json({ error: 'The club is temporarily unavailable. Please try again.' }, 503);
   }
 }
 
+const snapshotFor = (actor: { memberId: string; inClub: boolean }) => actor.inClub ? getClubSnapshot(actor.memberId) : getPersonalSnapshot(actor.memberId);
+
 export async function GET() {
   const actor = await member();
   if (actor instanceof Response) return actor;
-  try { return json({ snapshot: await getClubSnapshot(actor.memberId) }); }
+  try { return json({ snapshot: await snapshotFor(actor) }); }
   catch (error) { return errorResponse(error); }
 }
 
@@ -74,6 +82,7 @@ export async function POST(request: Request) {
   if (body instanceof Response) return body;
   const action = parseClubAction(body);
   if (typeof action === 'string') return json({ error: action }, 400);
+  if (!actor.inClub && !PERSONAL_ACTIONS.has(action.action)) return json({ error: 'This account isn’t in a club yet. Ask a club admin for an invitation.' }, 403);
   try {
     if (ORGANIZER_ACTIONS.has(action.action)) {
       // Checked here for a clear response; RLS enforces the same rule independently.
@@ -81,6 +90,6 @@ export async function POST(request: Request) {
       if (me.role !== 'organizer') return json({ error: 'Only an organizer can do that.' }, 403);
     }
     const result = await perform(actor.memberId, action);
-    return json({ ...result, snapshot: await getClubSnapshot(actor.memberId) });
+    return json({ ...result, snapshot: await snapshotFor(actor) });
   } catch (error) { return errorResponse(error); }
 }

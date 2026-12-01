@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
 import RoomArchitecture, { openingsFor } from './room-architecture';
-import { MEDIA_TYPES } from '@/lib/media';
+import { MEDIA_TYPES, type MediaType } from '@/lib/media';
 import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
 import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, partColour, type FurnitureKind, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
 
@@ -420,7 +420,8 @@ const CONTACTS: Partial<Record<Kind, { offset: [number, number]; scale?: number;
 /** Each lamp adds a real light; more than two would cost every frame, so the rest only glow. */
 const LIT_LAMPS = 2;
 
-export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN }: { design?: RoomDesign }) {
+/** `shelves` are the media shelves standing in the room; only they leave a shadow on the floor. */
+export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES }: { design?: RoomDesign; shelves?: readonly MediaType[] }) {
   const daylight = useDaylight();
   const door = openingsFor(design.openings).DOOR;
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
@@ -435,7 +436,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN }: { desi
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
     {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})} />)}
-    <RoomAtmosphere floorY={FLOOR_Y} cabinets={MEDIA_TYPES.map(type => design.shelves[type])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.flatMap(type => design.shelves[type] ?? [])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
       wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}
       sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10] }}
       contacts={contacts} />

@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Maximize2, Minimize2, Paintbrush, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Maximize2, Minimize2, Paintbrush, Plus, ZoomIn, ZoomOut } from 'lucide-react';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, shelfShortfall, type MediaType } from '@/lib/media';
 import { useClub } from './club-provider';
 import { PanelLink } from './room-panels';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
-import { roomDesignOrDefault } from '@/lib/room-design';
+import { placedShelves, roomDesignOrDefault } from '@/lib/room-design';
 import { sendRoomView } from './shelf-scene';
 
 const WIDTH_KEY = 'room-editor-width';
+const ADD_SHELF: Record<MediaType, string> = { game: 'Add a games shelf', film: 'Add a film shelf', music: 'Add a music shelf' };
 const MIN_WIDTH = 380, DEFAULT_WIDTH = 480, GUTTER = 56;
 const maxWidth = () => Math.max(MIN_WIDTH, (typeof window === 'undefined' ? 1200 : window.innerWidth) - GUTTER);
 
@@ -49,7 +50,7 @@ function RoomViewControls() {
 
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { solo, members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems } = useClub();
+  const { solo, members, meId, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
@@ -106,34 +107,44 @@ export default function RoomPage() {
     </div></>;
   }
 
-  // Not in a club yet: shelves and draws need a club, but the room itself is theirs to design now.
-  if (solo) return <div className="room-bar">
-    <p>Your room, ready before you join a club. Make it yours now: it’s the same room every club you join will visit. Shelves fill up once you’re in.</p>
-    <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>
-  </div>;
-
   // In 3D a room opens on the whole room; the shelves' floor labels take you up to one.
   const wholeRoom = view === '3d' && !atShelf;
   const sizes = Object.fromEntries(MEDIA_TYPES.map(type => [type, collection.filter(item => mediaTypeOf(item) === type).length])) as Record<MediaType, number>;
-  // Only shelves with something on them stand in the room; in your own room the empty places invite you to start one.
-  const shown = ownRoom ? MEDIA_TYPES : MEDIA_TYPES.filter(type => sizes[type]);
+  // Shelves stand in a room only once its owner has added them; in someone else's room, only once they hold something.
+  const placed = placedShelves(roomDesign);
+  const shown = ownRoom ? placed : placed.filter(type => sizes[type]);
+  const unplaced = ownRoom ? MEDIA_TYPES.filter(type => !placed.includes(type)) : [];
+  // Draws need a club; someone not in one yet just sees what's on each shelf.
   const countLabel = (type: MediaType) => {
     const size = sizes[type], unit = MEDIA_UNITS[type], short = shelfShortfall(size, minShelfItems);
-    if (!size) return ownRoom ? `Add ${minShelfItems} ${unit.countLabel} to join draws` : '';
+    if (!size) return ownRoom ? (solo ? 'Empty' : `Add ${minShelfItems} ${unit.countLabel} to join draws`) : '';
     const count = `${size} ${size === 1 ? unit.singular : unit.countLabel}`;
-    return ownRoom && short ? `${count} · ${short} more to join draws` : count;
+    return ownRoom && short && !solo ? `${count} · ${short} more to join draws` : count;
   };
+  /** Adds a shelf unit to your room, then goes up to it to start filling it. */
+  async function addUnit(type: MediaType) {
+    if (!await addShelfToRoom(type)) return;
+    changeMediaType(type); setAtShelf(true); setShowForm(true);
+  }
+  const intro = !ownRoom ? `${owner.name}’s own shelves and room.`
+    : !placed.length ? 'Your room is empty. Add a shelf for games, films or music to start filling it, and customise the rest however you like.'
+    : solo ? 'Your own shelves and room. They come with you when you join a club.'
+    : `Your own shelves. With ${minShelfItems} or more on a shelf you can join its draw.`;
   return <>
     <div className="room-bar">
-      <p>{ownRoom ? `Your own shelves. A shelf appears once you put something on it, and with ${minShelfItems} or more you can join its draw.` : `${owner.name}’s own shelves and room.`}</p>
+      <p>{intro}</p>
       {view === '3d' && atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
       {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
+      {wholeRoom && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
+        {unplaced.map(type => <button key={type} type="button" className="button secondary" disabled={busy} onClick={() => void addUnit(type)}>
+          <Plus size={16} aria-hidden="true" />{ADD_SHELF[type]}</button>)}
+      </div>}
     </div>
     {wholeRoom ? <nav className="home-shelves room-shelves" aria-label={ownRoom ? 'Your shelves' : `${owner.name}’s shelves`}>
-      {!shown.length && <p className="room-shelves-empty">{owner.name} hasn’t put anything on their shelves yet.</p>}
+      {!shown.length && !ownRoom && <p className="room-shelves-empty">{owner.name} hasn’t put anything on their shelves yet.</p>}
       {shown.map(type => <button key={type} type="button" data-unit={type} className={sizes[type] ? undefined : 'is-empty'}
         onClick={() => { changeMediaType(type); setAtShelf(true); if (ownRoom && !sizes[type]) setShowForm(true); }}>
-        <span>{sizes[type] ? MEDIA_UNITS[type].label : `Start a ${MEDIA_UNITS[type].singular} shelf`}<ArrowRight size={18} aria-hidden="true" /></span>
+        <span>{sizes[type] ? MEDIA_UNITS[type].label : `Fill your ${MEDIA_UNITS[type].label.toLowerCase()} shelf`}<ArrowRight size={18} aria-hidden="true" /></span>
         <span className="home-shelf-count">{countLabel(type)}</span>
       </button>)}
     </nav> : <ShelfPage />}

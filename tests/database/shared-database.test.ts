@@ -84,11 +84,11 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       });
       await assert.rejects(removeShelfItem(bob, aGame.id), /no longer on your shelf/);
       await assert.rejects(withActor(bob, transaction => transaction.insert(shelfItems).values({
-        clubId: club, ownerId: alice, mediaType: 'game', title: 'Forged', normalizedTitle: 'forged', platforms: ['PC'], hours: 5, note: 'No',
+        ownerId: alice, mediaType: 'game', title: 'Forged', normalizedTitle: 'forged', platforms: ['PC'], hours: 5, note: 'No',
       })), /row-level security/);
       // Client-supplied normalized titles are replaced by the database.
       await assert.rejects(withActor(alice, transaction => transaction.insert(shelfItems).values({
-        clubId: club, ownerId: alice, mediaType: 'game', title: 'TUNIC!', normalizedTitle: 'fake-unique-title', platforms: ['PC'], hours: 5, note: 'No',
+        ownerId: alice, mediaType: 'game', title: 'TUNIC!', normalizedTitle: 'fake-unique-title', platforms: ['PC'], hours: 5, note: 'No',
       })), /duplicate key/);
       await setDrawParticipation(alice, 'game', true);
       await setDrawParticipation(bob, 'game', true);
@@ -96,15 +96,15 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
 
     await t.test('shelf capacity survives concurrent requests', async () => {
       const filler = Array.from({ length: SHELF_CAPACITY - 3 }, (_, index) => `Filler ${index}`);
-      for (const title of filler) await owner!.query(`INSERT INTO game_shelf.shelf_items (club_id, owner_id, media_type, title, normalized_title, platforms, hours, note)
-        VALUES ($1, $2, 'game', $3, 'x', '{PC}', 3, 'Filler.')`, [club, alice, title]);
+      for (const title of filler) await owner!.query(`INSERT INTO game_shelf.shelf_items (owner_id, media_type, title, normalized_title, platforms, hours, note)
+        VALUES ($1, 'game', $2, 'x', '{PC}', 3, 'Filler.')`, [alice, title]);
       const result = await Promise.allSettled(['One', 'Two', 'Three'].map(title => addShelfItem(alice, game(title))));
       assert.equal(result.filter(item => item.status === 'fulfilled').length, 2);
       assert.equal((await getClubSnapshot(alice)).shelves.filter(item => item.contributorId === alice && item.mediaType === 'game').length, SHELF_CAPACITY);
       await owner!.query("DELETE FROM game_shelf.shelf_items WHERE owner_id = $1 AND title <> 'TUNIC'", [alice]);
     });
 
-    await t.test('films and albums persist on their own shelves with membership security', async () => {
+    await t.test('films and albums persist on their own shelves, visible only to people who share a club', async () => {
       const film = { ...game('TUNIC'), mediaType: 'film' as const, creator: 'A director', platforms: [], hours: 1.95 };
       const saved = await addShelfItem(alice, film);
       assert.equal(saved.mediaType, 'film');
@@ -114,7 +114,9 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       const snapshot = await getClubSnapshot(bob);
       assert.equal(snapshot.shelves.filter(item => item.mediaType === 'film').length, 1);
       assert.equal(snapshot.shelves.filter(item => item.mediaType === 'music').length, 1);
-      await assert.rejects(addShelfItem(outsider, { ...film, title: 'Outsider film' }), /not a member/);
+      // Anyone can fill their own shelves; another club's members just can't see them.
+      await addShelfItem(outsider, { ...film, title: 'Outsider film' });
+      assert.equal((await getClubSnapshot(bob)).shelves.some(item => item.title === 'Outsider film'), false);
       await assert.rejects(removeShelfItem(bob, saved.id), /no longer on your shelf/);
       await assert.rejects(addShelfItem(bob, { ...film, title: 'Invalid platforms', platforms: ['PC'] }), /check constraint/);
     });
@@ -197,7 +199,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
         assert.equal(settings[0].actor, alice);
         assert.equal(settings[0].isolation, 'repeatable read');
         await transaction.insert(shelfItems).values({
-          clubId: club, ownerId: alice, mediaType: 'game', title: 'Rolled back', normalizedTitle: 'rolledback',
+          ownerId: alice, mediaType: 'game', title: 'Rolled back', normalizedTitle: 'rolledback',
           platforms: ['PC'], hours: 5, note: 'Must not persist.',
         });
         throw failure;
@@ -228,12 +230,14 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       });
       assert.match((await runSeed()).stdout, /Seeded 4 demo members, their shelves and an open draw for each media type/);
       const demoClub = '00000000-0000-4000-8000-000000000001';
-      const demoItem = (await owner!.query('SELECT id FROM game_shelf.shelf_items WHERE club_id=$1 LIMIT 1', [demoClub])).rows[0].id;
+      // Shelves belong to people; the demo club's are its members' shelves.
+      const demoShelves = `SELECT s.id FROM game_shelf.shelf_items s JOIN game_shelf.memberships m ON m.user_id = s.owner_id WHERE m.club_id = $1`;
+      const demoItem = (await owner!.query(`${demoShelves} LIMIT 1`, [demoClub])).rows[0].id;
       await owner!.query("UPDATE game_shelf.shelf_items SET note='Preserved edit' WHERE id=$1", [demoItem]);
-      const before = (await owner!.query('SELECT count(*)::int AS n FROM game_shelf.shelf_items WHERE club_id=$1', [demoClub])).rows[0].n;
+      const before = (await owner!.query(`SELECT count(*)::int AS n FROM (${demoShelves}) s`, [demoClub])).rows[0].n;
       assert.match((await runSeed()).stdout, /already exists/);
       assert.equal((await owner!.query('SELECT note FROM game_shelf.shelf_items WHERE id=$1', [demoItem])).rows[0].note, 'Preserved edit');
-      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM game_shelf.shelf_items WHERE club_id=$1', [demoClub])).rows[0].n, before);
+      assert.equal((await owner!.query(`SELECT count(*)::int AS n FROM (${demoShelves}) s`, [demoClub])).rows[0].n, before);
       const picks = (await owner!.query(`SELECT d.media_type, count(p.id)::int AS n FROM game_shelf.draws d LEFT JOIN game_shelf.draw_picks p ON p.draw_id = d.id
         WHERE d.club_id=$1 GROUP BY 1 ORDER BY 1`, [demoClub])).rows;
       // The demo "you" has fewer than five of each, so only the three friends are in the draws.
