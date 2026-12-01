@@ -20,7 +20,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { snapshot, preview, meId, shelves, draws, rooms, minShelfItems, busy, setJoined, setMessage, openPanel, setPanel, panel, showForm, setShowForm,
-    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro } = useClub();
+    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, addShelfToRoom } = useClub();
   const [step, setStep] = useState(() => {
     try { return parseIntroStep(sessionStorage.getItem(introStepKey(meId))); } catch { return 0; }
   });
@@ -70,7 +70,9 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
     onClose();
   }
 
-  function startAdding(type: MediaType) {
+  async function startAdding(type: MediaType) {
+    // A shelf has to be in the room before you can fill it.
+    if (!await addShelfToRoom(type)) return;
     if (pathname !== '/room') router.push('/room');
     changeMediaType(type);
     setAtShelf(true);
@@ -97,7 +99,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
       break;
     case 'room':
       title = 'This is your room';
-      body = <>Your own shelves live here: one for games, one for films and one for music. They start empty, and a shelf appears in the room as soon as you put something on it. Friends can visit to see what you love.</>;
+      body = <>Your room starts empty. Add a shelf for games, films or music, fill it with things you’d recommend, and furnish the rest however you like. Friends can visit to see what you love.</>;
       break;
     case 'shelf': {
       const ready = readyShelves(facts);
@@ -111,7 +113,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
             <span className="intro-tour-check" aria-hidden="true">{done ? <Check size={13} /> : null}</span>
             <span className="intro-tour-shelf-name">{MEDIA_UNITS[type].label}</span>
             <span className="intro-tour-count">{Math.min(size, minShelfItems)}/{minShelfItems}<span className="sr-only">{done ? ', ready' : ''}</span></span>
-            <button type="button" className="text-button" onClick={() => startAdding(type)}><Plus size={14} aria-hidden="true" />{addLabel(type)}</button>
+            <button type="button" className="text-button" onClick={() => void startAdding(type)}><Plus size={14} aria-hidden="true" />{addLabel(type)}</button>
           </li>;
         })}
       </ul>;

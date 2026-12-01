@@ -4,14 +4,14 @@ import type { ClubSnapshot } from '@/lib/club-api';
 import { isAuthRequired } from '@/lib/auth/config';
 import { getVerifiedSession } from '@/lib/auth/server';
 import type { AuthUser } from '@/lib/auth/user';
-import { getClubSnapshot, resolveSessionMember } from './club-membership';
+import { getClubSnapshot, getPersonalSnapshot, resolveSessionMember, resolveSessionPerson } from './club-membership';
 import { isAdminSession } from './admin-repository';
-import { getSessionRoom } from './session-room';
 
 export type ClubAccess =
   | { kind: 'preview' }
   | { kind: 'anonymous' }
-  | { kind: 'outsider'; user: AuthUser }
+  /** Signed in but not in a club yet: personId is their own user, for their shelves and room. */
+  | { kind: 'outsider'; user: AuthUser; personId: string }
   | { kind: 'unavailable'; user: AuthUser }
   | { kind: 'member'; user: AuthUser; memberId: string };
 
@@ -22,7 +22,10 @@ export const getClubAccess = cache(async (): Promise<ClubAccess> => {
   if (!session) return { kind: 'anonymous' };
   try {
     const memberId = await resolveSessionMember(session.sessionToken);
-    return memberId ? { kind: 'member', user: session.user, memberId } : { kind: 'outsider', user: session.user };
+    if (memberId) return { kind: 'member', user: session.user, memberId };
+    // Everyone signed in is a person with their own shelves and room; this creates their user on first visit.
+    const personId = await resolveSessionPerson(session.sessionToken);
+    return personId ? { kind: 'outsider', user: session.user, personId } : { kind: 'anonymous' };
   } catch (error) {
     console.error('Membership lookup failed:', (error as { code?: string }).code || 'unavailable');
     return { kind: 'unavailable', user: session.user };
@@ -35,10 +38,10 @@ export const loadClubSnapshot = cache(async (memberId: string): Promise<ClubSnap
   catch (error) { console.error('Club snapshot failed:', (error as { code?: string }).code || 'unavailable'); return null; }
 });
 
-/** The signed-in person's own room, for accounts not in a club yet. Errors are logged by code only. */
-export const loadSessionRoom = cache(async (sessionToken: string): Promise<unknown | null> => {
-  try { return await getSessionRoom(sessionToken); }
-  catch (error) { console.error('Room lookup failed:', (error as { code?: string }).code || 'unavailable'); return null; }
+/** Someone not in a club yet: their own shelves and room, shaped like a club snapshot. Errors are logged by code only. */
+export const loadPersonalSnapshot = cache(async (personId: string): Promise<ClubSnapshot | null> => {
+  try { return await getPersonalSnapshot(personId); }
+  catch (error) { console.error('Personal snapshot failed:', (error as { code?: string }).code || 'unavailable'); return null; }
 });
 
 /**

@@ -436,7 +436,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
     {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})} />)}
-    <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.map(type => design.shelves[type])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
+    <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.flatMap(type => design.shelves[type] ?? [])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
       wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}
       sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10] }}
       contacts={contacts} />

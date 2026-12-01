@@ -67,9 +67,9 @@ const itemColumns = () => ({
 });
 
 /** A member's own, lasting shelves (008). */
+/** A person's own shelves, whichever clubs they're in (016). */
 export const shelfItems = gameShelf.table('shelf_items', {
   id: id(),
-  clubId: uuid('club_id').notNull(),
   ownerId: uuid('owner_id').notNull(),
   ...itemColumns(),
 });
@@ -109,9 +109,9 @@ export const drawPicks = gameShelf.table('draw_picks', {
   ...itemColumns(),
 });
 
+/** Uploaded cover art, belonging to its uploader (016). */
 export const artworkAssets = gameShelf.table('artwork_assets', {
   id: id(),
-  clubId: uuid('club_id').notNull(),
   uploadedBy: uuid('uploaded_by').notNull(),
   storageKey: text('storage_key').notNull(),
   width: integer('width').notNull(),

@@ -265,11 +265,14 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 
 `007_admin_desk.sql` (005 and 006 belong to artwork storage and pairing history) adds the owner-managed allowlist `game_shelf_private.admin_accounts` (unreadable by the runtime) and session-checked functions: `is_admin`, `admin_snapshot`, `admin_create_member`, `admin_update_member`, `admin_link_member`, `admin_create_round`, `admin_create_invitation` and `admin_revoke_invitation`. Each takes the caller's Better Auth session token and calls the private `require_admin()`, which re-verifies the session, verified email, Google account and allowlist. Links are stored in `game_shelf_private.identities`, the same table invitations use. Readiness now also checks that the admin functions exist. Grant the first admin with `bun run db:grant-admin --email …` after they have signed in once.
 
-## Rooms per person (015)
+## Rooms, shelves and artwork per person (015–017)
 
-`015_rooms_per_user.sql` replaces `room_layouts` (one per club and member) with `rooms`: one room per user, whichever clubs they're in. The owner can always read and change it, and anyone who shares a club with them can read it (`shares_club`). Members with rooms in several clubs keep the most recently changed one.
+Rooms, shelves and uploaded artwork belong to people, not clubs, so one person keeps one room and one set of shelves whichever clubs they're in.
 
-People signed in with a verified Google account who aren't in a club yet can design their room too. They have no club user, so `game_shelf_private.waiting_rooms` keeps it against their Google subject; the runtime reaches it only through `session_room(token)` and `save_session_room(token, design)`, which resolve the account from a live session. When the identity is linked to a user (accepting an invitation, or an administrator linking it), a trigger moves the room into `rooms`, unless that user already has one. `tests/database/membership.test.ts` covers this.
+- **Rooms (015).** `rooms` holds one design per user. The owner can always read and change it; anyone who shares a club with them can read it (`shares_club`).
+- **Shelves and artwork (016).** `shelf_items` and `artwork_assets` lose `club_id`. A shelf is unique per owner, media type and title. Owners change their own items; people who share a club with them can see them. Draws still copy picks onto a club's communal shelf (`draw_picks.club_id`), choosing from participants' own shelves, and artwork stays visible wherever it reached a communal shelf (`artwork_visible`).
+- **Everyone signed in is a person (016).** `session_person(token)` returns the user for a live, verified Google session, creating it (and its identity) on first use, so people who haven't joined a club can fill their shelves and design their room. Memberships still come only from invitations, and `session_member` still requires one. Accepting an invitation keeps that user and applies the platforms chosen there. When an administrator links an account that already has a club-less user to a member they created, its shelves, room and artwork fold into that member. 015's interim `waiting_rooms` became users' rooms and was dropped.
+- **Empty rooms (017).** A new room is empty: no shelving units, furniture or decor until its owner adds them (`EMPTY_ROOM_DESIGN`; a design's `shelves` lists only the units placed). Members who had never saved a room were given the furnished room they had been seeing.
 
 ## Personal rooms migration (008)
 

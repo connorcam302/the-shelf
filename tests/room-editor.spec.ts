@@ -52,7 +52,7 @@ test('the floor plan moves, turns and recolours with the keyboard, and the room 
   await expect(page.getByRole('group', { name: /^Paint/ })).toContainText('Paint · Sage');
   await expect(page.getByRole('radio', { name: 'Stripes', exact: true })).toHaveAttribute('aria-checked', 'true');
   // Discarding leaves the saved room alone.
-  await page.getByRole('button', { name: 'Reset to the original room', exact: true }).click();
+  await page.getByRole('button', { name: 'Empty the room', exact: true }).click();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Customise your room', exact: true })).toBeFocused();
   expect((await savedDesign(page)).walls.back.paint).toBe('#b8c2ae');

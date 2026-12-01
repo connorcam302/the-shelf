@@ -42,7 +42,7 @@ async function seed() {
       const itemIds = new Map<string, string>();
       for (const item of collection) {
         const [row] = await transaction.insert(schema.shelfItems).values({
-          clubId, ownerId: memberIds.get(item.contributorId)!, mediaType: mediaTypeOf(item), title: item.title,
+          ownerId: memberIds.get(item.contributorId)!, mediaType: mediaTypeOf(item), title: item.title,
           normalizedTitle: normalizeTitle(item.title), creator: item.creator ?? '', cover: item.cover, platforms: item.platforms,
           hours: item.hours, note: item.note, color: item.color, igdbId: item.igdbId ?? null,
         }).returning({ id: schema.shelfItems.id });

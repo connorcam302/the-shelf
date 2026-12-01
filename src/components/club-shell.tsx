@@ -21,10 +21,34 @@ const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] =
   { panel: 'members' },
 ];
 
+/**
+ * The not-in-a-club page over a blank room: the room is framed in the space the card leaves,
+ * beside it on wider screens and below it on phones, so the card never hides it.
+ */
+function GateOverRoom({ children }: { children: ReactNode }) {
+  const { setSceneInsets } = useClub();
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const measure = () => {
+      const card = shell.current?.querySelector('.login-main')?.getBoundingClientRect();
+      if (!card) return;
+      const header = shell.current?.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+      const beside = card.width < window.innerWidth * 0.6;
+      setSceneInsets(beside ? [header + 12, 16, 48, card.right + 16] : [card.bottom + 12, 12, 40, 12]);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (shell.current) observer.observe(shell.current);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); setSceneInsets(null); };
+  }, [setSceneInsets]);
+  return <div ref={shell} className="room-shell world-login"><RoomWorld />{children}</div>;
+}
+
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready, myRoom } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
@@ -76,8 +100,10 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   const Overlay = overlay ? PANEL_CONTENT[overlay] : null;
 
   // Sign-in, invitations and the not-a-member gate render their own page, with no club data.
-  // Someone not in a club yet has only their own room, at /room; everywhere else is the gate.
-  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed' || (solo && pathname !== '/room')) return <>{children}</>;
+  if (pathname === '/invite' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
+  // Someone not in a club yet has only their own room, at /room; everywhere else is the gate,
+  // shown over a blank room like the sign-in page.
+  if (solo && pathname !== '/room') return immersive ? <GateOverRoom>{children}</GateOverRoom> : <>{children}</>;
   if (mode === 'guest' && pathname === '/') return <div className={`guest-world ${immersive ? 'room-shell' : ''}`}>{immersive && <RoomWorld />}{children}</div>;
   if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
 
@@ -106,9 +132,9 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
         {/* Only actions that belong to this place: adding is for your own shelves, and the Draws
             link in the header already covers browsing the draws, so the draw button appears only
             when there is something to do (join an open draw, or see the one you were given). */}
-        {!solo && <div className="welcome-actions">{ownRoom && !panelOpen && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
-          {shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
-            {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>}
+        <div className="welcome-actions">{ownRoom && !panelOpen && myRoom.shelves[mediaType] !== undefined && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
+          {solo || shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
+            {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>
       </section>}
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}

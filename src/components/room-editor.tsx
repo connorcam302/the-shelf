@@ -6,10 +6,10 @@ import { DOOR, ROOM, WALL_Z, WINDOW } from '@/lib/room-layout';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
 import type { Game } from '@/lib/club';
 import {
-  DECOR_CATALOGUE, DECOR_KINDS, DEFAULT_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
+  DECOR_CATALOGUE, DECOR_KINDS, EMPTY_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
   WALL_PATTERNS, WALL_SPAN, WALL_SWATCHES, WINDOW_CURTAIN, WINDOW_HALF_WIDTH,
-  blockedAreas, decorBounds, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
+  addShelf, blockedAreas, decorBounds, placedShelves, removeShelf, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
   partColour, placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnBy, turnDegrees, HALF_TURN, QUARTER_TURN, wallSnapTargets, withPartColour,
   type DecorKind, type DecorPiece, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
 } from '@/lib/room-design';
@@ -109,7 +109,7 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
     <div className="room-editor-actions">
       <button className="button primary" disabled={!dirty || saving || !!overlap} onClick={onSave}>{saving ? 'Saving…' : 'Save your room'}</button>
       <button className="button secondary" disabled={saving} onClick={onDiscard}>Discard changes</button>
-      <button className="text-button" disabled={saving} onClick={() => { onChange(DEFAULT_ROOM_DESIGN); setSelection(null); setAnnouncement('The room is back to how it started. Save to keep it.'); }}>Reset to the original room</button>
+      <button className="text-button" disabled={saving} onClick={() => { onChange(EMPTY_ROOM_DESIGN); setSelection(null); setAnnouncement('The room is empty again. Save to keep it.'); }}>Empty the room</button>
     </div>
   </section>;
 }
@@ -144,7 +144,19 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
     setTurnProblem(typeof result === 'string' ? `Can’t turn it there. ${result}` : null);
     movePiece({ ...piece, turn });
   }
-  const shiftShelf = (media: MediaType, x: number, announce = true) => apply(moveShelf(value, media, x), design => describeShelf(media, design.shelves[media]), announce);
+  const shiftShelf = (media: MediaType, x: number, announce = true) => apply(moveShelf(value, media, x), design => describeShelf(media, design.shelves[media]!), announce);
+  /** Stands a media unit on the back wall: your shelves only show in your room once you add them. */
+  function addUnit(media: MediaType) {
+    const result = addShelf(value, media);
+    if (apply(result, design => `${MEDIA_UNITS[media].label} shelves added. ${describeShelf(media, design.shelves[media]!)}. Use Left and Right to slide them.`)) {
+      setSelection({ type: 'shelf', media }); focus(`shelf-${media}`);
+    }
+  }
+  function removeUnit(media: MediaType) {
+    onChange(removeShelf(value, media));
+    setSelection(null);
+    setAnnouncement(`${MEDIA_UNITS[media].label} shelves taken out of the room. What’s on them stays on your shelf.`);
+  }
 
   function focus(key: string) {
     requestAnimationFrame(() => plan.current?.querySelector<SVGGElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true }));
@@ -202,6 +214,8 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
   }
   function shelfKeys(event: React.KeyboardEvent, media: MediaType) {
     const step = event.shiftKey ? BIG_STEP : STEP, x = value.shelves[media];
+    if (x === undefined) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeUnit(media); return; }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault(); setSelection({ type: 'shelf', media });
       const next = x + (event.key === 'ArrowLeft' ? -step : step);
@@ -252,17 +266,17 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
             <text className="plan-label plan-piece-label" x={0} y={(footprint.z[0] + footprint.z[1]) / 2 + 0.35} transform={`rotate(${turnDegrees(piece.turn)} 0 ${(footprint.z[0] + footprint.z[1]) / 2})`}>{SHORT[piece.kind]}</text>
           </g>;
         })}
-        {MEDIA_TYPES.map(media => {
-          const x = value.shelves[media], key = `shelf-${media}`, active = selectedShelf === media;
+        {placedShelves(value).map(media => {
+          const x = value.shelves[media]!, key = `shelf-${media}`, active = selectedShelf === media;
           return <g key={media} data-key={key} className={`plan-shelf ${active ? 'selected' : ''}`} role="button" tabIndex={0} aria-pressed={active}
-            aria-label={`${describeShelf(media, x)}. Use Left and Right to slide it along the back wall.`}
+            aria-label={`${describeShelf(media, x)}. Use Left and Right to slide it along the back wall, and Delete to take it out.`}
             onPointerDown={event => pointerDown(event, key, [x, 0], { type: 'shelf', media })}
             onPointerMove={event => pointerMove(event, key, nextX => {
               const [lx] = landing(key, nextX, 0, x => ({ x: [x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], y: [WALL_Z, SHELF_FRONT] }));
               const next = moveShelf(value, media, lx);
               if (typeof next !== 'string') onChange(next);
             })}
-            onPointerUp={event => pointerUp(event, key, () => setAnnouncement(describeShelf(media, value.shelves[media])))}
+            onPointerUp={event => pointerUp(event, key, () => setAnnouncement(describeShelf(media, value.shelves[media]!)))}
             onPointerCancel={event => pointerUp(event, key, () => {})}
             onKeyDown={event => shelfKeys(event, media)} onFocus={() => setSelection({ type: 'shelf', media })}>
             <rect x={x - SHELF_HALF_WIDTH} y={WALL_Z} width={SHELF_HALF_WIDTH * 2} height={SHELF_FRONT - WALL_Z} rx={0.2} />
@@ -299,13 +313,21 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         {selectedPiece.colours && <button className="text-button" onClick={() => { const { colours: _colours, ...original } = selectedPiece; movePiece(original, false); setAnnouncement(`${FURNITURE_CATALOGUE[selectedPiece.kind].label} is back to its original colours.`); }}>Back to its original colours</button>}
       </div>
     </fieldset>}
-    {selectedShelf && <fieldset className="room-editor-piece">
+    {selectedShelf && value.shelves[selectedShelf] !== undefined && <fieldset className="room-editor-piece">
       <legend>{MEDIA_UNITS[selectedShelf].label} shelves</legend>
       <div className="room-editor-row">
-        <button className="button secondary" onClick={() => shiftShelf(selectedShelf, snapToGrid(value.shelves[selectedShelf] - BIG_STEP))}>Slide left</button>
-        <button className="button secondary" onClick={() => shiftShelf(selectedShelf, snapToGrid(value.shelves[selectedShelf] + BIG_STEP))}>Slide right</button>
+        <button className="button secondary" onClick={() => shiftShelf(selectedShelf, snapToGrid(value.shelves[selectedShelf]! - BIG_STEP))}>Slide left</button>
+        <button className="button secondary" onClick={() => shiftShelf(selectedShelf, snapToGrid(value.shelves[selectedShelf]! + BIG_STEP))}>Slide right</button>
+        <button className="button secondary" onClick={() => removeUnit(selectedShelf)}><Trash2 size={16} aria-hidden="true" />Take out</button>
       </div>
-      <p className="room-editor-hint">The shelves stay against the back wall, facing the room, so browsing them works the same wherever they are.</p>
+      <p className="room-editor-hint">The shelves stay against the back wall, facing the room, so browsing them works the same wherever they are. Taking them out keeps what’s on them.</p>
+    </fieldset>}
+
+    {placedShelves(value).length < MEDIA_TYPES.length && <fieldset className="room-editor-add room-editor-shelves">
+      <legend>Add shelves</legend>
+      <p className="room-editor-hint">Your shelves show in your room once you add them here.</p>
+      <div className="room-editor-row">{MEDIA_TYPES.filter(media => value.shelves[media] === undefined).map(media =>
+        <button key={media} className="button secondary" onClick={() => addUnit(media)}><Plus size={16} aria-hidden="true" />{MEDIA_UNITS[media].label} shelves</button>)}</div>
     </fieldset>}
 
     <fieldset className="room-editor-add">
@@ -446,8 +468,8 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
         <rect className="wall-skirting" {...rect([span.from, span.to], [0, 0.86])} style={{ fill: value.palette.trim }} aria-hidden="true" />
 
         {wall === 'back' && <>
-          {MEDIA_TYPES.map(media => {
-            const x = value.shelves[media];
+          {placedShelves(value).map(media => {
+            const x = value.shelves[media]!;
             return <g key={media} className="wall-fixed" aria-hidden="true">
               <rect className="wall-dressing" {...rect([x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], [3.8, SHELF_DRESSING_TOP[media]])} />
               <rect {...rect([x - SHELF_HALF_WIDTH, x + SHELF_HALF_WIDTH], [0, 3.8])} />

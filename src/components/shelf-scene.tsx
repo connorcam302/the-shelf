@@ -1001,9 +1001,12 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   const types = props.activeMediaType ? MEDIA_TYPES : [mediaTypeOf(props.games[0] ?? { mediaType: 'game' } as Game)];
   const active = props.activeMediaType ?? types[0];
   const design = props.design ?? DEFAULT_ROOM_DESIGN;
-  const units = design.shelves;
-  // A member's cabinets only stand in their room once something is on them.
-  const standing = props.onlyFilledShelves ? types.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : types;
+  // Every type has a place for the camera and light, so a unit added later doesn't move them;
+  // a unit the owner hasn't added to their room uses its usual place but isn't drawn.
+  const units = useMemo(() => ({ ...DEFAULT_ROOM_DESIGN.shelves, ...design.shelves }), [design.shelves]);
+  const placed = types.filter(type => !props.activeMediaType || design.shelves[type] !== undefined);
+  // In someone else's room, their units only show once something is on them.
+  const standing = props.onlyFilledShelves ? placed.filter(type => props.games.some(item => mediaTypeOf(item) === type)) : placed;
   return <>
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
       overviewInsets={props.overviewInsets} explore={props.explore} />

@@ -11,7 +11,7 @@ import { backfillArtwork } from '../../scripts/database/backfill-artwork.mjs';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase } from '../../src/server/database';
 import { addShelfItem } from '../../src/server/club-repository';
-import { canActorReadArtwork, getArtworkAsset, recordArtworkAsset, recordMemberArtworkAsset, setShelfItemArtwork } from '../../src/server/artwork-repository';
+import { canActorReadArtwork, getArtworkAsset, recordArtworkAsset, setShelfItemArtwork } from '../../src/server/artwork-repository';
 
 loadEnvConfig(process.cwd());
 
@@ -44,35 +44,34 @@ test('artwork asset records are scoped to club members', async t => {
     const keyA = 'a'.repeat(64), keyB = 'b'.repeat(64);
 
     let assetId = '';
-    await t.test('members record artwork once per club; outsiders cannot record or see it', async () => {
-      const asset = await recordArtworkAsset(alice, club, stored(keyA));
+    await t.test('artwork belongs to its uploader and is visible to people who share a club with them', async () => {
+      const asset = await recordArtworkAsset(alice, stored(keyA));
       assetId = asset.id;
       assert.equal(asset.urls.display, `/api/artwork/${keyA}/display.webp`);
-      assert.equal((await recordArtworkAsset(bob, club, stored(keyA))).id, asset.id, 'duplicate upload reuses the record');
-      await assert.rejects(recordArtworkAsset(outsider, club, stored(keyB)), /row-level security/);
+      assert.equal((await recordArtworkAsset(alice, stored(keyA))).id, asset.id, 'duplicate upload reuses the record');
+      assert.notEqual((await recordArtworkAsset(bob, stored(keyA))).id, asset.id, 'each uploader has their own record');
       assert.equal(await canActorReadArtwork(bob, keyA), true);
       assert.equal(await canActorReadArtwork(outsider, keyA), false);
       assert.equal(await getArtworkAsset(outsider, asset.id), null);
       assert.equal((await getArtworkAsset(bob, asset.id))?.storageKey, keyA);
     });
 
-    await t.test('shelf items reference artwork from their own club only', async () => {
+    await t.test('shelf items reference their owner’s artwork only', async () => {
       const item = await addShelfItem(alice, { title: 'Outer Wilds', cover: '', platforms: ['PC'], hours: 15, note: 'A gem.', color: '#405b4e' });
       await setShelfItemArtwork(alice, item.id, assetId);
       const { rows } = await owner!.query('SELECT artwork_asset_id, cover FROM game_shelf.shelf_items WHERE id=$1', [item.id]);
       assert.deepEqual(rows[0], { artwork_asset_id: assetId, cover: `/api/artwork/${keyA}/display.webp` });
       await assert.rejects(setShelfItemArtwork(bob, item.id, assetId), /unavailable/, 'only the owner can change it');
-      const foreign = await recordArtworkAsset(outsider, otherClub, stored(keyB));
+      const foreign = await recordArtworkAsset(outsider, stored(keyB));
+      assert.equal(await canActorReadArtwork(alice, keyB), false);
       await assert.rejects(setShelfItemArtwork(alice, item.id, foreign.id), /unavailable/, 'another club’s asset is invisible');
-      await assert.rejects(owner!.query('UPDATE game_shelf.shelf_items SET artwork_asset_id=$1 WHERE id=$2', [foreign.id, item.id]), /shelf_items_artwork_same_club/);
       await setShelfItemArtwork(alice, item.id, null);
       assert.equal((await owner!.query('SELECT cover FROM game_shelf.shelf_items WHERE id=$1', [item.id])).rows[0].cover, '');
     });
 
-    await t.test('uploads record against the member’s own club and link when shelved', async () => {
+    await t.test('uploads belong to the uploader and link when shelved', async () => {
       const keyC = 'c'.repeat(64);
-      const asset = await recordMemberArtworkAsset(bob, stored(keyC));
-      assert.equal(asset.clubId, club);
+      const asset = await recordArtworkAsset(bob, stored(keyC));
       assert.equal(await canActorReadArtwork(alice, keyC), true);
       assert.equal(await canActorReadArtwork(outsider, keyC), false);
       const shelved = await addShelfItem(bob, { title: 'Celeste', cover: asset.urls.display, platforms: ['PC'], hours: 8, note: 'Climb it.', color: '#405b4e' });
@@ -80,7 +79,7 @@ test('artwork asset records are scoped to club members', async t => {
       assert.equal(rows[0].artwork_asset_id, asset.id);
       await assert.rejects(
         addShelfItem(bob, { title: 'Hades', cover: `/api/artwork/${keyB}/display.webp`, platforms: ['PC'], hours: 20, note: 'Again.', color: '#405b4e' }),
-        /cover art is unavailable/, 'another club’s upload cannot be claimed by URL');
+        /cover art is unavailable/, 'someone else’s upload cannot be claimed by URL');
     });
 
     await t.test('the owner backfill records and links covers uploaded before assets existed', async () => {
@@ -89,8 +88,8 @@ test('artwork asset records are scoped to club members', async t => {
       try {
         await mkdir(path.join(dir, 'dd', keyD), { recursive: true });
         await sharp({ create: { width: 300, height: 450, channels: 3, background: '#405b4e' } }).webp().toFile(path.join(dir, 'dd', keyD, 'display.webp'));
-        const insert = (title: string, key: string) => owner!.query(`INSERT INTO game_shelf.shelf_items (club_id, owner_id, media_type, title, normalized_title, cover, platforms, hours, note, color)
-          VALUES ($1,$2,'game',$3,'x',$4,ARRAY['PC'],5,'Old upload.','#405b4e') RETURNING id`, [club, alice, title, `/api/artwork/${key}/display.webp`]);
+        const insert = (title: string, key: string) => owner!.query(`INSERT INTO game_shelf.shelf_items (owner_id, media_type, title, normalized_title, cover, platforms, hours, note, color)
+          VALUES ($1,'game',$2,'x',$3,ARRAY['PC'],5,'Old upload.','#405b4e') RETURNING id`, [alice, title, `/api/artwork/${key}/display.webp`]);
         const { rows: [legacy] } = await insert('Firewatch', keyD);
         const { rows: [lost] } = await insert('Journey', keyE);
         assert.equal(await canActorReadArtwork(bob, keyD), false, 'unrecorded uploads are not served');
