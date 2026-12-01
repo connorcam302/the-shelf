@@ -16,6 +16,7 @@
     "db:migrate": "node scripts/database/migrate.mjs",
     "db:role": "node scripts/database/create-runtime-role.mjs",
     "db:seed": "tsx scripts/database/seed.ts",
+    "db:restore-demo": "tsx scripts/database/restore-demo.ts",
     "db:invite-organizer": "node scripts/database/invite-organizer.mjs",
     "db:grant-admin": "node scripts/database/grant-admin.mjs",
     "db:backfill-artwork": "node scripts/database/backfill-artwork.mjs",
