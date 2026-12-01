@@ -115,6 +115,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [showForm, setShowForm] = useState(false);
   /** A panel popped over the room without changing the route, so the scene behind it stays put. */
   const [panel, setPanel] = useState<RoomPanelId | null>(null);
+  const pendingPanel = useRef<RoomPanelId | null>(null);
+  /** A draw whose reveal should play as soon as the communal shelf is reached. */
+  const [unwrapOnArrival, setUnwrapOnArrival] = useState<MediaType | null>(null);
   const [editingDesign, setEditingDesign] = useState<RoomDesign | null>(null);
   /** Screen edges covered by panels over the room while customising (top, right, bottom, left, in px). */
   const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
@@ -504,12 +507,20 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     setSelectedId(collection.find(item => mediaTypeOf(item) === next)?.id || '');
   }
 
-  /** Opens a panel: over the current scene in the room, or by navigating to its route in 2D. */
-  function openPanel(id: RoomPanelId) {
+  /**
+   * Opens a panel: over the current scene in the room, or by navigating to its route in 2D.
+   * With `atCommunalShelf`, from a member's room it first walks to the communal shelf (a
+   * different place, so a real navigation) and pops the panel over it on arrival.
+   */
+  function openPanel(id: RoomPanelId, options?: { atCommunalShelf?: boolean }) {
     setShowForm(false);
     if (view !== '3d') { router.push(ROOM_PANELS[id].href); return; }
-    setInspectedId(null); setPanel(id);
+    setInspectedId(null);
+    if (options?.atCommunalShelf && roomOwnerId) { pendingPanel.current = id; router.push('/collection'); return; }
+    setPanel(id);
   }
+  /** The panel to pop over the room just arrived at, if one was asked for on the way. */
+  const takePendingPanel = useCallback(() => { const id = pendingPanel.current; pendingPanel.current = null; return id; }, []);
 
   /** The member has finished or skipped the intro walkthrough. The preview only shows it on request. */
   const introDone = mode !== 'club' || !!snapshot?.me.introDone;
@@ -528,7 +539,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    createInvitation, revokeInvitation, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    createInvitation, revokeInvitation, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

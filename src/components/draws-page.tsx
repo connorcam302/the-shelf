@@ -48,7 +48,7 @@ function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: s
 
 /** The member's item from the latest started draw: unwrapped here, then tracked with progress and notes. */
 function YourItem({ draw }: { draw: DrawView }) {
-  const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, view, webgl, reducedMotion } = useClub();
+  const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, view, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -58,7 +58,10 @@ function YourItem({ draw }: { draw: DrawView }) {
   const picks = draw.started?.picks ?? [];
   const item = picks.find(pick => pick.id === draw.assignment?.gameId);
   const contributor = members.find(member => member.id === item?.contributorId)?.name ?? 'a friend';
-  const animated = view === '3d' && webgl && !reducedMotion;
+  const canAnimate = view === '3d' && webgl && !reducedMotion;
+  // The draw's cases live on the communal shelf, so that's where they're pulled out. Over a
+  // member's room the panel shows the plain card, and unwrapping walks to the communal shelf.
+  const animated = canAnimate && !roomOwnerId;
 
   useLayoutEffect(() => () => { setRevealSession(previous => previous + 1); pendingFocus.current = false; }, []);
   useEffect(() => {
@@ -72,6 +75,9 @@ function YourItem({ draw }: { draw: DrawView }) {
     pendingFocus.current = true;
     unwrap(type); setSelectedId(item!.id); setMessage('');
   }
+  function unwrapAtCommunalShelf() {
+    setUnwrapOnArrival(type); openPanel('draws', { atCommunalShelf: true });
+  }
   async function saveNote(event: React.FormEvent) {
     event.preventDefault();
     const body = reflection.trim();
@@ -80,10 +86,10 @@ function YourItem({ draw }: { draw: DrawView }) {
 
   return <section className="your-item" aria-label={`Your ${noun.one}`}>
     {animated && me && <MonthlyReveal key={`${item.id}-${revealSession}`} games={picks} winner={item} revealed={draw.unwrapped} onReveal={reveal}
-      recipient={me} noun={noun.one} renderScene={props => <RoomPresentation {...props} />} />}
+      autoStart={unwrapOnArrival === type} onStart={() => setUnwrapOnArrival(null)} recipient={me} noun={noun.one} renderScene={props => <RoomPresentation {...props} />} />}
     {!draw.unwrapped && !animated && <div className="reveal-area"><h3>Your {noun.one} is ready</h3>
       <p>The {MEDIA_UNITS[type].label.toLowerCase()} draw has started{draw.started?.drawnAt ? ` (${formatDay(draw.started.drawnAt)})` : ''}. Unwrap it to see what you got.</p>
-      <button className="button primary" onClick={reveal}>Unwrap your {noun.one}</button></div>}
+      <button className="button primary" onClick={canAnimate ? unwrapAtCommunalShelf : reveal}>Unwrap your {noun.one}</button></div>}
     {draw.unwrapped && <div className="assignment-reveal"><Cover game={item} /><div>
       <p className="your-item-eyebrow">Your {noun.one}</p>
       <h3 ref={heading} tabIndex={-1}>{item.title}</h3>

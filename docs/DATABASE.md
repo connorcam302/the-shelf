@@ -55,6 +55,7 @@ bun run dev
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
 `db:seed` is optional: it inserts four sample members with full shelves, and an open games, films and music draw that everyone with a full shelf has joined, and preserves existing data on subsequent runs. It never runs during production deployment.
+Because a second `db:seed` changes nothing, use `db:restore-demo` to refill demo members emptied by the dev-login *Reset* buttons (see [DEVELOPMENT.md](DEVELOPMENT.md#dev-login-dummy-accounts)).
 Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
 
 After the first setup:

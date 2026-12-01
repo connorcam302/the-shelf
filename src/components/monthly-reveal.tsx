@@ -15,7 +15,7 @@ type Props = {
 
 const ignoreRemoval = () => {};
 
-export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, recipient = demoMembers[0], noun = 'game' }: Props & { recipient?: Member; noun?: string }) {
+export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, recipient = demoMembers[0], noun = 'game', autoStart = false, onStart }: Props & { recipient?: Member; noun?: string; autoStart?: boolean; onStart?: () => void }) {
   const [phase, setPhase] = useState<'idle' | 'anticipation' | 'winner' | 'complete'>(revealed ? 'complete' : 'idle');
   const [run, setRun] = useState<string[] | null>(null);
   const [teasedId, setTeasedId] = useState<string | null>(null);
@@ -63,6 +63,16 @@ export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, winner.id]);
 
+  function begin() {
+    setPhase('anticipation'); setInspectedId(null); setRun(createTeaseOrder(games, winner.id, recipient));
+    onStart?.();
+  }
+  // Unwrap was pressed in a member's room: play as soon as the communal shelf is ready.
+  useEffect(() => {
+    if (autoStart && sceneReady && phase === 'idle' && !revealed) begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, sceneReady, phase, revealed]);
+
   const animating = phase === 'anticipation' || phase === 'winner';
   const status = phase === 'idle' ? `The draw is saved. Reveal your assigned ${noun}.` : phase === 'anticipation' ? `Revealing your assigned ${noun}…` : phase === 'winner' ? `Your ${noun} is ready.` : `Your ${noun} is ${winner.title}.`;
 
@@ -75,9 +85,7 @@ export function MonthlyReveal({ games, winner, revealed, onReveal, renderScene, 
     <div className="monthly-reveal-controls">
       {revealed && inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setFace(previous => previous === 'front' ? 'back' : 'front')}>{face === 'front' ? 'Show back' : 'Show cover'}</button><button className="button secondary" onClick={dismiss}>Return to shelf</button></div>}
 
-      {phase === 'idle' && <button className="button primary" disabled={!sceneReady} onClick={() => {
-        setPhase('anticipation'); setInspectedId(null); setRun(createTeaseOrder(games, winner.id, recipient));
-      }}>Unwrap your {noun}</button>}
+      {phase === 'idle' && <button className="button primary" disabled={!sceneReady} onClick={begin}>Unwrap your {noun}</button>}
       {animating && <button className="button secondary" onClick={finish}>Skip animation</button>}
       {phase === 'complete' && !inspectedId && <button ref={showGameButton} className="button secondary" onClick={() => { setInspectedId(winner.id); setFace('front'); }}>Show your {noun}</button>}
     </div>

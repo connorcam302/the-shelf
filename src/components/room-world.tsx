@@ -95,7 +95,7 @@ export default function RoomWorld() {
     ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };
   const { passage, scene, onLoadingChange } = useRoomPassage(roomOwnerId ?? 'communal', live);
-  const destination = !roomOwnerId ? 'The communal shelf' : ownRoom ? 'Your room' : `${members.find(member => member.id === roomOwnerId)?.name ?? 'A friend'}’s room`;
+  const destination = !roomOwnerId ? 'The common room' : ownRoom ? 'Your room' : `${members.find(member => member.id === roomOwnerId)?.name ?? 'A friend'}’s room`;
 
   return <div className="room-world" data-passage={passage} aria-label={shelfRoute && pathname !== '/collection' ? 'A member’s room' : 'The communal room'}>
     <div className="scene-wrap">
