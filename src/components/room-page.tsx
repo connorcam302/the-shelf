@@ -48,7 +48,7 @@ function RoomViewControls() {
 
 /** A member's room: their own shelves, and for your own room, the editor to customise it. */
 export default function RoomPage() {
-  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets } = useClub();
+  const { members, meId, roomOwnerId, ownRoom, rooms, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, ready } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
@@ -108,7 +108,8 @@ export default function RoomPage() {
   return <>
     <div className="room-bar">
       <p>{ownRoom ? 'Your own shelves. Some of each are picked at random for the communal shelf when you join a draw.' : `${owner.name}’s own shelves and room.`}</p>
-      {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
+      {/* Wait for this device's saved room (ready) so the editor never opens on the default design. */}
+      {ownRoom && <button id="customise-room-button" className="button secondary" disabled={!ready} onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
     </div>
     <ShelfPage />
   </>;
