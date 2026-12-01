@@ -35,7 +35,7 @@ export const devLoginUsers: DevLoginUser[] = [
   { key: 'maya', name: 'Maya', member: 'maya', admin: false, description: 'Member' },
   { key: 'sam', name: 'Sam', member: 'sam', admin: false, description: 'Member' },
   { key: 'alex', name: 'Alex', member: 'alex', admin: false, description: 'Member' },
-  { key: 'riley', name: 'Riley', member: null, admin: false, description: 'Signed in, not a club member' },
+  { key: 'riley', name: 'Riley', member: null, admin: false, description: 'Signed in, not in a club' },
 ];
 
 export const devLoginIds = (key: string) => ({

@@ -77,6 +77,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
   // Sign-in, invitations and the not-a-member gate render their own page, with no club data.
   if (pathname === '/invite' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
+  if (mode === 'guest' && pathname === '/') return <div className={`guest-world ${immersive ? 'room-shell' : ''}`}>{immersive && <RoomWorld />}{children}</div>;
   if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
 
   return <div className={`app-shell ${home ? 'home-shell' : ''} ${immersive ? 'room-shell' : ''} ${panelOpen ? 'has-room-panel' : ''} ${inspectedId || scenePresentation?.inspectedId ? 'has-inspection' : ''}`}>

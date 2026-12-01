@@ -4,8 +4,13 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 
 export async function createRuntimeRole(ownerUrl, appUrl) {
   if (!ownerUrl || !appUrl) throw new Error('Set MIGRATION_DATABASE_URL and DATABASE_URL first.');
-  const owner = new URL(ownerUrl);
-  const app = new URL(appUrl);
+  const parse = (url, name) => {
+    try { return new URL(url); } catch {
+      throw new Error(`${name} is not a valid URL. A password containing / ? # or % must be URL-encoded; on Dokploy, generate it with \`openssl rand -hex 32\`.`);
+    }
+  };
+  const owner = parse(ownerUrl, 'MIGRATION_DATABASE_URL');
+  const app = parse(appUrl, 'DATABASE_URL');
   if (owner.hostname !== app.hostname || owner.port !== app.port || owner.pathname !== app.pathname) {
     throw new Error('The migration and runtime URLs must point to the same database.');
   }

@@ -17,7 +17,7 @@ async function member(): Promise<{ memberId: string } | Response> {
     case 'member': return { memberId: access.memberId };
     case 'preview': return json({ error: 'The shared club isn’t configured in this preview.' }, 404);
     case 'anonymous': return json({ error: 'Sign in to use the club.' }, 401);
-    case 'outsider': return json({ error: 'This account isn’t a member of the club. Ask an organizer for an invitation.' }, 403);
+    case 'outsider': return json({ error: 'This account isn’t in a club yet. Ask a club admin for an invitation.' }, 403);
     case 'unavailable': return json({ error: 'The club is temporarily unavailable. Please try again.' }, 503);
   }
 }

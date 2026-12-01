@@ -21,10 +21,11 @@ type RemovedNomination = { game: Game; index: number };
 
 /**
  * preview: the unconfigured development server; fictional members, saved in this browser.
+ * guest: signed-out production visitor; the same fictional room, read-only and never persisted.
  * club: a verified member; every change goes through the member API and PostgreSQL.
- * closed: signed out, not a member, or the club is unavailable. No club data at all.
+ * closed: signed out, not in a club, or the club is unavailable. No club data at all.
  */
-export type ClubMode = 'preview' | 'club' | 'closed';
+export type ClubMode = 'preview' | 'guest' | 'club' | 'closed';
 
 /** One media type's draws, as the UI sees them in either mode. */
 export type DrawView = {
@@ -81,13 +82,14 @@ function roomOwnerFor(pathname: string, meId: string): string | null {
 
 function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: ClubSnapshot | null) {
   const preview = mode === 'preview';
+  const localMode = preview || mode === 'guest';
   const pathname = usePathname();
   const router = useRouter();
   const storageKey = clubStorageKey();
   const [snapshot, setSnapshot] = useState<ClubSnapshot | null>(initialSnapshot);
   const [busy, setBusy] = useState(false);
-  const [localCollection, setLocalCollection] = useState<Game[]>(() => preview ? startingDemoCollection(demoGames) : []);
-  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => preview ? sampleDraws(startingDemoCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: drawShare(0), pickIds: [], status: 'open', assignments: [] })));
+  const [localCollection, setLocalCollection] = useState<Game[]>(() => localMode ? startingDemoCollection(demoGames) : []);
+  const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => localMode ? sampleDraws(startingDemoCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: drawShare(0), pickIds: [], status: 'open', assignments: [] })));
   const [localProgress, setLocalProgress] = useState<Partial<Record<MediaType, string>>>({});
   const [localNotes, setLocalNotes] = useState<Partial<Record<MediaType, string[]>>>({});
   const [localConsumed, setLocalConsumed] = useState<Partial<Record<MediaType, string[]>>>({});
@@ -118,18 +120,18 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [webgl, setWebgl] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
-  const meId = preview ? PREVIEW_ID : snapshot?.me.id ?? '';
-  const members: Member[] = useMemo(() => preview
+  const meId = localMode ? PREVIEW_ID : snapshot?.me.id ?? '';
+  const members: Member[] = useMemo(() => localMode
     ? demoMembers.map(member => member.id === PREVIEW_ID && user ? { ...member, name: user.name, initials: user.initials } : member)
-    : snapshot?.members ?? [], [preview, user, snapshot?.members]);
+    : snapshot?.members ?? [], [localMode, user, snapshot?.members]);
   /** Everyone's own shelves; contributorId is the owner. */
-  const shelves = preview ? localCollection : snapshot?.shelves ?? [];
+  const shelves = localMode ? localCollection : snapshot?.shelves ?? [];
   /** Items a shelf needs before its owner can join that shelf's draw. */
-  const minShelfItems = preview ? MIN_SHELF_ITEMS : snapshot?.club.minShelfItems ?? MIN_SHELF_ITEMS;
-  const isOrganizer = preview || snapshot?.me.role === 'organizer';
+  const minShelfItems = localMode ? MIN_SHELF_ITEMS : snapshot?.club.minShelfItems ?? MIN_SHELF_ITEMS;
+  const isOrganizer = localMode || snapshot?.me.role === 'organizer';
 
   const draws = useMemo<Record<MediaType, DrawView>>(() => byType(type => {
-    if (preview) {
+    if (localMode) {
       const local = localDraws[type];
       const picks = local.pickIds.flatMap(id => localCollection.find(item => item.id === id) ?? []);
       const mine = local.assignments.find(assignment => assignment.recipientId === PREVIEW_ID);
@@ -147,14 +149,14 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       participantIds: draw?.participantIds ?? [], picks: draw?.picks ?? [],
       started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt } : null,
       assignment, unwrapped: !!assignment && !!unwrapped[assignment.id] };
-  }), [preview, localDraws, localCollection, localProgress, localNotes, localUnwrapped, snapshot, unwrapped]);
+  }), [localMode, localDraws, localCollection, localProgress, localNotes, localUnwrapped, snapshot, unwrapped]);
 
   const communal = useMemo(() => MEDIA_TYPES.flatMap(type => draws[type].picks), [draws]);
   const roomOwnerId = roomOwnerFor(pathname, meId);
   const ownRoom = !!meId && roomOwnerId === meId;
   /** What the room is showing: an owner's own shelves, or the communal shelves of the current draws. */
   const collection = useMemo(() => roomOwnerId ? shelves.filter(item => item.contributorId === roomOwnerId) : communal, [roomOwnerId, shelves, communal]);
-  const rooms: Record<string, unknown> = preview ? (localDesign ? { [PREVIEW_ID]: localDesign } : {}) : snapshot?.rooms ?? {};
+  const rooms: Record<string, unknown> = localMode ? (localDesign ? { [PREVIEW_ID]: localDesign } : {}) : snapshot?.rooms ?? {};
   const roomDesign = editingDesign ?? (roomOwnerId ? roomDesignOrDefault(rooms[roomOwnerId]) : DEFAULT_ROOM_DESIGN);
 
   // Compatibility for screens about the selected media type's draw.
@@ -299,7 +301,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }
 
   async function setJoined(next: boolean, type: MediaType = mediaType): Promise<boolean> {
-    if (preview) {
+    if (localMode) {
       const draw = localDraws[type];
       if (draw.status !== 'open') return false;
       const mine = localCollection.filter(item => item.contributorId === PREVIEW_ID && mediaTypeOf(item) === type).length;
@@ -313,7 +315,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   async function addRecommendation(input: ShelfItemInput): Promise<Game | null> {
     const kind = mediaTypeOf(input);
-    if (preview) {
+    if (localMode) {
       const game: Game = { ...input, id: crypto.randomUUID(), contributorId: PREVIEW_ID };
       const next = [...localCollection, game];
       setLocalCollection(next);
@@ -328,9 +330,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     const index = shelves.findIndex(game => game.id === id && game.contributorId === meId);
     if (index < 0) return;
     const game = shelves[index];
-    if (!preview && !await send({ action: 'remove-item', itemId: id })) return;
+    if (!localMode && !await send({ action: 'remove-item', itemId: id })) return;
     setRemovedNominations(previous => [...previous, { game, index }]);
-    if (preview) {
+    if (localMode) {
       const next = localCollection.filter(item => item.id !== id);
       setLocalCollection(next);
       const kind = mediaTypeOf(game);
@@ -354,7 +356,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       return false;
     }
     let saved: Game | null;
-    if (preview) {
+    if (localMode) {
       // The preview puts back the very same item, where it was.
       const restored = [...localCollection]; restored.splice(Math.min(removed.index, restored.length), 0, removed.game);
       setLocalCollection(restored);
@@ -373,7 +375,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }
 
   async function runDraw(type: MediaType = mediaType): Promise<boolean> {
-    if (preview) {
+    if (localMode) {
       const draw = localDraws[type];
       try {
         const participants = members.filter(member => draw.participantIds.includes(member.id));
@@ -393,19 +395,19 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   /** Organizer: opens a new draw for a media type, to share its join link. */
   async function createDraw(type: MediaType): Promise<boolean> {
-    if (preview) { resetDraw(type); return true; }
+    if (localMode) { resetDraw(type); return true; }
     return !!await send({ action: 'create-draw', mediaType: type });
   }
 
   /** Organizer: cancels the open draw of a media type without starting it. */
   async function cancelDraw(type: MediaType): Promise<boolean> {
-    if (preview) return false;
+    if (localMode) return false;
     return !!await send({ action: 'cancel-draw', mediaType: type });
   }
 
   /** Preview only: shared draws are permanent once saved. A new preview draw starts over. */
   function resetDraw(type: MediaType = mediaType) {
-    if (!preview) return;
+    if (!localMode) return;
     setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds) }));
     setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
     setMessage('Demo draw reset. Your shelves and notes are still saved.');
@@ -415,7 +417,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   async function rejectAssignment(type: MediaType = mediaType): Promise<boolean> {
     const assignment = draws[type].assignment;
     if (!assignment) return false;
-    if (preview) {
+    if (localMode) {
       const draw = localDraws[type];
       const me = members.find(member => member.id === PREVIEW_ID)!;
       const rejected = localCollection.find(item => item.id === assignment.gameId);
@@ -437,7 +439,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }
 
   function reveal(type: MediaType = mediaType) {
-    if (preview) { setLocalUnwrapped(previous => ({ ...previous, [type]: true })); return; }
+    if (localMode) { setLocalUnwrapped(previous => ({ ...previous, [type]: true })); return; }
     const id = draws[type].assignment?.id;
     if (!id) return;
     setUnwrapped(previous => ({ ...previous, [id]: true }));
@@ -445,19 +447,19 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }
 
   async function setProgress(next: string, type: MediaType = mediaType) {
-    if (preview) { setLocalProgress(previous => ({ ...previous, [type]: next })); return; }
+    if (localMode) { setLocalProgress(previous => ({ ...previous, [type]: next })); return; }
     const id = draws[type].assignment?.id;
     if (id && await send({ action: 'progress', assignmentId: id, progress: next as never })) setMessage('Your progress was saved.');
   }
 
   async function addNote(body: string, type: MediaType = mediaType): Promise<boolean> {
-    if (preview) { setLocalNotes(previous => ({ ...previous, [type]: [...(previous[type] ?? []), body] })); return true; }
+    if (localMode) { setLocalNotes(previous => ({ ...previous, [type]: [...(previous[type] ?? []), body] })); return true; }
     const id = draws[type].assignment?.id;
     return !!id && !!await send({ action: 'note', assignmentId: id, body });
   }
 
   async function saveRoom(design: RoomDesign): Promise<boolean> {
-    if (preview) { setLocalDesign(design); return true; }
+    if (localMode) { setLocalDesign(design); return true; }
     return !!await send({ action: 'save-room', design });
   }
 

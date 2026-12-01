@@ -37,6 +37,7 @@ export async function migrate(connectionString, { quiet = false, through = undef
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK');
+        error.migration = name;
         throw error;
       }
       if (!quiet) console.log(`Applied ${name}`);
@@ -50,7 +51,10 @@ export async function migrate(connectionString, { quiet = false, through = undef
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   nextEnv.loadEnvConfig(fileURLToPath(new URL('../../', import.meta.url)));
   migrate(process.env.MIGRATION_DATABASE_URL).catch(error => {
-    console.error(`Database migration failed: ${error.code || error.message}`);
+    const where = error.migration ? ` in ${error.migration}` : '';
+    console.error(`Database migration failed${where}: ${error.message}${error.code ? ` (${error.code})` : ''}`);
+    if (error.detail) console.error(`Detail: ${error.detail}`);
+    if (error.where) console.error(`Context: ${error.where}`);
     process.exitCode = 1;
   });
 }

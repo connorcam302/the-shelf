@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main id="login" className="login-main">
       <section className="login-content" aria-labelledby="login-title">
         <h1 id="login-title">Sign in to The Shelf</h1>
-        <p>Recommend games to your club and receive one from another member each month.</p>
+        <p>Sign in with Google to get started. If you’re not in a club yet, a club admin can invite this account.</p>
         {isDevLoginEnabled() && process.env.DATABASE_URL
           ? <DevSignIn accounts={await listDevLoginAccounts().catch(() => [])} next={next} initialError={params.error ? 'We couldn’t finish signing you in.' : ''} />
           : <GoogleSignIn enabled={enabled} next={next} initialError={error} />}

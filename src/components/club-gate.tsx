@@ -2,7 +2,7 @@ import Link from 'next/link';
 import AccountControl from './account-control';
 import type { AuthUser } from '@/lib/auth/user';
 
-/** Shown instead of club data to signed-in accounts that aren't members, or while the club can't load. */
+/** Shown instead of club data when a signed-in account has no club, or while its club can't load. */
 export default function ClubGate({ kind, user, isAdmin = false }: { kind: 'outsider' | 'unavailable'; user: AuthUser; isAdmin?: boolean }) {
   const { name, email } = user;
   const outsider = kind === 'outsider';
@@ -14,10 +14,10 @@ export default function ClubGate({ kind, user, isAdmin = false }: { kind: 'outsi
     </header>
     <main id="gate" className="login-main">
       <section className="login-content" aria-labelledby="gate-title">
-        <h1 id="gate-title">{outsider ? 'You’re not a member yet' : 'The club is unavailable'}</h1>
+        <h1 id="gate-title">{outsider ? 'You’re not in a club yet' : 'The club is unavailable'}</h1>
         {outsider ? <>
-          <p>You’re signed in as {name}{email ? ` (${email})` : ''}, but this account hasn’t joined The Shelf.</p>
-          <p>The Shelf is invite-only. Ask the club’s organizer for an invitation link, then open it in this browser. If you joined with a different Google account, sign out and choose that one.</p>
+          <p>You’re signed in as {name}{email ? ` (${email})` : ''}. This account isn’t connected to a club yet.</p>
+          <p>Ask a club admin to invite you, then open their invitation link in this browser. If they invited a different Google account, sign out and choose that one.</p>
         </> : <>
           <p>We couldn’t load your club just now. Nothing has been changed.</p>
           <p>Please try again in a moment.</p>

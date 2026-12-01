@@ -6,7 +6,7 @@ import { getAdminAccess, getClubAccess, loadClubSnapshot } from './club-access';
 
 /**
  * Page guard: anonymous visitors sign in; signed-in accounts without a club
- * membership (or while the club is unavailable) see a gate instead of club data.
+ * (or while their club is unavailable) see a gate instead of club data.
  * Returns null when the page may render.
  */
 export async function requireMember(returnTo: string) {

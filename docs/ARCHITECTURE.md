@@ -53,7 +53,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `/admin` | `app/admin/page.tsx` + `admin-panel.tsx` | Club administration desk (Overview, People & access, Rounds). A 404 for anyone who isn't an owner-granted admin; it renders outside the room shell. |
 | `/invite` | `app/invite/page.tsx` + `invite-accept.tsx` | Accept an invitation. The token is in the URL fragment (`/invite#<token>`), moved into `sessionStorage` so it survives Google sign-in and never reaches the server until the accept request. |
 
-`requireMember(returnTo)` redirects anonymous visitors to `/login?next=…` when auth is required, and returns the “You’re not a member yet” gate (`club-gate.tsx`) for signed-in accounts without a membership or when the club can’t load. `safeReturnPath` limits return destinations to the club pages and `/invite`.
+`requireMember(returnTo)` redirects anonymous visitors to `/login?next=…` when auth is required, and returns the “You’re not in a club yet” gate (`club-gate.tsx`) for signed-in accounts that have not accepted a club invitation. A separate unavailable state is shown when an existing club can’t load. `safeReturnPath` limits return destinations to the club pages and `/invite`.
 
 ## Rendering and the persistent room
 
