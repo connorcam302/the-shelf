@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
+import { config as proxyConfig } from '../proxy';
 import { safeReturnPath } from './auth/redirect';
 import { ROOM_PANELS, ROOM_PANEL_IDS, isPlainClick, panelForPath } from './room-panels';
 
@@ -17,11 +18,11 @@ test('each panel route maps back to its panel, and other routes to none', () => 
 });
 
 test('each panel still has a working route for direct links and the 2D view', () => {
-  const proxy = readFileSync(join(root, 'src/proxy.ts'), 'utf8');
+  const matcher = new RegExp(`^${proxyConfig.matcher[0]}$`);
   for (const { href } of Object.values(ROOM_PANELS)) {
     assert.ok(existsSync(join(root, 'src/app', href, 'page.tsx')), `src/app${href}/page.tsx is missing`);
     assert.equal(safeReturnPath(href), href, `${href} is not an allowed sign-in return path`);
-    assert.ok(proxy.includes(`'${href}'`), `${href} is not in the proxy matcher`);
+    assert.ok(matcher.test(href), `${href} is not in the proxy matcher`);
   }
 });
 

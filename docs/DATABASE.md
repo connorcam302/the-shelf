@@ -100,6 +100,8 @@ The owner scripts need the owner connection, which only the `migrate` service ha
 
   Always pass `-p <app-name>`. Without it Compose uses a different project, with new empty volumes.
 
+  `migrate` mounts the artwork volume read-only. The one owner command that deletes artwork, `db:prune-artwork`, runs in the separate `artwork-maintenance` service instead, which has the owner connection and the volume read-write and sits in the `maintenance` profile so deploys never start it (see [Pruning orphaned artwork](#pruning-orphaned-artwork)). The long-running `app` never receives the owner connection.
+
 The database has no published production port. Only the application receives a public domain.
 The named `postgres_data` volume preserves database contents across container replacements.
 Keep all three database password settings stable across deploys. Changing an environment value does not update a password stored in an existing PostgreSQL volume or role; rotate it through PostgreSQL first (`ALTER ROLE … PASSWORD …` as `postgres`) and update settings together.
@@ -211,6 +213,8 @@ docker compose -p <app-name> -f compose.dokploy.yml exec -T app tar -C /app/data
 
 A database restore without the matching artwork leaves asset records whose images return 404, and the shelf shows its placeholder cover. Store artwork archives privately too: they are members' uploads.
 
+Take the artwork archive before running `db:prune-artwork`, and only prune against the live database that matches the volume: pruning while the live database is an older restore would delete images that only the newer data referenced.
+
 ### Covers uploaded before club-scoped artwork
 
 Uploaded images are served only to members of a club that recorded them, and a shelf item can use an uploaded cover only if its club recorded that image. Covers uploaded before this rule existed have no record, so they return 404 until backfilled. Run this once after deploying, in a one-off `migrate` container (it has the owner connection and read-only access to the artwork volume):
@@ -221,6 +225,19 @@ docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:
 
 It records each such image for its shelf item's or communal-shelf pick's club, attributed to the owner, and links it, including in past draws. It lists items whose image file is missing. Re-running it is safe.
 
+### Pruning orphaned artwork
+
+An upload's files are written to the volume before its `artwork_assets` record exists, so a failed record, an upload whose form was abandoned, or a crash mid-upload leaves image folders nothing refers to. `db:prune-artwork` removes them. It keeps every folder whose key appears in `artwork_assets` (any club) or in any text column of a `game_shelf` table as an `/api/artwork/<key>/…` URL (shelf items', nominations' and communal-shelf picks' `cover`, and pre-005 uploads waiting for `db:backfill-artwork`), and every folder changed within `--days` (default 7, at least 1), so uploads still being recorded are never touched. It also removes upload staging folders older than that, and leaves anything that isn't an artwork folder alone. It re-checks `artwork_assets` just before each deletion.
+
+From the server shell in the service's code directory, look first, then delete (the first run builds the service's image):
+
+```sh
+docker compose -p <app-name> -f compose.dokploy.yml --profile maintenance run --rm artwork-maintenance
+docker compose -p <app-name> -f compose.dokploy.yml --profile maintenance run --rm artwork-maintenance bun run db:prune-artwork --days 7
+```
+
+The service's default command is the dry run. Back up the artwork volume first (see [Backup and recovery](#backup-and-recovery)); deleted files can't be recovered otherwise. Locally: `bun run db:prune-artwork --dry-run` with `MIGRATION_DATABASE_URL` and `ARTWORK_STORAGE_DIR` (or `--dir`) set.
+
 ## Artwork storage
 
 Members' cover art is uploaded to the app server and stored on a local volume. There is no hosted storage service.
@@ -229,6 +246,7 @@ Members' cover art is uploaded to the app server and stored on a local volume. T
 - **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 25 megapixels; each upload decodes once, and at most two uploads are processed at a time.
 - **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
 - **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session for a member of a club that recorded the image (otherwise 404) and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
+- **Cleanup:** files nothing references are removed by the owner-run `db:prune-artwork` (see [Pruning orphaned artwork](#pruning-orphaned-artwork)).
 - **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club. Since 008, `shelf_items` and `draw_picks` carry the same link and foreign key.
 
 ### Configuration
@@ -259,7 +277,7 @@ bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, members' own shelves, concurrent shelf capacity, fair communal shelves and re-selection, independent per-type draws, swaps, room designs, reviews and the consumed titles they record, the 007→008 upgrade, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, orphaned-artwork pruning, members' own shelves, concurrent shelf capacity, fair communal shelves and re-selection, independent per-type draws, swaps, room designs, reviews and the consumed titles they record, the 007→008 upgrade, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 
