@@ -1,7 +1,7 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
-  recentPairings, roomLayouts, rounds, shelfItems, users } from '@/db/schema';
+  roomLayouts, rounds, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { DEFAULT_PER_MEMBER, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf, type CommunalShelfInput } from '@/lib/communal-shelf';
@@ -236,9 +236,11 @@ export async function drawType(actorId: string, mediaType: MediaType, roundId?: 
       .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, draw.id));
     const picks = await transaction.select().from(drawPicks).where(eq(drawPicks.drawId, draw.id));
     const [club] = await transaction.select({ historyRounds: clubs.pairingHistoryRounds }).from(clubs).where(eq(clubs.id, clubId));
-    const history = await transaction.select({
-      recipientId: recentPairings.recipientId, contributorId: recentPairings.contributorId, roundsAgo: recentPairings.roundsAgo,
-    }).from(recentPairings).where(eq(recentPairings.drawId, draw.id));
+    // The club's pairing history between this draw's participants. Organizers can't read unrevealed
+    // assignments (013), so it comes from draw_pairing_history, which serves them until the draw is run.
+    const history = (await transaction.execute<{ recipient_id: string; contributor_id: string; rounds_ago: number }>(
+      sql`SELECT recipient_id, contributor_id, rounds_ago FROM game_shelf_private.draw_pairing_history(${draw.id})`)).rows
+      .map(row => ({ recipientId: row.recipient_id, contributorId: row.contributor_id, roundsAgo: Number(row.rounds_ago) }));
     const consumed = await transaction.select({ memberId: consumedItems.memberId, title: consumedItems.normalizedTitle })
       .from(consumedItems).where(and(eq(consumedItems.clubId, clubId), eq(consumedItems.mediaType, mediaType)));
     const consumedTitles: Record<string, string[]> = {};

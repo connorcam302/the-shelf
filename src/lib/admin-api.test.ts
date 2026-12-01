@@ -25,3 +25,17 @@ test('removing a member names a club and a member, never an administrator', () =
   assert.equal(parseAdminAction({ action: 'remove-member', clubId: club, memberId: 'you' }), 'Choose a club member.');
   assert.equal(parseAdminAction({ action: 'remove-member', memberId: member }), 'Choose a club member.');
 });
+
+test('restoring a member and their sign-in link name a club and a member only', () => {
+  const member = '00000000-0000-4000-8000-000000000002';
+  assert.deepEqual(parseAdminAction({ action: 'restore-member', clubId: club, memberId: member, adminId: 'forged' }), { action: 'restore-member', clubId: club, memberId: member });
+  assert.equal(parseAdminAction({ action: 'restore-member', clubId: club }), 'Choose a club member.');
+  assert.deepEqual(parseAdminAction({ action: 'create-member-invitation', clubId: club, memberId: member }),
+    { action: 'create-member-invitation', clubId: club, memberId: member, days: 7 });
+  assert.deepEqual(parseAdminAction({ action: 'create-member-invitation', clubId: club, memberId: member, days: 3, role: 'organizer' }),
+    { action: 'create-member-invitation', clubId: club, memberId: member, days: 3 });
+  for (const value of [{ action: 'create-member-invitation', clubId: club, memberId: member, days: 31 },
+    { action: 'create-member-invitation', clubId: club, memberId: 'you' }, { action: 'create-member-invitation', memberId: member }]) {
+    assert.equal(typeof parseAdminAction(value), 'string', JSON.stringify(value));
+  }
+});

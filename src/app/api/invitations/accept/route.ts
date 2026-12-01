@@ -14,6 +14,7 @@ const messages = {
   invalid: 'This invitation link isn’t valid. Ask the organizer for a new one.',
   expired: 'This invitation has expired. Ask the organizer for a new one.',
   used: 'This invitation has already been used. Ask the organizer for a new one.',
+  wrong_account: 'This link is for another club member’s account. Sign in with the Google account you used before, or ask an administrator for help.',
 } as const;
 
 export async function POST(request: Request) {
@@ -34,6 +35,6 @@ export async function POST(request: Request) {
     const status = await acceptInvitation(session.sessionToken, typeof token === 'string' ? token : '', platforms as string[]);
     const ok = status === 'accepted' || status === 'already_member';
     return json(ok ? { status, message: messages[status] } : { status, error: messages[status] },
-      ok ? 200 : status === 'unauthenticated' ? 401 : status === 'invalid' ? 404 : 410);
+      ok ? 200 : status === 'unauthenticated' ? 401 : status === 'invalid' ? 404 : status === 'wrong_account' ? 409 : 410);
   } catch (error) { return errorResponse(error); }
 }

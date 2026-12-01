@@ -18,6 +18,7 @@
     "db:seed": "tsx scripts/database/seed.ts",
     "db:invite-organizer": "node scripts/database/invite-organizer.mjs",
     "db:grant-admin": "node scripts/database/grant-admin.mjs",
+    "db:prune-auth-users": "node scripts/database/prune-auth-users.mjs",
     "db:backfill-artwork": "node scripts/database/backfill-artwork.mjs",
     "test:database": "node --conditions=react-server --import tsx --test tests/database/*.test.ts"
   },

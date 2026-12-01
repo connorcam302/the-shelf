@@ -2,15 +2,16 @@
 
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UserMinus, UsersRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UserMinus, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { AuthUser } from '@/lib/auth/user';
-import type { AdminMember, AdminSnapshot } from '@/server/admin-repository';
+import type { AdminFormerMember, AdminMember, AdminSnapshot } from '@/server/admin-repository';
 
 type View = 'overview' | 'people' | 'rounds';
 const platformOptions = ['PC', 'Switch', 'PlayStation', 'Xbox'];
 const invitationState = (invitation: AdminSnapshot['invitations'][number]) => invitation.acceptedAt ? 'accepted' : invitation.revokedAt ? 'revoked' : Date.parse(invitation.expiresAt) <= Date.now() ? 'expired' : 'pending';
 const monthLabel = (value: string) => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value.slice(0, 7)}-01T12:00:00Z`));
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+type Mutate = (payload: Record<string, unknown>, success: string) => Promise<{ invitationUrl?: string; linked?: boolean } | null>;
 
 function PlatformFields({ defaults = ['PC'] }: { defaults?: string[] }) {
   return <fieldset className="admin-platforms"><legend>Platforms</legend>{platformOptions.map(platform =>
@@ -29,6 +30,7 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
   const [invitationUrl, setInvitationUrl] = useState('');
   const club = data.clubs[0] ?? null;
   const members = club ? data.members.filter(member => member.clubId === club.id) : [];
+  const formerMembers = club ? (data.formerMembers ?? []).filter(member => member.clubId === club.id) : [];
   const rounds = club ? data.rounds.filter(round => round.clubId === club.id) : [];
   const currentRound = rounds[0] ?? null;
   const unlinkedAccounts = data.accounts.filter(account => !account.linkedMemberId);
@@ -43,17 +45,26 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
     return items;
   }, [currentRound, members]);
 
-  async function mutate(payload: Record<string, unknown>, success: string) {
+  async function send(payload: Record<string, unknown>, success: string) {
     setPending(String(payload.action)); setMessage('');
     try {
       const response = await fetch('/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      const result = await response.json().catch(() => ({})) as { snapshot?: AdminSnapshot; invitationUrl?: string; error?: string };
+      const result = await response.json().catch(() => ({})) as { snapshot?: AdminSnapshot; invitationUrl?: string; linked?: boolean; error?: string };
       if (result.snapshot) setData(result.snapshot);
       if (!response.ok) throw new Error(result.error || 'The change could not be saved.');
-      if (result.invitationUrl) setInvitationUrl(result.invitationUrl);
-      setMessage(success); return true;
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'The change could not be saved.'); return false; }
+      setMessage(success); return result;
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'The change could not be saved.'); return null; }
     finally { setPending(''); }
+  }
+  /** Saves a change; a club-wide invitation link it returns is shown under "Invite by link". */
+  async function mutate(payload: Record<string, unknown>, success: string) {
+    const result = await send(payload, success);
+    if (result?.invitationUrl) setInvitationUrl(result.invitationUrl);
+    return !!result;
+  }
+  async function restore(member: AdminFormerMember) {
+    const result = await send({ action: 'restore-member', clubId: member.clubId, memberId: member.id }, `${member.displayName} is back in the club.`);
+    if (result && !result.linked) setMessage(`${member.displayName} is back in the club, with their past months. Their Google sign-in was unlinked when they were removed: open their row to link the account they sign in with, or create a sign-in link for them.`);
   }
 
   function memberPayload(form: HTMLFormElement) {
@@ -100,7 +111,14 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
 
       {view === 'people' && <div className="admin-content-grid">
         <section className="admin-card admin-register"><div className="admin-section-heading"><h2>{members.length} club members</h2><KeyRound size={21} /></div>
-          <div className="admin-member-list">{members.map(member => <MemberRow key={member.id} member={member} accounts={data.accounts} pending={pending} mutate={mutate} memberPayload={memberPayload} />)}</div>
+          <div className="admin-member-list">{members.map(member => <MemberRow key={member.id} member={member} accounts={data.accounts} pending={pending} mutate={mutate} send={send} memberPayload={memberPayload} />)}</div>
+          {formerMembers.length > 0 && <section className="admin-former-members" aria-labelledby="former-members-title">
+            <div className="admin-section-heading"><h2 id="former-members-title">Former members</h2><span className="admin-count">{formerMembers.length}</span></div>
+            <p>Removed members keep their past months. Restoring one makes them a member again under the same record, with their shelves and room; they rejoin this month’s draws themselves.</p>
+            <ul>{formerMembers.map(member => <li key={member.id}><span className="admin-avatar">{member.initials}</span>
+              <div><strong>{member.displayName}</strong><small>Removed {dateLabel(member.leftAt)} · {member.email || 'Sign-in unlinked'}</small></div>
+              <button className="button secondary" disabled={pending === 'restore-member'} onClick={() => void restore(member)}><UserRoundPlus size={15} /> Restore</button></li>)}</ul>
+          </section>}
         </section>
         <aside className="admin-card admin-form-card"><div className="admin-section-heading"><h2>Add a member</h2><Plus size={21} /></div>
           <p>Create their club identity now, then link their Google account after they have signed in once. Or send an invitation link below and let them join themselves.</p>
@@ -120,7 +138,7 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
           </form>
           {invitationUrl && <div className="admin-invite-link"><Field label="New invitation link"><input readOnly value={invitationUrl} onFocus={event => event.currentTarget.select()} /></Field><button className="button primary" onClick={() => { navigator.clipboard.writeText(invitationUrl).then(() => setMessage('Invitation link copied.'), () => setMessage('Copy the link from the box.')); }}><Copy size={16} /> Copy link</button></div>}
           {invitations.length > 0 && <ul className="admin-invitations" aria-label="Recent invitations">{invitations.slice(0, 8).map(invitation => { const state = invitationState(invitation); return <li key={invitation.id}>
-            <div><strong>{invitation.role === 'organizer' ? 'Organizer' : 'Member'} link</strong><small>{state === 'accepted' ? `Accepted by ${members.find(member => member.id === invitation.acceptedBy)?.displayName ?? 'a member'}` : state === 'pending' ? `Expires ${dateLabel(invitation.expiresAt)}` : `Created ${dateLabel(invitation.createdAt)}`}</small></div>
+            <div><strong>{invitation.forUserId ? `Sign-in link for ${[...members, ...formerMembers].find(member => member.id === invitation.forUserId)?.displayName ?? 'a member'}` : `${invitation.role === 'organizer' ? 'Organizer' : 'Member'} link`}</strong><small>{state === 'accepted' ? `Accepted by ${[...members, ...formerMembers].find(member => member.id === invitation.acceptedBy)?.displayName ?? 'a member'}` : state === 'pending' ? `Expires ${dateLabel(invitation.expiresAt)}` : `Created ${dateLabel(invitation.createdAt)}`}</small></div>
             <span className={`admin-status ${state === 'pending' ? 'attention' : state === 'accepted' ? 'linked' : 'archived'}`}>{state}</span>
             {state === 'pending' && <button className="text-button" disabled={pending === 'revoke-invitation'} onClick={() => mutate({ action: 'revoke-invitation', invitationId: invitation.id }, 'Invitation revoked.')}>Revoke</button>}
           </li>; })}</ul>}
@@ -147,12 +165,14 @@ export default function AdminPanel({ initialData, user }: { initialData: AdminSn
   </div>;
 }
 
-function MemberRow({ member, accounts, pending, mutate, memberPayload }: {
+function MemberRow({ member, accounts, pending, mutate, send, memberPayload }: {
   member: AdminMember; accounts: AdminSnapshot['accounts']; pending: string;
   mutate: (payload: Record<string, unknown>, success: string) => Promise<boolean>;
+  send: Mutate;
   memberPayload: (form: HTMLFormElement) => Record<string, unknown>;
 }) {
   const linked = accounts.find(account => account.accountId === member.accountId);
+  const [signInUrl, setSignInUrl] = useState('');
   return <details className="admin-member">
     <summary><span className="admin-avatar">{member.initials}</span><div><strong>{member.displayName}</strong><small>{member.email || 'No account linked'}</small></div><span className={`admin-status ${member.accountId ? 'linked' : 'attention'}`}>{member.accountId ? member.role : 'Needs link'}</span><Settings2 size={17} /></summary>
     <div className="admin-member-edit">
@@ -167,6 +187,15 @@ function MemberRow({ member, accounts, pending, mutate, memberPayload }: {
         <Field label="Verified sign-in"><select name="accountId" defaultValue={member.accountId || ''}><option value="">No linked account</option>{linked && <option value={linked.accountId}>{linked.email}</option>}{accounts.filter(account => !account.linkedMemberId).map(account => <option key={account.accountId} value={account.accountId}>{account.email}</option>)}</select></Field>
         <button className="button secondary" disabled={pending === 'link-member'}><KeyRound size={15} /> Save access</button>
       </form>
+      {!member.accountId && <div className="admin-member-signin">
+        <p>Not signed in yet? A single-use sign-in link joins the Google account they open it with to {member.displayName}, keeping their history.</p>
+        <button className="button secondary" disabled={pending === 'create-member-invitation'} onClick={async () => {
+          setSignInUrl('');
+          const result = await send({ action: 'create-member-invitation', clubId: member.clubId, memberId: member.id, days: 7 }, 'Sign-in link created. Copy it now; it is shown only once.');
+          if (result?.invitationUrl) setSignInUrl(result.invitationUrl);
+        }}><Link2 size={15} /> Create a sign-in link</button>
+        {signInUrl && <Field label={`Sign-in link for ${member.displayName}`}><input readOnly value={signInUrl} onFocus={event => event.currentTarget.select()} /></Field>}
+      </div>}
       {!member.isSelf && <RemoveMember member={member} pending={pending} mutate={mutate} />}
     </div>
   </details>;
@@ -184,7 +213,7 @@ function RemoveMember({ member, pending, mutate }: {
     <button className="text-button" onClick={() => setConfirming(true)}><UserMinus size={15} /> Remove from club…</button>
   </div>;
   return <div className="admin-remove-member" role="group" aria-labelledby={`remove-${member.id}`}>
-    <p id={`remove-${member.id}`}><strong>Remove {member.displayName} from the club?</strong> They lose access straight away, leave any draw that hasn’t been run (its communal shelf is reshuffled) and their sign-in is unlinked. Past months keep what they gave, received and reviewed, shown as a former member. To bring them back, send a new invitation.</p>
+    <p id={`remove-${member.id}`}><strong>Remove {member.displayName} from the club?</strong> They lose access straight away, leave any draw that hasn’t been run (its communal shelf is reshuffled) and their sign-in is unlinked. Past months keep what they gave, received and reviewed, shown as a former member. To bring them back, restore them from Former members.</p>
     <div className="admin-form-row">
       <button className="button primary" disabled={pending === 'remove-member'} onClick={async () => {
         if (!await mutate({ action: 'remove-member', clubId: member.clubId, memberId: member.id }, `${member.displayName} was removed from the club.`)) setConfirming(false);

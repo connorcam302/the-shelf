@@ -14,6 +14,7 @@ import { REVIEWABLE_PROGRESS, parseReview, type ClubReview, type ReviewInput } f
 import { DEFAULT_ROOM_DESIGN, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
 import { mergeHistory, reviewsDue, updateHistoryAssignment, type ClubHistory, type HistoryResponse, type PastReviewDue } from '@/lib/history';
 import { demoHistory } from '@/lib/demo-history';
+import { clubMemberName, findClubMember, formerMemberName } from '@/lib/member-names';
 
 export type RecommendationDraft = { title: string; creator: string; catalogGame: GameSearchResult | null; platforms: string[]; hours: string; note: string; coverFile: File | null };
 const emptyDraft = (type: MediaType = 'game'): RecommendationDraft => ({ title: '', creator: '', catalogGame: null, platforms: ['PC'], hours: type === 'game' ? '10' : type === 'film' ? '120' : '45', note: '', coverFile: null });
@@ -150,6 +151,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     : snapshot?.members ?? [], [preview, user, snapshot?.members, localPlatforms]);
   /** Members an administrator removed: named in earlier months only. */
   const formerMembers: Member[] = useMemo(() => preview ? [] : snapshot?.formerMembers ?? [], [preview, snapshot?.formerMembers]);
+  /** Anyone the club's pages mention, current or former; a former member is named "Name (former member)". */
+  const memberOf = useCallback((id: string | undefined) => findClubMember(id, members, formerMembers), [members, formerMembers]);
+  const nameOf = useCallback((id: string | undefined, fallback?: string) => clubMemberName(id, members, formerMembers, fallback), [members, formerMembers]);
   /** Earlier drawn rounds whose pairings the draw avoids repeating. */
   const pairingWindow = preview ? localPairingWindow : snapshot?.club.pairingHistoryRounds ?? 3;
   /** Everyone's own shelves; contributorId is the owner. */
@@ -202,7 +206,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const roundTitle = preview ? monthTitle(month) : round?.title ?? 'No round yet';
   const ownerName = members.find(member => member.id === roomOwnerId)?.name;
   const place = !roomOwnerId ? `On ${roundName}’s communal shelf` : ownRoom ? 'On your shelf' : `On ${ownerName ?? 'a friend'}’s shelf`;
-  const labels = useMemo<ShelfLabels>(() => ({ meId, roundName, place, names: Object.fromEntries(members.map(member => [member.id, member.name])) }), [meId, roundName, place, members]);
+  const labels = useMemo<ShelfLabels>(() => ({ meId, roundName, place, names: Object.fromEntries([
+    ...formerMembers.map(member => [member.id, formerMemberName(member.name)]), ...members.map(member => [member.id, member.name])]) }), [meId, roundName, place, members, formerMembers]);
 
   useEffect(() => {
     if (!selectedId || !collection.some(item => item.id === selectedId)) setSelectedId(collection.find(item => mediaTypeOf(item) === mediaType)?.id ?? '');
@@ -646,7 +651,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, editingDesign, setEditingDesign, saveRoom, setDrawSize, rejectAssignment, sceneInsets, setSceneInsets,
     saveReview,
     // Member management.
-    formerMembers, setPlatforms, pairingWindow, setPairingWindow,
+    formerMembers, memberOf, nameOf, setPlatforms, pairingWindow, setPairingWindow,
     // Past months.
     history, historyStatus: preview ? 'ready' as HistoryStatus : historyStatus, loadHistory, pastReviewsDue, setPastProgress, savePastReview, historyTarget, setHistoryTarget };
 }

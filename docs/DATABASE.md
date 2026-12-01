@@ -14,8 +14,9 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 - Database constraints for unique recipients, contributors, picks and normalized titles per draw, no self-assignment, platform compatibility for games, shelf capacity, fair communal-shelf shares and complete draws.
 - Past months: members read earlier rounds' revealed assignments through `game_shelf_private.past_assignments()` (migration 011); the latest round and unrevealed draws stay private.
 - Member management (migration 012): members set their own platforms, administrators remove members without losing history, and organizers set the pairing window in the app. See [Member management](#member-management-migration-012).
+- Restoring removed members, and reveal privacy for organizers (migration 013). See [Restoring members and reveal privacy](#restoring-members-and-reveal-privacy-migration-013).
 - Round locks prevent a submission or participation change racing with a draw. A saved draw cannot be reopened.
-- Assignment results stay inaccessible to recipients until the round's reveal time. Organizers can inspect results through their privileged database access; the ordinary round-state reader withholds results until reveal for everyone.
+- Assignment results stay inaccessible to everyone, organizers included, until the round's reveal time (since migration 013). Afterwards members read their own and organizers the club's; the organizer's draw reads the pairing history it needs through a definer function.
 - Typed Drizzle table mappings in `src/db/schema.ts` and transactional server functions in `src/server/club-repository.ts` for shelves, rounds, draw participation, communal shelves, draws, swaps, progress, notes, reviews and room designs.
 - `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
 - Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
@@ -37,7 +38,7 @@ It creates the club if none exists (or use `--club <id>`; it refuses to guess wh
 
 To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
 
-The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
+The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in, remove members and restore former ones (see [migration 013](#restoring-members-and-reveal-privacy-migration-013)). Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
@@ -96,9 +97,23 @@ The owner scripts need the owner connection, which only the `migrate` service ha
   ```sh
   docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:invite-organizer --club-name "The Shelf"
   docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:grant-admin --email you@example.com
+  docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:prune-auth-users --dry-run
   ```
 
   Always pass `-p <app-name>`. Without it Compose uses a different project, with new empty volumes.
+
+#### Pruning sign-ins that never joined
+
+Anyone with a Google account can complete sign-in, and Better Auth then stores a `game_shelf_auth` user, account and session for them even if they are never invited (they only ever see "You're not a member yet"). `bun run db:prune-auth-users` deletes those rows for accounts that never joined: no Google subject linked to a club user in `game_shelf_private.identities`, not on the admin allowlist (`admin_accounts`), created more than `--days` ago (default 30, 1–3650) and with no session created or refreshed in that time. Their accounts and sessions go with them (foreign-key cascade); members, administrators and recent visitors are never touched. A removed member whose sign-in was unlinked counts as never joined, so their sign-in is pruned too; if they are restored later they simply sign in again. Someone who is pruned and comes back just gets fresh rows.
+
+`--dry-run` prints how many users, accounts and sessions would go and changes nothing. Run it in the `migrate` service like the other owner commands, first as a dry run, then for real:
+
+```sh
+docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:prune-auth-users --dry-run
+docker compose -p <app-name> -f compose.dokploy.yml run --rm migrate bun run db:prune-auth-users --days 30
+```
+
+Monthly is plenty (for example from a Dokploy schedule or the server's cron). Locally: `bun run db:prune-auth-users --dry-run`.
 
 The database has no published production port. Only the application receives a public domain.
 The named `postgres_data` volume preserves database contents across container replacements.
@@ -109,7 +124,7 @@ Keep all three database password settings stable across deploys. Changing an env
 | Role | Superuser | Used by | Can |
 | --- | --- | --- | --- |
 | `postgres` | Yes | `db/init` on first start; `pg_dump`/restore from the server shell | Everything. No service connects as it. |
-| `game_shelf_owner` | No (`CREATEROLE` only) | `migrate` service: migrations, `db:role`, owner scripts | Owns the database, schemas, tables and `SECURITY DEFINER` functions; creates `game_shelf_app` and `game_shelf_runtime`. |
+| `game_shelf_owner` | No (`CREATEROLE` only) | `migrate` service: migrations, `db:role`, owner scripts (`db:invite-organizer`, `db:grant-admin`, `db:prune-auth-users`, `db:backfill-artwork`) | Owns the database, schemas, tables and `SECURITY DEFINER` functions; creates `game_shelf_app` and `game_shelf_runtime`. |
 | `game_shelf_runtime` | No | `app` | Member of `game_shelf_app`: row-level-secured DML and the granted functions only. |
 
 Because the schema owner is not a superuser, the database's privileged functions run without superuser rights, and a leaked migration password cannot read server files or run programs through PostgreSQL. `db/init` runs only when the data volume is empty; an existing volume keeps the roles it was created with.
@@ -163,7 +178,7 @@ Use that callback's transaction for every member query. Round-state reads use re
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation email delivery, member removal/role changes in the UI and notifications remain future work.
+Notes are private to their author in this milestone. Shared discussion, invitation email delivery and notifications remain future work.
 Uploaded artwork is stored on a self-hosted volume; see [Artwork storage](#artwork-storage). The `cover` column still accepts a cover URL or bounded data URI for existing rows.
 
 ### Pairing history (migration 006)
@@ -259,7 +274,7 @@ bun run build
 ```
 
 Database tests create and drop a dedicated, randomly named test database. They never truncate or delete the working club.
-They cover invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, members' own shelves, concurrent shelf capacity, fair communal shelves and re-selection, independent per-type draws, swaps, room designs, reviews and the consumed titles they record, the 007→008 upgrade, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
+They cover restoring removed members and member sign-in links, organizers' reveal privacy, pruning sign-ins that never joined, invitation acceptance, reuse, expiry, revocation and concurrent acceptance, forged/expired/unverified sessions, organizer-only operations, membership removal, outsiders, role restrictions, artwork asset scoping, members' own shelves, concurrent shelf capacity, fair communal shelves and re-selection, independent per-type draws, swaps, room designs, reviews and the consumed titles they record, the 007→008 upgrade, atomic and concurrent draws, reveal privacy, persisted progress/notes, impossible draws and transaction actor isolation.
 
 ## Media collection migration
 
@@ -322,7 +337,7 @@ Each draw is decided in three steps, so the communal shelf always supports the b
 
 `011_round_history.sql` lets members see earlier months: who received what from whom, and their progress.
 
-- **Why a function.** `assignment_read` (008) lets a member read only their own assignments (organizers read all, even before the reveal). Rather than widening that policy, which would also change what the current month and the `recent_pairings` view show, `game_shelf_private.past_assignments(draw_ids uuid[])` returns `id, draw_id, recipient_id, contributor_id, pick_id, progress` for the given draws, only where the caller is a member of the draw's club (`is_member`), the draw is revealed (`draw_revealed`: drawn or archived, and `reveal_at` has passed), and a later round exists in that club. So the latest round keeps its existing privacy, unrevealed draws stay hidden from everyone (organizers too), and other clubs get nothing whatever IDs they pass. It returns no notes, `normalized_title` or swap history. Granted to `game_shelf_app` only.
+- **Why a function.** `assignment_read` (008) lets a member read only their own assignments (organizers read all; until 013, even before the reveal). Rather than widening that policy, which would also change what the current month and the `recent_pairings` view show, `game_shelf_private.past_assignments(draw_ids uuid[])` returns `id, draw_id, recipient_id, contributor_id, pick_id, progress` for the given draws, only where the caller is a member of the draw's club (`is_member`), the draw is revealed (`draw_revealed`: drawn or archived, and `reveal_at` has passed), and a later round exists in that club. So the latest round keeps its existing privacy, unrevealed draws stay hidden from everyone (organizers too), and other clubs get nothing whatever IDs they pass. It returns no notes, `normalized_title` or swap history. Granted to `game_shelf_app` only.
 - **Reading.** `getClubHistory()` (`src/server/club-history.ts`) runs under `withActor` in one repeatable-read transaction: the club's rounds before its latest (six per page, older pages with `before`), their draws, participants and communal shelves (club-readable since 008), reviews of revealed draws (RLS, 009), and assignments from `past_assignments`. `GET /api/club/history` serves it. The snapshot's `pastReviewsDue` lists the actor's own finished or stopped past assignments without a review (their own rows, under `assignment_read`).
 - **Writing.** Nothing new: progress (`assignment_progress`, revealed draws including archived ones) and `save_review` (009) already work on past assignments, for their recipient only.
 - **Demo seed.** `bun run db:seed` adds two past months before the demo club's latest round (from `src/lib/demo-history.ts`): last month's three draws revealed with progress and seven reviews (one a spoiler; Connor's game finished but unreviewed), and the month before with only its games draw run. It inserts them as a draw would have happened (open, drawn, then dated into the past and archived or skipped), so the triggers check each step, and skips any month that already has a round.
@@ -338,9 +353,28 @@ Each draw is decided in three steps, so the communal shelf always supports the b
   - `is_member`, `is_organizer` and `session_member` ignore a left membership. Every policy, view and definer function goes through them, so the removed member's session resolves to no member at once, and row-level security, `past_assignments`, `draw_pairing_history`, `replace_draw_picks`, `save_review` and `reject_assignment` all refuse them. `shares_club` still lets current members read a former member's name, which Past months shows as "Name (former member)" (the snapshot's `formerMembers`).
   - Their Google identity is unlinked (unless they still belong to another club), and pending invitations they created for the club are revoked.
   - They leave the club's draws that haven't been run, even after the deadline (`guard_draw_participant` now allows only that late removal, for a left membership), which takes their picks off those communal shelves. The function returns those draws, and the admin desk re-selects them in the same transaction (below), so the remaining draw stays runnable.
-  - Their own shelves and room design stay in the database, hidden from the club's snapshot, so the owner can undo a mistake with SQL (clear `left_at` and relink the identity). Invited again, the same Google account joins as a new member; `accept_invitation` also rejoins an identity that is still linked to a left membership instead of reporting `already_member`.
+  - Their own shelves and room design stay in the database, hidden from the club's snapshot, so an administrator can restore them ([migration 013](#restoring-members-and-reveal-privacy-migration-013)). Invited again with an ordinary invitation, the same Google account joins as a new member; `accept_invitation` also rejoins an identity that is still linked to a left membership instead of reporting `already_member`.
   - Assignments in draws already run are kept: a recipient whose contributor was removed still has their item, and can still swap it from that person's shelf.
 - **Re-selection for administrators.** An administrator need not belong to the club, so they cannot use the member-scoped `replace_draw_picks`. The 008 body is now `apply_draw_picks` (not executable by the runtime); `replace_draw_picks` calls it after its member and deadline checks, and the session-checked `admin_replace_draw_picks` calls it for any draw that hasn't been run. `admin_draw_inputs(session_token, draw)` returns the participants, their items of that media type, consumed titles and pairing history that `reselect()` reads under a member's RLS, and `admin_member_open_draws(session_token, member)` the open game draws a member is in. `removeAdminMember()` and `updateAdminMember()` (`src/server/admin-repository.ts`) use them, so an admin's platform edit also reshuffles the member's open game draw.
 - **Pairing window.** `clubs.pairing_history_rounds` (006) is set by organizers from **This month → Draw settings** (`POST /api/club {action: 'set-pairing-window', rounds}`, 0–24, `setClubPairingWindow()`), under the 006 policy. Saving re-selects the club's open draws, whose shelves depend on it. The snapshot's `club.pairingHistoryRounds` carries the value.
 - **Checks.** `tests/database/member-management.test.ts` covers validation, the lock after the deadline, the runtime's lack of direct writes, non-admins and self/last-organizer removals being refused, a removed member losing sessions, snapshot, history, RLS reads and invitations, the open draw being re-selected (by an administrator outside the club, after the deadline) and still drawing a game the platform-changed member can play, Past months keeping the removed member's assignment and reviews, and re-inviting. `/api/health` also reads `memberships.left_at`.
 - **Preview.** The browser-only preview keeps your platforms and the pairing window on the device and reshuffles the local game draw; removal is admin-only and the admin desk has no preview.
+
+## Restoring members and reveal privacy (migration 013)
+
+`013_member_restore_and_reveal_privacy.sql` closes gaps left by 012.
+
+- **Restoring a removed member.** `game_shelf_private.admin_restore_member(session_token, club, member)` is session-checked through `require_admin` like the other admin functions. It clears `memberships.left_at`, so the *same* club user is a current member again: their past months, reviews, consumed titles, shelves and room design all come back under one record, with their old role and join date. It refuses a member who is already current (`They are already a current member of this club.`) or not found. It doesn't put them back in draws (they rejoin this month's draws themselves) or un-revoke invitations they had created. It returns whether they still have a linked Google identity, which they do only if they belonged to another club when removed.
+- **Giving them back their sign-in.** Removal unlinked their identity, so a restored member can't sign in until either:
+  - an administrator links the Google account they sign in with (the existing *Verified sign-in* menu, `admin_link_member` from 007; the account must have signed in once since), or
+  - they accept a **sign-in link**: `admin_create_member_invitation(session_token, club, member, hash, days)` issues a single-use invitation (`invitations.for_user_id`, which the runtime can neither read nor write) for one existing club user without a linked identity, with their membership's role. `accept_invitation` links the signed-in Google account to *that* user instead of creating a new one and clears `left_at`, so it also works for a former member without restoring first; their saved platforms are kept. It returns `wrong_account` (HTTP 409) when the signed-in account is already linked to a different club user, or the target was meanwhile linked to a different account. The same link works for members created on the desk who have never signed in.
+  - Removing a member also revokes pending sign-in links for them (`admin_remove_member` is redefined for that).
+  - An ordinary invitation still makes a new club user (012 behaviour). If a removed person has already rejoined that way, restoring their old record gives a second, accountless member: remove one of them.
+- **In the app.** */admin → People & access* lists **Former members** (`admin_snapshot` now also returns `formerMembers` with `leftAt`, and each invitation's `forUserId`) with **Restore**. If the restored member has no linked account the desk says so, and their row offers the *Verified sign-in* menu and **Create a sign-in link** (shown once). `POST /api/admin {action: 'restore-member' | 'create-member-invitation'}`.
+- **Naming former members everywhere.** The member snapshot already carried `formerMembers` (012). `ClubProvider` now exposes `nameOf`/`memberOf` (`src/lib/member-names.ts`), which return "Name (former member)" for them, and every page uses them: this month's reveal and swap prompt, club reviews, communal-shelf details and the 3D box back, accepted invitations and Past months.
+- **Reveal privacy for organizers.** `assignment_read` used to let organizers read every assignment in their club at any time. It is now `is_member(club) AND draw_revealed(draw) AND (recipient = actor OR is_organizer(club))`: nobody reads an assignment before its reveal; afterwards members read their own and organizers the club's, as before. What needed adjusting:
+  - `drawType()` read the club's pairing history through `recent_pairings` (security invoker), which now hides unrevealed earlier draws from organizers too. It reads `draw_pairing_history(draw)` (010) instead, redefined to also serve the club's organizers for a draw that hasn't been run after its deadline (members still only while joining is open). It returns pairings only between the draw's current participants; the server never returns or stores them.
+  - Inserting the draw's assignments needs no read access (no `RETURNING`). `guard_assignment`, the completeness trigger, `reject_assignment`, `save_review`, `past_assignments`, `admin_snapshot`'s counts and `/api/health` are definer functions or triggers and are unaffected. The member snapshot already returned only the actor's own revealed assignments.
+  - `recent_pairings` read directly by an organizer now shows only revealed earlier draws.
+- **Checks.** `tests/database/member-restore.test.ts` covers admin-only restore and sign-in links, refusing current members, history, shelves and own assignments returning after a relink or an accepted sign-in link, `wrong_account`, revocation on removal, organizers reading nothing before the reveal and the club's assignments after, the post-deadline draw still avoiding unrevealed recent pairings, swaps and Past months, and the prune script. `tests/database/pairing-history.test.ts` now checks the organizer's view of `recent_pairings` only after the reveal.
+- **Pruning** is an owner command, not part of the migration: see [Pruning sign-ins that never joined](#pruning-sign-ins-that-never-joined).
