@@ -1,6 +1,6 @@
 # The Shelf
 
-A working local prototype for a shared games, films and music collection, with a private monthly game club. The cozy bedroom shelf uses Three.js, React Three Fiber, and real cover art. An accessible HTML shelf provides the same workflows without 3D.
+A shared games, films and music collection for a private, invite-only club, with monthly draws. The cozy bedroom shelf uses Three.js, React Three Fiber, and real cover art. An accessible HTML shelf provides the same workflows without 3D.
 
 ## Run locally
 
@@ -13,15 +13,15 @@ bun run dev
 
 Open http://localhost:3000. The room overview lives at `/`, the shelves at `/collection`, the draws at `/draws`, and the members directory at `/members`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
 
-## Try the prototype
+## Try it locally
 
 1. Browse the 64 preloaded games, eight films and six albums. Use Games, Films, Music or the previous/next buttons to move between units. All three units share a single 3D scene; the camera zooms out, pans across and zooms in. Browse the active unit and select a cover or game title. In Simple view, scroll either shelf row to see more covers. In 3D, the case moves forward and spins to show its details on the back. Use Show cover to flip it, or Return to shelf / Escape to put it back.
 2. Toggle between 3D and Simple view. Reduced motion and phone screens start in Simple view.
-3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two demo nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
+3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two sample nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
 4. Join October's draw.
 5. Open Draws, join the games draw and start it, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
 6. Save progress and playthrough notes. Reload to check persistence.
-7. Reset the demo draw to try another assignment.
+7. Start a new draw from Draws to try another assignment (local preview only).
 
 ## Implemented
 
@@ -33,15 +33,15 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 - Unique recipients, contributors, and normalized game titles; no self assignments; platform compatibility.
 - Browser persistence and local playthrough notes.
 - Older saved shelves receive the expanded game collection and the new film/album samples once, preserving custom recommendations, removed original nominations, and draw progress.
-- Demo members, nominations, loading states, missing-cover fallbacks, and draw failure messages.
+- Loading states, missing-cover fallbacks and draw failure messages; sample members and nominations for the local preview.
 
-## Prototype boundaries
+## How it runs
 
 **Two modes.** Without Google OAuth credentials, `bun run dev` is a local preview: the sample friends are fictional and club data is stored in this browser on this device. With Google sign-in configured (always in production), The Shelf is invite-only and every club page reads and writes the shared PostgreSQL club through member APIs. Production never falls back to the preview.
 
 **Membership.** Signing in identifies a Google account; it does not grant access. A signed-in account without a membership sees “You’re not a member yet” and no club data. The first organizer is bootstrapped by the database owner with `bun run db:invite-organizer` (see [Bootstrapping the club](docs/DATABASE.md#bootstrapping-the-club)); organizers then create single-use, 7-day invitation links from **Members** and send them privately. Invitations are copyable links: there is no email delivery. Organizers open each month's round, run the draw and manage invitations; the server and database check the organizer role independently. Owner-granted administrators (`bun run db:grant-admin`) also get an admin desk at `/admin` to add members, edit roles and platforms, link a signed-in Google account to a member, open rounds and issue member or organizer links.
 
-**Still pending.** Removing members entirely (owner SQL for now), members editing their own platforms, shared discussion (notes are private), scheduled draw/reveal automation (the organizer runs the draw; assignments appear at the round's reveal time), history of previous rounds (the UI shows the latest round), pairing-history scoring and server-side artwork storage. Saved shared draws can't be reset; the preview's “Reset demo draw” is preview-only. Browser-local preview data is never imported into the shared club. See [Database setup and Dokploy deployment](docs/DATABASE.md).
+**Still pending.** Removing members entirely (owner SQL for now), members editing their own platforms, shared discussion (notes are private), scheduled draw/reveal automation (the organizer runs the draw; assignments appear at the round's reveal time), history of previous rounds (the UI shows the latest round), pairing-history scoring and server-side artwork storage. Saved shared draws can't be reset; only the local preview can start a draw over. Browser-local preview data is never imported into the shared club. See [Database setup and Dokploy deployment](docs/DATABASE.md).
 
 ## Google sign-in
 
@@ -96,7 +96,7 @@ The screenshot helper `node scripts/capture.mjs` captures desktop and mobile evi
 - `PROJECT_PLAN.md`: product requirements, milestones, and open decisions.
 - `PRODUCT.md`: durable product direction.
 - `DESIGN.md`: the implemented visual system.
-- `src/lib/club.ts`: demo data and assignment engine.
+- `src/lib/club.ts`: local-preview sample data and assignment engine.
 - `src/components/shelf-scene.tsx`: Three.js scene.
 - `src/components/club-provider.tsx`: shared club state: member API calls, or browser persistence in the preview.
 - `src/components/club-shell.tsx`: shared navigation and page shell.
@@ -110,7 +110,7 @@ The Add a game form searches IGDB and fills in the selected title, cover and pla
 2. Copy `.env.example` to `.env.local` and fill in `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` with that application's credentials.
 3. Restart the development server. For deployment, add the same two server environment variables to your host.
 
-Credentials and access tokens stay on the server. Searches are debounced, results are cached for five minutes, and the server renews tokens automatically. Without credentials, the form explains that search is not connected and still allows manual nominations. IGDB platform names are grouped into this prototype's PC, Switch, PlayStation and Xbox families; review the checked platforms before submitting. IGDB IDs are saved with imported nominations.
+Credentials and access tokens stay on the server. Searches are debounced, results are cached for five minutes, and the server renews tokens automatically. Without credentials, the form explains that search is not connected and still allows manual nominations. IGDB platform names are grouped into The Shelf's PC, Switch, PlayStation and Xbox families; review the checked platforms before submitting. IGDB IDs are saved with imported nominations.
 
 IGDB is free for non-commercial use under the Twitch Developer Service Agreement; commercial use requires an IGDB partnership. See the [official documentation](https://api-docs.igdb.com/) for terms and rate limits.
 

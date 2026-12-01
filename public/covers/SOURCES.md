@@ -1,6 +1,6 @@
-# Demo cover art
+# Sample cover art
 
-Official Steam library artwork, downloaded on 2026-10-05 for this local prototype. Artwork belongs to the respective games' rights holders. These files are illustrative seed content, not member uploads or a licensed metadata service.
+Official Steam library artwork, downloaded on 2026-10-05 as sample content for the local preview and the signed-out home page. Artwork belongs to the respective games' rights holders. These files are illustrative seed content, not member uploads or a licensed metadata service.
 
 | File | Source |
 | --- | --- |

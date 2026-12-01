@@ -61,7 +61,7 @@ export default function GuestHome() {
                 <div className="guest-plant" aria-hidden="true"><i /><i /><i /><span /></div>
                 <figcaption>Sample room · Your club fills its shelf together</figcaption>
             </figure>}
-            {immersive && <p id="communal-shelf" className="guest-scene-caption">Sample communal room · Games, films and music from the local demo collection</p>}
+            {immersive && <p id="communal-shelf" className="guest-scene-caption">Sample communal room · Your club fills its shelf together</p>}
         </main>
     </div>;
 }

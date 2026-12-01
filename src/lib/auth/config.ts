@@ -12,7 +12,7 @@ export function getGoogleAuthConfig() {
 }
 
 export function isAuthRequired() {
-  // Keep the unconfigured local prototype usable; deployed builds fail closed.
+  // Keep the unconfigured local preview usable; deployed builds fail closed.
   return Boolean(getGoogleAuthConfig()) || process.env.NODE_ENV === 'production';
 }
 

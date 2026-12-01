@@ -550,7 +550,7 @@ function markDeparture(departing: boolean) {
 
 // Phones frame part of one cabinet at a readable scale and pan across it by touch.
 const NARROW_WIDTH = 700;
-const NARROW_VISIBLE_WIDTH = 4.7;
+const NARROW_VISIBLE_WIDTH = 5.8;
 const CABINET_HALF_WIDTH = 3.34;
 
 /** Zoom limits and steps for exploring the overview. */
