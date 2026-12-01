@@ -125,7 +125,7 @@ function useCover(url: string, onReady: () => void) {
     setTexture(null);
     if (!url) { onReady(); return; }
     const loader = new THREE.TextureLoader();
-    loader.load(url, (result) => {
+    const load = (source: string, retry: boolean) => loader.load(source, (result) => {
       loaded = result;
       if (!active) { result.dispose(); return; }
       result.colorSpace = THREE.SRGBColorSpace;
@@ -134,9 +134,14 @@ function useCover(url: string, onReady: () => void) {
       onReady();
       invalidate();
     }, undefined, () => {
+      if (!active) return;
+      // TMDB only sends CORS headers when asked and doesn't vary its cache on Origin, so a copy an
+      // <img> fetched without CORS can be cached and then refused to WebGL. A distinct URL skips it.
+      if (retry) { load(`${source}${source.includes('?') ? '&' : '?'}cors=1`, false); return; }
       // A missing image leaves an intact case, without taking down the shelf.
-      if (active) { onReady(); invalidate(); }
+      onReady(); invalidate();
     });
+    load(url, /^https?:/.test(url));
     return () => { active = false; loaded?.dispose(); };
   }, [url, onReady, invalidate]);
   return texture;
@@ -1042,7 +1047,7 @@ function SceneReady({ ready, onReady }: { ready: boolean; onReady: () => void })
   return null;
 }
 
-export default function ShelfScene(props: ShelfProps) {
+function ShelfScene(props: ShelfProps) {
   // A stable portal keeps all printed backs mounted independently of Canvas's event root.
   const portal = useRef<HTMLDivElement>(null!);
   const [assets, setAssets] = useState<Record<string, Partial<Record<SceneAssetKind, string>>>>({});
@@ -1091,3 +1096,6 @@ export default function ShelfScene(props: ShelfProps) {
     {loading && <div className="scene-loading-overlay"><SceneLoading progress={progress} /></div>}
   </div>;
 }
+
+/** Memoised so club state the room doesn't show (a form draft, say) never re-renders the 3D tree. */
+export default memo(ShelfScene);

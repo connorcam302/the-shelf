@@ -188,9 +188,6 @@ export default function ShelfPage() {
               <button className="scene-arrow next" aria-label={`Next: ${MEDIA_UNITS[nextUnit].label}`} title={`Next: ${MEDIA_UNITS[nextUnit].label}`} disabled={travelling} onClick={() => moveToUnit(nextUnit)}><ArrowRight size={22} /></button>
             </nav>
             {inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setBoxFace(previous => previous === 'back' ? 'front' : 'back')}>{boxFace === 'back' ? 'Show cover' : 'Show back'}</button><button className="button primary" onClick={returnToShelf}>Return to shelf</button></div>}
-            {!games.length && <p className="shelf-empty">{!roomOwnerId ? `The communal ${unit.label.toLowerCase()} shelf fills as members join the ${unit.label.toLowerCase()} draw.`
-              : ownRoom ? `Your ${unit.label.toLowerCase()} shelf is empty. Use Add ${mediaType === 'music' ? 'an album' : `a ${unit.singular}`} to start.`
-              : `${owner?.name ?? 'They'} hasn’t put any ${unit.countLabel} here yet.`}</p>}
             {view === '2d' && simpleShelf}
             <div className="room-footer"><span className={view === '3d' ? 'sr-only' : undefined}>{view === '3d' ? travelling ? 'Moving between shelving units…' : 'Pick a spine to take a closer look' : 'Tap a cover to choose a title'}</span>{view === '2d' && !showForm && selected && <a className="recommendation-link" href="#selected-game-details" onClick={readRecommendation}>Read {selected.title}’s recommendation</a>}</div>
           </section>
