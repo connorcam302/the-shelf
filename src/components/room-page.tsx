@@ -135,7 +135,8 @@ export default function RoomPage() {
       <p>{intro}</p>
       {view === '3d' && atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
       {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(roomDesignOrDefault(rooms[meId]))}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
-      {wholeRoom && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
+      {/* In 2D (reduced motion, no WebGL) there's no whole-room view, so they're always offered there. */}
+      {(wholeRoom || view !== '3d') && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
         {unplaced.map(type => <button key={type} type="button" className="button secondary" disabled={busy} onClick={() => void addUnit(type)}>
           <Plus size={16} aria-hidden="true" />{ADD_SHELF[type]}</button>)}
       </div>}
