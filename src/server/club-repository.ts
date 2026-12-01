@@ -1,11 +1,11 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
-  recentPairings, roomLayouts, rounds, shelfItems, users } from '@/db/schema';
+  recentPairings, roomLayouts, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
-import { DEFAULT_PER_MEMBER, type ShelfItemInput } from '@/lib/club-api';
+import { DRAW_SHARE_MINIMUM, drawShare, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
-import { MEDIA_TYPES, mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
+import { mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
 import { withActor, type ActorTransaction } from './database';
 
 export class ClubDataError extends Error {
@@ -20,6 +20,8 @@ export const toGame = (row: ItemRow): Game => ({
   mediaType: row.mediaType, ...(row.mediaType !== 'game' ? { creator: row.creator } : {}),
   platforms: row.platforms, hours: row.hours, note: row.note, color: row.color,
   ...(row.igdbId ? { igdbId: row.igdbId } : {}),
+  ...(row.tmdbId ? { tmdbId: row.tmdbId } : {}),
+  ...(row.musicbrainzId ? { musicbrainzId: row.musicbrainzId } : {}),
 });
 const memberColumns = { id: users.id, name: users.displayName, initials: users.initials, platforms: users.platforms };
 
@@ -31,14 +33,15 @@ async function actorClub(transaction: ActorTransaction, actorId: string): Promis
   return membership;
 }
 
-/** The latest round's draw for a media type, or that round's when `roundId` is given. */
-async function currentDraw(transaction: ActorTransaction, clubId: string, mediaType: MediaType, roundId?: string) {
-  const [row] = await transaction.select({ draw: draws, deadline: rounds.submissionDeadline }).from(draws)
-    .innerJoin(rounds, eq(rounds.id, draws.roundId))
-    .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), roundId ? eq(draws.roundId, roundId) : undefined))
-    .orderBy(desc(rounds.month)).limit(1);
-  if (!row) throw new ClubDataError('The organizer hasn’t opened a round yet.', 409);
-  return row;
+const NOUNS: Record<MediaType, string> = { game: 'games', film: 'films', music: 'music' };
+
+/** The club's open draw for a media type (there is at most one), or that draw when `drawId` is given. */
+async function currentDraw(transaction: ActorTransaction, clubId: string, mediaType: MediaType, drawId?: string) {
+  const [draw] = await transaction.select().from(draws)
+    .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), drawId ? eq(draws.id, drawId) : eq(draws.status, 'open')))
+    .orderBy(desc(draws.createdAt)).limit(1);
+  if (!draw) throw new ClubDataError(`There’s no open ${NOUNS[mediaType]} draw right now.`, 409);
+  return { draw };
 }
 
 /** Clubs the actor belongs to (row-level security does the filtering). */
@@ -46,23 +49,35 @@ export async function listClubs(actorId: string): Promise<{ id: string; name: st
   return withActor(actorId, transaction => transaction.select({ id: clubs.id, name: clubs.name }).from(clubs).orderBy(asc(clubs.createdAt)));
 }
 
-export type NewRound ={ month: string; title: string; submissionDeadline: string; revealAt: string; perMember?: Partial<Record<MediaType, number>> };
-
-/** Organizer only (RLS): inserts a round and its three draws in the caller's transaction. */
-export async function insertRound(transaction: ActorTransaction, clubId: string, input: NewRound): Promise<{ id: string }> {
-  const [round] = await transaction.insert(rounds).values({
-    clubId, month: input.month, title: input.title,
-    submissionDeadline: new Date(input.submissionDeadline), revealAt: new Date(input.revealAt),
-  }).returning({ id: rounds.id });
-  await transaction.insert(draws).values(MEDIA_TYPES.map(mediaType => ({
-    roundId: round.id, clubId, mediaType, perMember: input.perMember?.[mediaType] ?? DEFAULT_PER_MEMBER,
-  })));
-  return round;
+/**
+ * Organizer only (RLS): opens a draw for a media type that members can join until it's started.
+ * A club has one open draw per media type. Everyone from the last draw of this type whose shelf
+ * still counts is carried over (013). Each person's share follows from the participants (014).
+ */
+export async function createDraw(actorId: string, mediaType: MediaType): Promise<{ id: string }> {
+  return withActor(actorId, async transaction => {
+    const { clubId, role } = await actorClub(transaction, actorId);
+    if (role !== 'organizer') throw new ClubDataError('Only this club’s organizer can create a draw.', 403);
+    const [open] = await transaction.select({ id: draws.id }).from(draws)
+      .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), eq(draws.status, 'open'))).limit(1);
+    if (open) throw new ClubDataError(`A ${NOUNS[mediaType]} draw is already open. Start or cancel it first.`, 409);
+    const [draw] = await transaction.insert(draws).values({ clubId, mediaType, perMember: DRAW_SHARE_MINIMUM })
+      .returning({ id: draws.id });
+    await transaction.execute(sql`SELECT game_shelf_private.carry_over_participants(${draw.id})`);
+    await reselect(transaction, draw.id);
+    return draw;
+  });
 }
 
-/** Organizer only (RLS): a round and its three draws. */
-export async function createRound(actorId: string, clubId: string, input: NewRound): Promise<{ id: string }> {
-  return withActor(actorId, transaction => insertRound(transaction, clubId, input));
+/** Organizer only: cancels the open draw of a media type without starting it. Nobody is assigned anything. */
+export async function cancelDraw(actorId: string, mediaType: MediaType): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const { clubId } = await actorClub(transaction, actorId);
+    const { draw } = await currentDraw(transaction, clubId, mediaType);
+    const result = await transaction.update(draws).set({ status: 'skipped' })
+      .where(and(eq(draws.id, draw.id), eq(draws.status, 'open'), sql`game_shelf_private.is_organizer(${draws.clubId})`));
+    if (!result.rowCount) throw new ClubDataError('Only this club’s organizer can cancel the draw.', 403);
+  });
 }
 
 /**
@@ -72,7 +87,7 @@ export async function createRound(actorId: string, clubId: string, input: NewRou
  */
 async function reselect(transaction: ActorTransaction, drawId: string): Promise<void> {
   await transaction.execute(sql`SELECT game_shelf_private.lock_draw(${drawId})`);
-  const [draw] = await transaction.select({ clubId: draws.clubId, mediaType: draws.mediaType, perMember: draws.perMember,
+  const [draw] = await transaction.select({ clubId: draws.clubId, mediaType: draws.mediaType,
     open: sql<boolean>`game_shelf_private.draw_open(${draws.id})` }).from(draws).where(eq(draws.id, drawId));
   if (!draw?.open) return;
   const participants: Member[] = await transaction.select(memberColumns).from(users)
@@ -84,7 +99,7 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
     .from(consumedItems).where(and(eq(consumedItems.clubId, draw.clubId), eq(consumedItems.mediaType, draw.mediaType), inArray(consumedItems.memberId, ids))) : [];
   const consumedTitles: Record<string, string[]> = {};
   for (const row of consumed) (consumedTitles[row.memberId] ??= []).push(row.title);
-  const { picks } = selectCommunalShelf({ participants, items, perMember: draw.perMember, mediaType: draw.mediaType, consumedTitles });
+  const { picks } = selectCommunalShelf({ participants, items, perMember: drawShare(participants.length), mediaType: draw.mediaType, consumedTitles });
   await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
 }
 
@@ -113,6 +128,7 @@ export async function addShelfItem(actorId: string, item: ShelfItemInput): Promi
       clubId, ownerId: actorId, mediaType, title: item.title.trim(), normalizedTitle: normalizeTitle(item.title),
       creator: item.creator?.trim() || '', cover: item.cover, artworkAssetId, platforms: item.platforms, hours: item.hours,
       note: item.note.trim(), color: item.color, igdbId: item.igdbId || null,
+      tmdbId: item.tmdbId || null, musicbrainzId: item.musicbrainzId || null,
     }).returning();
     await reselectForOwner(transaction, clubId, actorId, mediaType);
     return toGame(row);
@@ -129,7 +145,7 @@ export async function removeShelfItem(actorId: string, itemId: string): Promise<
   });
 }
 
-/** Joins or leaves the current round's draw for a media type, then re-selects its communal shelf. */
+/** Joins or leaves the open draw for a media type, then re-selects its communal shelf. */
 export async function setDrawParticipation(actorId: string, mediaType: MediaType, joined: boolean): Promise<void> {
   await withActor(actorId, async transaction => {
     const { clubId } = await actorClub(transaction, actorId);
@@ -148,18 +164,6 @@ export async function setDrawParticipation(actorId: string, mediaType: MediaType
   });
 }
 
-/** Organizer only: how many items each participant gives to a draw's communal shelf. */
-export async function setDrawSize(actorId: string, mediaType: MediaType, perMember: number): Promise<void> {
-  await withActor(actorId, async transaction => {
-    const { clubId } = await actorClub(transaction, actorId);
-    const { draw } = await currentDraw(transaction, clubId, mediaType);
-    const result = await transaction.update(draws).set({ perMember })
-      .where(and(eq(draws.id, draw.id), sql`game_shelf_private.is_organizer(${draws.clubId})`));
-    if (!result.rowCount) throw new ClubDataError('Only this club’s organizer can change the draw.', 403);
-    await reselect(transaction, draw.id);
-  });
-}
-
 /** Club setting: how many earlier drawn rounds the draw avoids repeating pairings from (0 disables). */
 export async function setPairingHistoryRounds(actorId: string, clubId: string, historyRounds: number): Promise<void> {
   if (!Number.isInteger(historyRounds) || historyRounds < 0 || historyRounds > 24) {
@@ -173,17 +177,18 @@ export async function setPairingHistoryRounds(actorId: string, clubId: string, h
 }
 
 /**
- * Organizer only: draws and saves a complete assignment from a draw's communal shelf. Among valid
+ * Organizer only: starts a draw, saving a complete assignment from its communal shelf. Among valid
  * draws it repeats as few recent recipient→contributor pairings of this media type as possible,
- * and never gives anyone a title they've already had.
+ * and never gives anyone a title they've already had. The previous started draw of this type is
+ * archived, which ends its swaps. Assignments are readable straight away.
  */
-export async function drawType(actorId: string, mediaType: MediaType, roundId?: string): Promise<DrawResult> {
+export async function drawType(actorId: string, mediaType: MediaType, drawId?: string): Promise<DrawResult> {
   return withActor(actorId, async transaction => {
     const { clubId } = await actorClub(transaction, actorId);
-    const { draw: current } = await currentDraw(transaction, clubId, mediaType, roundId);
+    const { draw: current } = await currentDraw(transaction, clubId, mediaType, drawId);
     const [draw] = await transaction.select().from(draws)
       .where(and(eq(draws.id, current.id), sql`game_shelf_private.is_organizer(${draws.clubId})`)).for('update');
-    if (!draw) throw new ClubDataError('Only this club’s organizer can run the draw.', 403);
+    if (!draw) throw new ClubDataError('Only this club’s organizer can start the draw.', 403);
     if (draw.status !== 'open') throw new ClubDataError('This draw has already been saved.', 409);
     const participants: Member[] = await transaction.select(memberColumns).from(users)
       .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, draw.id));
@@ -205,6 +210,8 @@ export async function drawType(actorId: string, mediaType: MediaType, roundId?: 
         pickId: pick.id, normalizedTitle: pick.normalizedTitle,
       });
     }
+    await transaction.update(draws).set({ status: 'archived' })
+      .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), eq(draws.status, 'drawn')));
     await transaction.update(draws).set({ status: 'drawn' }).where(eq(draws.id, draw.id));
     return result;
   });
@@ -213,7 +220,7 @@ export async function drawType(actorId: string, mediaType: MediaType, roundId?: 
 export async function updateProgress(actorId: string, assignmentId: string, progress: string): Promise<void> {
   await withActor(actorId, async transaction => {
     const result = await transaction.update(assignments).set({ progress }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
-    if (!result.rowCount) throw new ClubDataError('Your assignment is unavailable until the reveal.', 403);
+    if (!result.rowCount) throw new ClubDataError('That assignment is unavailable.', 403);
   });
 }
 
@@ -222,7 +229,7 @@ export async function addPlaythroughNote(actorId: string, assignmentId: string, 
     const [assignment] = await transaction.select({ clubId: assignments.clubId, pickId: assignments.pickId }).from(assignments)
       .where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId),
         sql`game_shelf_private.draw_revealed(${assignments.drawId})`));
-    if (!assignment) throw new ClubDataError('Your assignment is unavailable until the reveal.', 403);
+    if (!assignment) throw new ClubDataError('That assignment is unavailable.', 403);
     const [note] = await transaction.insert(playthroughNotes).values({ assignmentId, clubId: assignment.clubId, authorId: actorId,
       pickId: assignment.pickId, body: body.trim(), spoiler }).returning({ id: playthroughNotes.id });
     return note.id;

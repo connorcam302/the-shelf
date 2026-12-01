@@ -8,12 +8,12 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 
 ## What is implemented
 
-- PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), monthly rounds with one draw per media type (`draws`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, room designs (`room_layouts`) and private playthrough notes.
+- PostgreSQL tables for users, clubs, memberships, members' own shelves (`shelf_items`), draws per media type that organizers open and start on demand (`draws`; older ones belong to monthly `rounds`), draw participation, each draw's communal shelf (`draw_picks`), assignments, consumed titles, room designs (`room_layouts`) and private playthrough notes.
 - Row-level security scoped to a member ID supplied by trusted server code.
 - Restricted runtime access, separate from the database owner used for migrations.
 - Database constraints for unique recipients, contributors, picks and normalized titles per draw, no self-assignment, platform compatibility for games, shelf capacity, fair communal-shelf shares and complete draws.
 - Round locks prevent a submission or participation change racing with a draw. A saved draw cannot be reopened.
-- Assignment results stay inaccessible to recipients until the round's reveal time. Organizers can inspect results through their privileged database access; the ordinary round-state reader withholds results until reveal for everyone.
+- Each member can read only their own assignments, from the moment the organizer starts the draw. Organizers can inspect results through their privileged database access; the ordinary club snapshot includes only the actor's own.
 - Typed Drizzle table mappings in `src/db/schema.ts` and transactional server functions in `src/server/club-repository.ts` for shelves, rounds, draw participation, communal shelves, draws, swaps, progress, notes and room designs.
 - `GET /api/health`: HTTP 200 when the restricted database connection and schema are ready; HTTP 503 otherwise. Responses contain no member data or connection details.
 - Versioned, checksummed SQL migrations, an optional demo seed, local Docker setup and a Dokploy Compose deployment.
@@ -31,11 +31,11 @@ After migrating, the database owner creates the first organizer invitation:
 bun run db:invite-organizer --club-name "The Shelf"
 ```
 
-It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://gameshelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off `migrate` container or with `MIGRATION_DATABASE_URL` set for that command only; see [Running owner commands on the server](#running-owner-commands-on-the-server). The long-running app never receives the owner URL.
+It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://the-shelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off `migrate` container or with `MIGRATION_DATABASE_URL` set for that command only; see [Running owner commands on the server](#running-owner-commands-on-the-server). The long-running app never receives the owner URL.
 
 To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
 
-The organizer then invites members from **Our people → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
+The organizer then invites members from **Members → Create invitation link** (or an admin does from **/admin → People & access**) and sends each link privately. Links are single-use, expire after 7 days and can be revoked. Members choose their platforms when accepting. Organizers can only invite members; admins can also issue organizer links, edit roles and platforms, and link a member to an account that has signed in. Removing a member entirely is currently owner SQL. Members appear as soon as they accept; the organizer opens each month's round from **This month**.
 
 ## Local development
 
@@ -50,7 +50,7 @@ bun run dev
 
 `db:setup` starts PostgreSQL 17 on `127.0.0.1:55432`, applies migrations, creates a restricted `game_shelf_runtime` login and saves independently generated passwords in ignored `.env.local` with owner-only file permissions.
 It preserves existing environment settings and refuses to overwrite an existing database configuration.
-`db:seed` is optional: it inserts four sample members with full shelves, and a current-month round whose games, films and music draws everyone has joined, and preserves existing data on subsequent runs. It never runs during production deployment.
+`db:seed` is optional: it inserts four sample members with full shelves, and an open games, films and music draw that everyone with a full shelf has joined, and preserves existing data on subsequent runs. It never runs during production deployment.
 Browser-local preview data is not imported into this database. Seeded demo members have no Google identity, so nobody can sign in as them; use `db:invite-organizer` to add yourself.
 
 After the first setup:
@@ -77,8 +77,8 @@ The `Dockerfile` and `compose.dokploy.yml` are the whole deployment; no CI or re
    - `POSTGRES_PASSWORD` and `DATABASE_APP_PASSWORD`: generate each independently with `openssl rand -hex 32`. Hex passwords can safely be interpolated into the provided connection URLs. Deploy refuses to start without them.
    - `AUTH_URL` (the public `https://` origin), `AUTH_SECRET` (`openssl rand -base64 32`, at least 32 characters), `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. See the Google sign-in instructions in `README.md`. Without all four the app still starts and `/api/health` is OK, but every club page redirects to `/login` and sign-in is unavailable (fail-closed).
    - Optionally `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
-3. In Dokploy's Domains tab, route `gameshelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
-4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–010 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
+3. In Dokploy's Domains tab, route `the-shelf.connorcampbell.dev` to service `app`, port **3000**, with HTTPS. Dokploy manages the domain routing labels. [Dokploy domain documentation](https://docs.dokploy.com/docs/core/docker-compose/domains).
+4. Deploy. The database must become healthy first. The one-shot `migrate` service applies migrations 001–011 and creates the restricted `game_shelf_runtime` login, then exits with code 0; only then does `app` start. The app receives only the restricted `DATABASE_URL` and stores uploaded artwork on the `artwork_data` volume.
 5. Check `/api/health` for HTTP 200 (`{"status":"ok","database":"ready"}`). This checks database readiness, separately from Google login configuration.
 6. Create the first organizer invitation and open it in the organizer's browser (see [Bootstrapping the club](#bootstrapping-the-club) and the commands below).
 7. After you have signed in once with Google, grant yourself the admin desk with `db:grant-admin` (commands below), then open `/admin`.
@@ -284,3 +284,20 @@ The Better Auth CLI is not run on application startup. Future auth schema change
 ## Intro walkthrough (010)
 
 `010_intro_walkthrough.sql` adds `memberships.intro_completed_at`, set when a member finishes or skips the intro walkthrough (`finish-intro` → `finishIntro()`); the club snapshot exposes it as `me.introDone`. Existing memberships are backfilled to their `joined_at`, so only members who join afterwards are greeted by it. The runtime may update only that column, and only on the actor's own membership (`membership_intro_update` policy). In development, the *Reset* buttons on the dev-login list clear it again (see [DEVELOPMENT.md](DEVELOPMENT.md#dev-login-dummy-accounts)).
+
+## Film and album catalogue IDs (011)
+
+`011_film_album_catalogues.sql` adds `tmdb_id` (films picked from TMDB) and `musicbrainz_id` (albums picked from MusicBrainz: the release-group MBID) to `shelf_items` and `draw_picks`, alongside the existing `igdb_id`. A check keeps each ID on its own media type. Rather than redefine the 008 pick functions, a `BEFORE INSERT` trigger on `draw_picks` (`copy_pick_catalog_ids`) copies both IDs from the pick's shelf item, so communal-shelf picks and swaps carry them. The runtime may insert both columns and update them on the actor's own shelf items, under the existing shelf policies.
+
+## Draws on demand (012)
+
+`012_draws_on_demand.sql` drops monthly rounds as the unit of a draw. An organizer opens a draw for a media type whenever they like (`create-draw` → `createDraw()`), shares its link (`/draws?join=<draw id>`, which only works for signed-in members), and starts it when everyone's in (`draw` → `drawType()`). There are no joining deadlines or reveal times: assignments are readable by their recipient as soon as the draw is saved, and the UI opens the reveal the next time each member visits.
+
+- **Draws.** `draws.round_id` and `assignments.round_id` are nullable; new draws have no round. A partial unique index allows one `open` draw per club and media type. `drawn_at` is set by `guard_draw` when a draw starts (a check ties it to `drawn`/`archived`), and orders `recent_pairings` instead of round months.
+- **Transitions.** `open → drawn` (started), `open → skipped` (cancelled with `cancel-draw`), `drawn → archived` (a later draw of the same type started, which ends swaps). `draw_open()` and `draw_revealed()` now depend only on status.
+- **Existing data.** Draws already run keep their assignments, with `drawn_at` taken from their round's reveal time (never later than the migration). Only the newest open draw of each type stays open.
+- **Admin desk.** `admin_create_round` still opens three draws at once; it now refuses while any draw is open instead of waiting for a deadline.
+
+`013_carry_over_participants.sql` starts each new draw with everyone from the club's previous draw of the same type who is still a member and whose shelf meets the minimum (`carry_over_participants`, organizer-only, called by `createDraw()`). They can leave before it starts.
+
+`014_share_from_participants.sql` removes the organizer's share setting. Each person puts in one item per person in the draw, at least five and at most 40 (`drawShare()` in `src/lib/club-api.ts`). `replace_draw_picks` works it out from the participant count on every re-selection and stores it in `draws.per_member`; the runtime can no longer update that column.

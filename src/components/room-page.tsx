@@ -74,7 +74,7 @@ export default function RoomPage() {
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); setSceneInsets(null); };
   }, [customising, width, tall, setSceneInsets]);
   const owner = members.find(member => member.id === roomOwnerId);
-  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <PanelLink panel="people">See everyone’s rooms</PanelLink>.</p></section>;
+  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <PanelLink panel="members">See everyone’s rooms</PanelLink>.</p></section>;
 
   if (ownRoom && editingDesign) {
     const saved = roomDesignOrDefault(rooms[meId]);

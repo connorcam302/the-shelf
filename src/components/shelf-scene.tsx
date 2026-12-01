@@ -16,8 +16,8 @@ import { demoMembers } from "@/lib/club";
 
 /** Who is viewing and how contributors are named. Defaults to the local preview. */
 /** `place` says where the shelf is (a member's room or this month's communal shelf), for the printed backs. */
-export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; roundName: string; place?: string };
-const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])), roundName: 'October' };
+export type ShelfLabels = { meId: string; names: Readonly<Record<string, string>>; place?: string };
+const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(demoMembers.map(member => [member.id, member.name])) };
 import SceneLoading from './scene-loading';
 import type { WallArtwork } from '@/lib/shelf-details';
 import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
@@ -378,7 +378,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
           <h2>{game.title}</h2>
           <div className="box-back-meta"><span>{mediaFacts(game)}</span><span>{mediaDuration(game)}</span></div>
           <div className="box-back-recommendation"><p>From {game.contributorId === labels.meId ? 'your' : `${labels.names[game.contributorId] ?? 'a friend'}’s`} shelf</p><blockquote>“{game.note}”</blockquote></div>
-          <div className="box-back-footer"><span>{labels.place ?? `On ${labels.roundName}’s communal shelf`}</span>{game.contributorId === labels.meId && canRemove && <button onClick={() => onRemove(game.id)}>Take off shelf</button>}</div>
+          <div className="box-back-footer"><span>{labels.place ?? 'On the communal shelf'}</span>{game.contributorId === labels.meId && canRemove && <button onClick={() => onRemove(game.id)}>Take off shelf</button>}</div>
           </div>
           <button className="box-return" onClick={onDismiss}>Return to shelf</button>
         </article>

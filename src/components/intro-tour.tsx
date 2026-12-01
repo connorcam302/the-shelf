@@ -20,7 +20,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { snapshot, preview, meId, shelves, draws, rooms, minShelfItems, busy, setJoined, setMessage, openPanel, setPanel, panel, showForm, setShowForm,
-    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, roundName } = useClub();
+    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro } = useClub();
   const [step, setStep] = useState(() => {
     try { return parseIntroStep(sessionStorage.getItem(introStepKey(meId))); } catch { return 0; }
   });
@@ -79,7 +79,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
 
   async function join(type: MediaType) {
     changeMediaType(type);
-    if (await setJoined(true, type)) setMessage(`You’re in ${roundName}’s ${MEDIA_UNITS[type].label.toLowerCase()} draw.`);
+    if (await setJoined(true, type)) setMessage(`You’re in the ${MEDIA_UNITS[type].label.toLowerCase()} draw.`);
   }
 
   const progress = `Step ${step + 1} of ${INTRO_STEP_COUNT}`;
@@ -127,7 +127,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
         : <>Each shelf has its own monthly draw. Once a shelf holds {minShelfItems}, you can join its draw from here or from <strong>This month</strong>.</>;
       extra = <div className="intro-tour-actions-inline">
         {state === 'can-join' && joinable && <button type="button" className="button primary" disabled={busy} onClick={() => void join(joinable)}>Join the {MEDIA_UNITS[joinable].label.toLowerCase()} draw</button>}
-        <button type="button" className="button secondary" onClick={() => openPanel('month')}>Open This month</button>
+        <button type="button" className="button secondary" onClick={() => openPanel('draws')}>Open Draws</button>
       </div>;
       break;
     }
@@ -139,8 +139,8 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
       break;
     case 'friends':
       title = 'The communal shelf and your friends';
-      body = <>This is this month’s communal shelf: a fair, random share of everyone’s shelves in each draw. Open <strong>Our people</strong> to visit a friend’s room and browse what they’ve put up.</>;
-      extra = <div className="intro-tour-actions-inline"><button type="button" className="button secondary" onClick={() => openPanel('people')}>Open Our people</button></div>;
+      body = <>This is this month’s communal shelf: a fair, random share of everyone’s shelves in each draw. Open <strong>Members</strong> to visit a friend’s room and browse what they’ve put up.</>;
+      extra = <div className="intro-tour-actions-inline"><button type="button" className="button secondary" onClick={() => openPanel('members')}>Open Members</button></div>;
       break;
     case 'done':
       title = 'You’re all set';

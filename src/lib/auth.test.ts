@@ -9,7 +9,7 @@ const saved = { ...process.env };
 afterEach(() => { process.env = { ...saved }; });
 
 test('OAuth return paths stay on club pages', () => {
-  for (const path of ['/', '/collection', '/collection?media=film', '/month', '/people', '/invite', '/month?view=draw#notes']) assert.equal(safeReturnPath(path), path);
+  for (const path of ['/', '/collection', '/collection?media=film', '/month', '/members', '/people', '/invite', '/month?view=draw#notes']) assert.equal(safeReturnPath(path), path);
   for (const path of [null, 'https://evil.example', '//evil.example', '/\\evil.example', '/login', '/auth/callback', '/api/games', '/%2f%2fevil.example', '/month\n', ['/month']]) assert.equal(safeReturnPath(path), '/');
 });
 

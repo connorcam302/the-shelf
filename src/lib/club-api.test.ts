@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { invitationLink, parseClubAction, parseNomination, roundMonthName, validCover } from './club-api';
+import { drawJoinLink, drawShare, invitationLink, parseClubAction, parseJoinParam, parseNomination, validCover } from './club-api';
 
 const game = { title: ' Outer Wilds ', mediaType: 'game', cover: '/covers/outer-wilds.jpg', platforms: ['PC'], hours: 16, note: 'Go in blind.', color: '#405b4e' };
 
@@ -24,18 +24,27 @@ test('member actions validate shapes and reject unknown actions', () => {
     { action: 'progress', assignmentId: assignment, progress: 'Done' }, { action: 'progress', progress: 'Playing' },
     { action: 'note', assignmentId: assignment, body: '   ' }, { action: 'note', assignmentId: assignment, body: 'x'.repeat(1001) },
     { action: 'reject' }, { action: 'reject', assignmentId: 'mine' }, { action: 'save-room', design: 'cosy' },
-    { action: 'open-round', month: '2026-13', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z' },
-    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-02T00:00:00Z', revealAt: '2026-12-01T00:00:00Z' },
-    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z', perMember: { game: 20 } }]) {
+    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z' },
+    { action: 'set-draw-size', mediaType: 'film', perMember: 8 },
+    { action: 'create-draw' }, { action: 'create-draw', mediaType: 'book' }, { action: 'cancel-draw' }, { action: 'cancel-draw', mediaType: 'book' }]) {
     assert.equal(typeof parseClubAction(value), 'string', JSON.stringify(value));
   }
   assert.deepEqual(parseClubAction({ action: 'progress', assignmentId: assignment, progress: 'Playing' }), { action: 'progress', assignmentId: assignment, progress: 'Playing' });
   assert.deepEqual(parseClubAction({ action: 'reject', assignmentId: assignment }), { action: 'reject', assignmentId: assignment });
-  assert.deepEqual(parseClubAction({ action: 'set-draw-size', mediaType: 'film', perMember: 8 }), { action: 'set-draw-size', mediaType: 'film', perMember: 8 });
-  assert.deepEqual(parseClubAction({ action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T20:00:00+01:00', revealAt: '2026-12-09T20:00:00+01:00' }),
-    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00.000Z', revealAt: '2026-12-09T19:00:00.000Z' });
-  assert.deepEqual(parseClubAction({ action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00Z', revealAt: '2026-12-09T19:00:00Z', perMember: { game: 4, book: 2 } }),
-    { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-08T19:00:00.000Z', revealAt: '2026-12-09T19:00:00.000Z', perMember: { game: 4 } });
+  assert.deepEqual(parseClubAction({ action: 'create-draw', mediaType: 'film' }), { action: 'create-draw', mediaType: 'film' });
+  assert.deepEqual(parseClubAction({ action: 'create-draw', mediaType: 'music', perMember: 4, clubId: 'x' }), { action: 'create-draw', mediaType: 'music' }, 'the share isn’t the organizer’s to set');
+  assert.deepEqual(parseClubAction({ action: 'cancel-draw', mediaType: 'game', drawId: 'x' }), { action: 'cancel-draw', mediaType: 'game' });
+});
+
+test('each person’s share is one per person in the draw, at least five, up to a full shelf', () => {
+  assert.deepEqual([0, 1, 2, 5, 6, 8, 40, 41, 100].map(drawShare), [5, 5, 5, 5, 6, 8, 40, 40, 40]);
+});
+
+test('draw join links carry only the draw ID', () => {
+  const id = '6F1C3C8E-4B8F-4F39-9A51-0B1B8E0A6D2A';
+  assert.equal(drawJoinLink('https://shelf.example', id), `https://shelf.example/draws?join=${id}`);
+  assert.equal(parseJoinParam(id), id.toLowerCase());
+  for (const value of [null, '', 'preview-game', `${id}x`, '../admin']) assert.equal(parseJoinParam(value), null);
 });
 
 test('nominations enforce media-specific fields before reaching the database', () => {
@@ -50,9 +59,25 @@ test('nominations enforce media-specific fields before reaching the database', (
   assert.equal(typeof parseNomination({ ...game, mediaType: 'film', platforms: [], hours: 2 }), 'string', 'Films need a director.');
 });
 
-test('cover art is limited to same-origin paths, IGDB and bounded image data', () => {
-  for (const cover of ['', '/covers/a.jpg', '/api/artwork/abc/display.webp', 'https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg', 'data:image/png;base64,iVBORw0KGgo=']) assert.ok(validCover(cover), cover);
-  for (const cover of ['//evil.example/a.jpg', 'https://evil.example/a.jpg', 'javascript:alert(1)', 'data:text/html;base64,PGh0bWw+', 'data:image/svg+xml;base64,PHN2Zz4=', `data:image/png;base64,${'A'.repeat(3_000_000)}`]) {
+test('catalogue IDs are validated and kept only for their own media type', () => {
+  const film = { ...game, mediaType: 'film', creator: 'Director', platforms: [], hours: 2 };
+  const album = { ...film, mediaType: 'music', creator: 'Artist' };
+  const mbid = 'B1392450-E666-3926-A536-22C65F834433';
+  assert.equal(typeof parseNomination({ ...film, tmdbId: 0 }), 'string');
+  assert.equal(typeof parseNomination({ ...film, tmdbId: '603' }), 'string');
+  assert.equal(typeof parseNomination({ ...album, musicbrainzId: 'not-a-uuid' }), 'string');
+  const parsedFilm = parseNomination({ ...film, tmdbId: 603, musicbrainzId: mbid, igdbId: 1 });
+  assert.ok(typeof parsedFilm !== 'string' && parsedFilm.tmdbId === 603 && !('musicbrainzId' in parsedFilm) && !('igdbId' in parsedFilm));
+  const parsedAlbum = parseNomination({ ...album, tmdbId: 603, musicbrainzId: mbid });
+  assert.ok(typeof parsedAlbum !== 'string' && parsedAlbum.musicbrainzId === mbid.toLowerCase() && !('tmdbId' in parsedAlbum));
+  const parsedGame = parseNomination({ ...game, tmdbId: 603, musicbrainzId: mbid });
+  assert.ok(typeof parsedGame !== 'string' && !('tmdbId' in parsedGame) && !('musicbrainzId' in parsedGame));
+});
+
+test('cover art is limited to same-origin paths, the three catalogues and bounded image data', () => {
+  for (const cover of ['', '/covers/a.jpg', '/api/artwork/abc/display.webp', 'https://images.igdb.com/igdb/image/upload/t_cover_big/x.jpg',
+    'https://image.tmdb.org/t/p/w500/abc.jpg', 'https://coverartarchive.org/release-group/b1392450-e666-3926-a536-22c65f834433/front-500', 'data:image/png;base64,iVBORw0KGgo=']) assert.ok(validCover(cover), cover);
+  for (const cover of ['//evil.example/a.jpg', 'https://evil.example/a.jpg', 'https://image.tmdb.org.evil.example/t/p/a.jpg', 'https://coverartarchive.org/release/x/front', 'javascript:alert(1)', 'data:text/html;base64,PGh0bWw+', 'data:image/svg+xml;base64,PHN2Zz4=', `data:image/png;base64,${'A'.repeat(3_000_000)}`]) {
     assert.equal(validCover(cover), false, cover.slice(0, 40));
   }
 });
@@ -62,6 +87,4 @@ test('invitation links keep the token in the fragment', () => {
   assert.equal(link.pathname, '/invite');
   assert.equal(link.search, '');
   assert.equal(link.hash, '#token-value');
-  assert.equal(roundMonthName({ month: '2026-12-01' }), 'December');
-  assert.equal(roundMonthName(null), 'October');
 });

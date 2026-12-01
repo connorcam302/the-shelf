@@ -35,7 +35,7 @@ export const memberships = gameShelf.table('memberships', {
   introCompletedAt: timestamp('intro_completed_at', { withTimezone: true }),
 }, table => [primaryKey({ columns: [table.clubId, table.userId] })]);
 
-/** A month: its deadline and reveal time. Each media type has its own draw (008). */
+/** A month of draws, from before draws were started on demand (012). New draws have no round. */
 export const rounds = gameShelf.table('rounds', {
   id: id(),
   clubId: uuid('club_id').notNull(),
@@ -59,6 +59,10 @@ const itemColumns = () => ({
   note: text('note').notNull(),
   color: text('color').notNull().default('#405b4e'),
   igdbId: bigint('igdb_id', { mode: 'number' }),
+  /** Films (011). */
+  tmdbId: bigint('tmdb_id', { mode: 'number' }),
+  /** Albums: the MusicBrainz release-group MBID (011). */
+  musicbrainzId: uuid('musicbrainz_id'),
   createdAt: createdAt(),
 });
 
@@ -70,16 +74,19 @@ export const shelfItems = gameShelf.table('shelf_items', {
   ...itemColumns(),
 });
 
-/** One draw per round and media type (008). */
+/** A draw for one media type. Organizers create and start them whenever they like (012); older ones belong to a round (008). */
 export const draws = gameShelf.table('draws', {
   id: id(),
-  roundId: uuid('round_id').notNull(),
+  roundId: uuid('round_id'),
   clubId: uuid('club_id').notNull(),
   mediaType: mediaType(),
   /** Items each participant contributes to the communal shelf. */
   perMember: integer('per_member').notNull().default(3),
+  /** skipped: cancelled, or left behind by a round, without being started. */
   status: text('status', { enum: ['open', 'drawn', 'archived', 'skipped'] }).notNull().default('open'),
   createdAt: createdAt(),
+  /** When the draw was started; the database sets it (012). */
+  drawnAt: timestamp('drawn_at', { withTimezone: true }),
 });
 
 export const drawParticipants = gameShelf.table('draw_participants', {
@@ -115,7 +122,8 @@ export const artworkAssets = gameShelf.table('artwork_assets', {
 
 export const assignments = gameShelf.table('assignments', {
   id: id(),
-  roundId: uuid('round_id').notNull(),
+  /** The draw's round, for draws made before 012. */
+  roundId: uuid('round_id'),
   clubId: uuid('club_id').notNull(),
   drawId: uuid('draw_id').notNull(),
   recipientId: uuid('recipient_id').notNull(),
@@ -174,7 +182,7 @@ export const invitations = gameShelf.table('invitations', {
 /** Pairings from each draw's recent earlier draws of the same media type, limited by clubs.pairing_history_rounds (008). */
 export const recentPairings = gameShelf.view('recent_pairings', {
   drawId: uuid('draw_id').notNull(),
-  roundId: uuid('round_id').notNull(),
+  roundId: uuid('round_id'),
   clubId: uuid('club_id').notNull(),
   mediaType: mediaType(),
   roundsAgo: integer('rounds_ago').notNull(),

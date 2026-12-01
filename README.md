@@ -11,7 +11,7 @@ bun install
 bun run dev
 ```
 
-Open http://localhost:3000. The room overview lives at `/`, the shelves at `/collection`, the monthly draw at `/month`, and the people directory at `/people`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
+Open http://localhost:3000. The room overview lives at `/`, the shelves at `/collection`, the draws at `/draws`, and the members directory at `/members`. Each has its own page and can be opened directly or bookmarked; navigation supports browser Back and Forward.
 
 ## Try the prototype
 
@@ -19,7 +19,7 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 2. Toggle between 3D and Simple view. Reduced motion and phone screens start in Simple view.
 3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two demo nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
 4. Join October's draw.
-5. Open This month and run the draw, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
+5. Open Draws, join the games draw and start it, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
 6. Save progress and playthrough notes. Reload to check persistence.
 7. Reset the demo draw to try another assignment.
 
@@ -39,25 +39,25 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 
 **Two modes.** Without Google OAuth credentials, `bun run dev` is a local preview: the sample friends are fictional and club data is stored in this browser on this device. With Google sign-in configured (always in production), The Shelf is invite-only and every club page reads and writes the shared PostgreSQL club through member APIs. Production never falls back to the preview.
 
-**Membership.** Signing in identifies a Google account; it does not grant access. A signed-in account without a membership sees “You’re not a member yet” and no club data. The first organizer is bootstrapped by the database owner with `bun run db:invite-organizer` (see [Bootstrapping the club](docs/DATABASE.md#bootstrapping-the-club)); organizers then create single-use, 7-day invitation links from **Our people** and send them privately. Invitations are copyable links: there is no email delivery. Organizers open each month's round, run the draw and manage invitations; the server and database check the organizer role independently. Owner-granted administrators (`bun run db:grant-admin`) also get an admin desk at `/admin` to add members, edit roles and platforms, link a signed-in Google account to a member, open rounds and issue member or organizer links.
+**Membership.** Signing in identifies a Google account; it does not grant access. A signed-in account without a membership sees “You’re not a member yet” and no club data. The first organizer is bootstrapped by the database owner with `bun run db:invite-organizer` (see [Bootstrapping the club](docs/DATABASE.md#bootstrapping-the-club)); organizers then create single-use, 7-day invitation links from **Members** and send them privately. Invitations are copyable links: there is no email delivery. Organizers open each month's round, run the draw and manage invitations; the server and database check the organizer role independently. Owner-granted administrators (`bun run db:grant-admin`) also get an admin desk at `/admin` to add members, edit roles and platforms, link a signed-in Google account to a member, open rounds and issue member or organizer links.
 
 **Still pending.** Removing members entirely (owner SQL for now), members editing their own platforms, shared discussion (notes are private), scheduled draw/reveal automation (the organizer runs the draw; assignments appear at the round's reveal time), history of previous rounds (the UI shows the latest round), pairing-history scoring and server-side artwork storage. Saved shared draws can't be reset; the preview's “Reset demo draw” is preview-only. Browser-local preview data is never imported into the shared club. See [Database setup and Dokploy deployment](docs/DATABASE.md).
 
 ## Google sign-in
 
-1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the consent screen and create an OAuth client of type **Web application**. Add `https://gameshelf.connorcampbell.dev` to Authorized JavaScript origins. Add **`https://gameshelf.connorcampbell.dev/api/auth/callback/google`** to Authorized redirect URIs. For local development, also add `http://localhost:3000` and `http://localhost:3000/api/auth/callback/google` respectively. If Google keeps the app in Testing mode, add the accounts that should be able to sign in as test users.
+1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the consent screen and create an OAuth client of type **Web application**. Add `https://the-shelf.connorcampbell.dev` to Authorized JavaScript origins. Add **`https://the-shelf.connorcampbell.dev/api/auth/callback/google`** to Authorized redirect URIs. For local development, also add `http://localhost:3000` and `http://localhost:3000/api/auth/callback/google` respectively. If Google keeps the app in Testing mode, add the accounts that should be able to sign in as test users.
 2. In Dokploy, open the The Shelf application's **Environment** settings and add the variables in `.env.dokploy.example`:
 
    ```dotenv
-   AUTH_URL=https://gameshelf.connorcampbell.dev
+   AUTH_URL=https://the-shelf.connorcampbell.dev
    AUTH_GOOGLE_ID=<Google OAuth client ID>
    AUTH_GOOGLE_SECRET=<Google OAuth client secret>
    AUTH_SECRET=<a persistent random secret of at least 32 characters>
    ```
 
    Generate the session secret once with `openssl rand -base64 32`. Keep it consistent across redeployments and replicas. Changing it signs everyone out. All auth values are server-only runtime variables; they do not need to be available during the image build. Keep existing IGDB and database environment variables.
-3. Configure Dokploy's domain as `gameshelf.connorcampbell.dev`, enable HTTPS, and route traffic to the application's port (3000 by default). The app listens on `0.0.0.0`. Dokploy's proxy must pass the public host and HTTPS scheme through its forwarded headers. Keep the container's app port private to the proxy. For rate limiting, the proxy must overwrite `X-Real-IP` with the actual client IP; `X-Forwarded-For` is a fallback for a single IP. Avoid trusting client-supplied forwarded headers (see [Traefik forwarded-header configuration](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)). Better Auth uses the explicit `AUTH_URL` and accepts only that origin; it does not infer the public URL from arbitrary forwarded hosts.
-4. Apply the database migrations (`bun run db:migrate` using the owner connection, then `bun run db:role`). The bundled Dokploy Compose migration job does this before starting the app. Once, after the first deploy, create the first organizer invitation with `bun run db:invite-organizer` using the owner connection, and after signing in grant yourself the admin desk with `bun run db:grant-admin --email …` (see [Running owner commands on the server](docs/DATABASE.md#running-owner-commands-on-the-server)). The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. With `compose.dokploy.yml`, Dokploy builds the `Dockerfile` (which runs `bun install --frozen-lockfile && bun run build`) and starts `bun run start`; redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://gameshelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
+3. Configure Dokploy's domain as `the-shelf.connorcampbell.dev`, enable HTTPS, and route traffic to the application's port (3000 by default). The app listens on `0.0.0.0`. Dokploy's proxy must pass the public host and HTTPS scheme through its forwarded headers. Keep the container's app port private to the proxy. For rate limiting, the proxy must overwrite `X-Real-IP` with the actual client IP; `X-Forwarded-For` is a fallback for a single IP. Avoid trusting client-supplied forwarded headers (see [Traefik forwarded-header configuration](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers)). Better Auth uses the explicit `AUTH_URL` and accepts only that origin; it does not infer the public URL from arbitrary forwarded hosts.
+4. Apply the database migrations (`bun run db:migrate` using the owner connection, then `bun run db:role`). The bundled Dokploy Compose migration job does this before starting the app. Once, after the first deploy, create the first organizer invitation with `bun run db:invite-organizer` using the owner connection, and after signing in grant yourself the admin desk with `bun run db:grant-admin --email …` (see [Running owner commands on the server](docs/DATABASE.md#running-owner-commands-on-the-server)). The app uses the restricted `DATABASE_URL`; it must not receive the owner connection. With `compose.dokploy.yml`, Dokploy builds the `Dockerfile` (which runs `bun install --frozen-lockfile && bun run build`) and starts `bun run start`; redeploy after changing runtime environment settings. Open [The Shelf sign-in](https://the-shelf.connorcampbell.dev/login) and choose **Continue with Google**. You'll return to the requested club page, and the header will show your Google display name and **Sign out**.
 5. For local development, put the same Google credentials and a development session secret in `.env.local`, set `AUTH_URL=http://localhost:3000`, and restart `bun run dev`. Use the same hostname consistently; `localhost` and `127.0.0.1` have separate cookies.
 
 Better Auth handles Google OpenID Connect, PKCE and OAuth state validation. Only verified Google accounts can sign in. Users, Google accounts, sessions, OAuth state and rate limits are stored in PostgreSQL's `game_shelf_auth` schema. Session cookies are signed, HTTP-only and Secure on HTTPS. Protected pages and APIs verify sessions against the database, with cookie caching disabled so revocation takes effect immediately. Sessions expire after 30 days and renew at most once per day through browser session requests. Return destinations are restricted to the three club pages. Sign-out deletes this browser's session from PostgreSQL and clears its cookie while leaving other devices signed in.
@@ -100,7 +100,7 @@ The screenshot helper `node scripts/capture.mjs` captures desktop and mobile evi
 - `src/components/shelf-scene.tsx`: Three.js scene.
 - `src/components/club-provider.tsx`: shared club state: member API calls, or browser persistence in the preview.
 - `src/components/club-shell.tsx`: shared navigation and page shell.
-- `src/components/shelf-page.tsx`, `month-page.tsx`, and `people-page.tsx`: individual page workflows.
+- `src/components/shelf-page.tsx`, `draws-page.tsx`, and `members-page.tsx`: individual page workflows.
 
 ## IGDB game search
 
@@ -114,8 +114,20 @@ Credentials and access tokens stay on the server. Searches are debounced, result
 
 IGDB is free for non-commercial use under the Twitch Developer Service Agreement; commercial use requires an IGDB partnership. See the [official documentation](https://api-docs.igdb.com/) for terms and rate limits.
 
+## Film and album search
+
+*Add a film* searches [TMDB](https://www.themoviedb.org/) and *Add an album* searches [MusicBrainz](https://musicbrainz.org/), the open music database, with covers from the [Cover Art Archive](https://coverartarchive.org/). Choosing a result fills in the title, the director or artist, the runtime or album length, and the poster or cover; check them before saving. Everything stays editable, titles can still be entered manually, and an uploaded image replaces the imported art. TMDB IDs and MusicBrainz release-group IDs are saved with imported items (migration 011).
+
+1. **Films:** sign in to TMDB, request an API key under [Settings → API](https://www.themoviedb.org/settings/api), and copy the **API Read Access Token** (the long one, not the API key) into `TMDB_READ_ACCESS_TOKEN`.
+2. **Albums:** MusicBrainz needs no account, but asks every client to identify itself. Set `MUSICBRAINZ_CONTACT` to a URL or email address where whoever runs this deployment can be reached. It is sent in each request's User-Agent.
+3. Restart the development server. For deployment, add both server environment variables to your host.
+
+The token and contact stay on the server. Searches are debounced and cached for five minutes, and chosen details for an hour. MusicBrainz allows one request a second, so album requests are spaced out across all members, and a burst of searches is told to try again in a moment. The album length comes from the album's earliest official release and is left blank when any of its tracks has no length. Without the variables, each form explains that search is not connected and still allows manual entry.
+
+TMDB is free for non-commercial use with attribution: the film form credits TMDB and carries its required notice. Commercial use requires a TMDB agreement; see the [API terms](https://www.themoviedb.org/api-terms-of-use). MusicBrainz data is CC0; see its [API rate limits](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
+
 ## Naming and artwork
 
 The product and package are now **The Shelf**. Existing local-storage keys, PostgreSQL schema/role names, OAuth domain and deployment identifiers remain compatible with saved data and configured deployments. The repository directory does not affect the displayed product name.
 
-Sample media recommendations are illustrative. Film posters are sourced from Wikipedia and album covers from Apple’s catalogue; source URLs are recorded in `public/covers/media/sources.json` and embedded in the images. Film/album entry is manual with optional artwork upload; IGDB search remains available for games.
+Sample media recommendations are illustrative. Film posters are sourced from Wikipedia and album covers from Apple’s catalogue; source URLs are recorded in `public/covers/media/sources.json` and embedded in the images. Members' own films and albums can be searched on TMDB and MusicBrainz, or entered manually with optional artwork upload.

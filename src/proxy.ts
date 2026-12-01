@@ -8,4 +8,4 @@ export function proxy() {
   return response;
 }
 
-export const config = { matcher: ['/', '/collection', '/month', '/people', '/login', '/invite', '/admin', '/api/((?!auth|health|artwork/).*)'] };
+export const config = { matcher: ['/', '/collection', '/draws', '/month', '/members', '/people', '/login', '/invite', '/admin', '/api/((?!auth|health|artwork/).*)'] };

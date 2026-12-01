@@ -6,7 +6,7 @@ import { useClub } from './club-provider';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
 
 export default function HomePage() {
-  const { collection, setJoined, roundName, setShowForm, changeMediaType, view, draws, meId, openPanel } = useClub();
+  const { collection, setJoined, setShowForm, changeMediaType, view, draws, meId, openPanel } = useClub();
   // The home page's swap is the games draw, whichever shelf was last browsed.
   const games = draws.game, joined = games.participantIds.includes(meId), drawState = games.status, isLocked = drawState !== 'open';
 
@@ -18,14 +18,14 @@ export default function HomePage() {
   function joinSwap() {
     changeMediaType('game');
     if (!isLocked && !joined) void setJoined(true, 'game');
-    openPanel('month');
+    openPanel('draws');
   }
 
   return <div className="home-page">
     <div className="home-intro">
       <h1>Our games, films & music.<br />On the same shelf.</h1>
       <button className="button primary home-swap" onClick={joinSwap}>
-        {drawState === 'none' ? 'See this month’s game swap' : isLocked ? `See ${roundName}’s game swap` : joined ? `You’re in. See ${roundName}’s swap` : `Join ${roundName}’s game swap`}<ArrowRight size={17} aria-hidden="true" />
+        {isLocked ? 'See the game swap' : joined ? 'You’re in. See the game swap' : 'Join the game swap'}<ArrowRight size={17} aria-hidden="true" />
       </button>
     </div>
 

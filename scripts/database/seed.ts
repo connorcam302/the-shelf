@@ -6,12 +6,15 @@ import { loadEnvConfig } from '@next/env';
 import * as schema from '../../src/db/schema';
 import { demoGames, demoMembers, normalizeTitle } from '../../src/lib/club';
 import { selectCommunalShelf } from '../../src/lib/communal-shelf';
-import { MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, startingDemoCollection } from '../../src/lib/media';
+import { DRAW_SHARE_MINIMUM, drawShare } from '../../src/lib/club-api';
+import { MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, startingDemoCollection, type MediaType } from '../../src/lib/media';
 import { devLoginIds, devLoginUsers, isDevLoginEnabled } from '../../src/lib/auth/dev-login';
 
 loadEnvConfig(fileURLToPath(new URL('../../', import.meta.url)));
 const clubId = '00000000-0000-4000-8000-000000000001';
-const roundId = '00000000-0000-4000-8000-000000000002';
+/** Seeded before draws were on demand: a club seeded then has this round instead of the draw IDs below. */
+const legacyRoundId = '00000000-0000-4000-8000-000000000002';
+const drawIds: Record<MediaType, string> = { game: '00000000-0000-4000-8000-000000000003', film: '00000000-0000-4000-8000-000000000004', music: '00000000-0000-4000-8000-000000000005' };
 const memberIds = new Map(demoMembers.map((member, index) => [member.id, `00000000-0000-4000-8000-00000000010${index}`]));
 
 async function seed() {
@@ -22,8 +25,9 @@ async function seed() {
   try {
     const inserted = await drizzle({ client, schema }).transaction(async transaction => {
       await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtext('game-shelf-demo-seed'))`);
-      const [existing] = await transaction.select({ id: schema.rounds.id }).from(schema.rounds).where(eq(schema.rounds.id, roundId));
-      if (existing) return false;
+      const [existing] = await transaction.select({ id: schema.rounds.id }).from(schema.rounds).where(eq(schema.rounds.id, legacyRoundId));
+      const [existingDraw] = await transaction.select({ id: schema.draws.id }).from(schema.draws).where(eq(schema.draws.id, drawIds.game));
+      if (existing || existingDraw) return false;
       await transaction.insert(schema.clubs).values({ id: clubId, name: 'The Shelf demo club' }).onConflictDoNothing();
       const now = new Date();
       for (const member of demoMembers) {
@@ -33,12 +37,6 @@ async function seed() {
         await transaction.insert(schema.memberships).values({ clubId, userId, role: member.id === 'you' ? 'organizer' : 'member',
           introCompletedAt: member.id === 'you' ? null : now }).onConflictDoNothing();
       }
-      const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
-      await transaction.insert(schema.rounds).values({
-        id: roundId, clubId, month,
-        title: now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' }),
-        submissionDeadline: sql`now() + interval '7 days'`, revealAt: sql`now() + interval '8 days'`,
-      });
       // Everyone's own shelves: the friends' games, films and albums. "You" starts with an empty room.
       const collection = startingDemoCollection(demoGames);
       const itemIds = new Map<string, string>();
@@ -50,15 +48,17 @@ async function seed() {
         }).returning({ id: schema.shelfItems.id });
         itemIds.set(item.id, row.id);
       }
-      // Every member whose shelf counts joins each draw; its communal shelf is a fair random share of their shelves.
+      // One open draw per media type. Every member whose shelf counts joins; its communal shelf is a fair random share of their shelves.
       for (const mediaType of MEDIA_TYPES) {
-        const [draw] = await transaction.insert(schema.draws).values({ roundId, clubId, mediaType, perMember: 3 }).returning({ id: schema.draws.id });
+        const [draw] = await transaction.insert(schema.draws).values({ id: drawIds[mediaType], clubId, mediaType, perMember: DRAW_SHARE_MINIMUM }).returning({ id: schema.draws.id });
         const items = collection.filter(item => mediaTypeOf(item) === mediaType)
           .map(item => ({ ...item, id: itemIds.get(item.id)!, contributorId: memberIds.get(item.contributorId)! }));
         const members = demoMembers.map(member => ({ ...member, id: memberIds.get(member.id)! }))
           .filter(member => items.filter(item => item.contributorId === member.id).length >= MIN_SHELF_ITEMS);
         for (const member of members) await transaction.insert(schema.drawParticipants).values({ drawId: draw.id, clubId, userId: member.id });
-        const { picks } = selectCommunalShelf({ participants: members, items, perMember: 3, mediaType });
+        const perMember = drawShare(members.length);
+        await transaction.update(schema.draws).set({ perMember }).where(eq(schema.draws.id, draw.id));
+        const { picks } = selectCommunalShelf({ participants: members, items, perMember, mediaType });
         for (const [position, pick] of picks.entries()) {
           await transaction.insert(schema.drawPicks).values({
             drawId: draw.id, clubId, contributorId: pick.contributorId, shelfItemId: pick.id, position: position + 1, mediaType,
@@ -69,7 +69,7 @@ async function seed() {
       }
       return true;
     });
-    console.log(inserted ? `Seeded 4 demo members, their shelves and this month’s draws. Club: ${clubId}; round: ${roundId}`
+    console.log(inserted ? `Seeded 4 demo members, their shelves and an open draw for each media type. Club: ${clubId}`
       : 'Demo club already exists. Saved shelves, rooms, draws and notes were preserved.');
     if (isDevLoginEnabled()) {
       await seedDevLoginAccounts(client);

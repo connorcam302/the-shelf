@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm';
 import { loadEnvConfig } from '@next/env';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
-import { addShelfItem, createRound, saveRoomDesign, setDrawParticipation } from '../../src/server/club-repository';
+import { addShelfItem, createDraw, saveRoomDesign, setDrawParticipation } from '../../src/server/club-repository';
 import { finishIntro, getClubSnapshot } from '../../src/server/club-membership';
 import { resetDevLoginAccount } from '../../src/server/dev-login';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
@@ -66,8 +66,7 @@ test('the intro walkthrough greets new members once, and dev reset makes a dummy
       await owner.query(`INSERT INTO game_shelf_auth."user" (id, name, email, "emailVerified") VALUES ('dev-login-nia', 'Nia', 'nia@dev-login.test', true)`);
       await owner.query(`INSERT INTO game_shelf_auth.account (id, "accountId", "providerId", "userId") VALUES ('dev-login-nia', $1, 'google', 'dev-login-nia')`, [subject]);
       await owner.query(`INSERT INTO game_shelf_private.identities (provider, subject, user_id) VALUES ('google', $1, $2)`, [subject, newcomer]);
-      const year = new Date().getUTCFullYear() + 3;
-      await createRound(veteran, club, { month: `${year}-01-01`, title: `January ${year}`, submissionDeadline: new Date(Date.now() + 86_400_000).toISOString(), revealAt: new Date(Date.now() + 2 * 86_400_000).toISOString() });
+      for (const type of ['game', 'film', 'music'] as const) await createDraw(veteran, type);
       for (let index = 0; index < 5; index += 1) await addShelfItem(newcomer, game(`Game ${index}`));
       await setDrawParticipation(newcomer, 'game', true);
       await saveRoomDesign(newcomer, DEFAULT_ROOM_DESIGN);

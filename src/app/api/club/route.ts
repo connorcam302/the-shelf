@@ -1,9 +1,9 @@
 import { ORGANIZER_ACTIONS, parseClubAction, invitationLink, type ClubAction } from '@/lib/club-api';
 import { getSiteOrigin } from '@/lib/auth/config';
 import { FURNITURE_CATALOGUE, furnitureCollision, parseRoomDesign } from '@/lib/room-design';
-import { addPlaythroughNote, addShelfItem, ClubDataError, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
-  setDrawParticipation, setDrawSize, updateProgress } from '@/server/club-repository';
-import { createInvitation, finishIntro, getClubSnapshot, openRound, revokeInvitation } from '@/server/club-membership';
+import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
+  setDrawParticipation, updateProgress } from '@/server/club-repository';
+import { createInvitation, finishIntro, getClubSnapshot, revokeInvitation } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
@@ -37,13 +37,13 @@ async function perform(memberId: string, action: ClubAction): Promise<{ invitati
       return { invitationUrl: invitationLink(origin, await createInvitation(memberId)) };
     }
     case 'revoke-invitation': await revokeInvitation(memberId, action.invitationId); break;
-    case 'open-round': await openRound(memberId, action); break;
+    case 'create-draw': await createDraw(memberId, action.mediaType); break;
+    case 'cancel-draw': await cancelDraw(memberId, action.mediaType); break;
     case 'finish-intro': await finishIntro(memberId); break;
     case 'add-item': await addShelfItem(memberId, action.item); break;
     case 'remove-item': await removeShelfItem(memberId, action.itemId); break;
     case 'join-draw': await setDrawParticipation(memberId, action.mediaType, true); break;
     case 'leave-draw': await setDrawParticipation(memberId, action.mediaType, false); break;
-    case 'set-draw-size': await setDrawSize(memberId, action.mediaType, action.perMember); break;
     case 'draw':
       try { await drawType(memberId, action.mediaType); }
       catch (error) {

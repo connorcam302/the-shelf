@@ -8,9 +8,10 @@ const contentSecurityPolicy = [
   // blob: lets Drei's Troika text worker load its generated modules.
   `script-src 'self' 'unsafe-inline' blob:${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  // IGDB search results supply cover art. Uploaded art is served same-origin from /api/artwork;
-  // data:/blob: remain for the unconfigured local preview, which keeps uploads in the browser.
-  "img-src 'self' data: blob: https://images.igdb.com",
+  // IGDB, TMDB and the Cover Art Archive supply cover art. Cover Art Archive URLs redirect to
+  // archive.org download servers, which CSP checks too. Uploaded art is served same-origin from
+  // /api/artwork; data:/blob: remain for the unconfigured local preview, which keeps uploads in the browser.
+  "img-src 'self' data: blob: https://images.igdb.com https://image.tmdb.org https://coverartarchive.org https://archive.org https://*.archive.org",
   "font-src 'self' data:",
   `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
   "worker-src 'self' blob:",

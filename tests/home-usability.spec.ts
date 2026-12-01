@@ -50,7 +50,8 @@ test('draft fields survive browsing, Escape, and route changes; explicit discard
   await expect(page.getByRole('checkbox', { name: 'Xbox', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Continue recommendation', exact: true })).toBeFocused();
-  await page.getByRole('navigation').getByRole('link', { name: 'Our people', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Members', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await page.getByRole('button', { name: 'Continue recommendation', exact: true }).click();
   await expect(page.getByLabel('Game title', { exact: true })).toHaveValue('My recommendation');
   await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
@@ -88,10 +89,11 @@ test('Undo restores a full nomination after reload and can recover multiple remo
 });
 
 test('a completed draw locks joining, keeps your shelf editable and links to the saved game', async ({ page }) => {
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
-  await expect(page.getByText('October’s games draw is complete.', { exact: true })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New games draw', exact: true })).toBeVisible();
   await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toBeEnabled();
   await page.getByRole('link', { name: 'See your game', exact: true }).click();

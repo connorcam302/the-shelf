@@ -7,6 +7,9 @@ import { getAuthUser } from '@/lib/auth/server';
 import type { ClubSnapshot } from '@/lib/club-api';
 import { getAdminAccess, getClubAccess, loadClubSnapshot } from '@/server/club-access';
 import { connection } from 'next/server';
+import Script from 'next/script';
+import DaylightBackdrop from '@/components/daylight-backdrop';
+import { BACKDROP_SCRIPT } from '@/lib/daylight';
 
 export const metadata: Metadata = {
   title: 'The Shelf | Games, films & music',
@@ -21,5 +24,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const snapshot: ClubSnapshot | null = access.kind === 'member' ? await loadClubSnapshot(access.memberId) : null;
   // Production and signed-in non-members never fall back to the browser-local preview.
   const mode: ClubMode = access.kind === 'preview' ? 'preview' : snapshot ? 'club' : 'closed';
-  return <html lang="en"><body>{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
+  // The page behind the room follows the time of day; the head script sets it before first paint.
+  return <html lang="en" suppressHydrationWarning><body><Script id="daylight-backdrop" strategy="beforeInteractive">{BACKDROP_SCRIPT}</Script><DaylightBackdrop />{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
 }

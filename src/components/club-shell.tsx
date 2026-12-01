@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Compass, X } from 'lucide-react';
-import { useClub } from './club-provider';
+import { revealShownKey, useClub } from './club-provider';
 import RoomWorld from './room-world';
 import AccountControl from './account-control';
 import IntroTour from './intro-tour';
 import { PANEL_CONTENT, PanelLink } from './room-panels';
-import { MEDIA_UNITS } from '@/lib/media';
+import { MEDIA_TYPES, MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
 /** Places in the room are routes; panels pop over whichever place is showing (see room-panels). */
@@ -17,21 +17,18 @@ const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] =
   { href: '/', label: 'The room' },
   { href: '/collection', label: 'Communal shelf' },
   { href: '/room', label: 'Your room' },
-  { panel: 'month' },
-  { panel: 'people' },
+  { panel: 'draws' },
+  { panel: 'members' },
 ];
 
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, snapshot, busy, roundName, drawState, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
+  const { mode, preview, snapshot, busy, draws, changeMediaType, openPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
-  const drawName = `${roundName}’s ${unit.label.toLowerCase()} draw`;
-  const lockNotice = drawState === 'drawn' ? <><strong>{drawName} is complete.</strong> Joining is closed. Your shelves are always yours to change.</>
-    : drawState === 'closed' ? <><strong>Joining {drawName} has closed.</strong> The organizer will run the draw.</>
-    : <><strong>No round is open yet.</strong> Draws open when the organizer starts this month’s round. You can still fill your shelves.</>;
+  const drawName = `the ${unit.label.toLowerCase()} draw`;
   const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${unit.singular}`;
   const roomOwner = members.find(member => member.id === roomOwnerId);
   const routePanel = panelForPath(pathname);
@@ -45,6 +42,22 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   const shownPanel = overlay ?? routePanel;
   const panelOpen = !!shownPanel;
   useEffect(() => { setPanel(null); }, [pathname, setPanel]);
+  // A started draw is revealed on each member's next visit: the Draws panel opens on it once per device.
+  const unopened = MEDIA_TYPES.find(type => draws[type].assignment && !draws[type].unwrapped);
+  const unopenedId = unopened ? draws[unopened].assignment!.id : null;
+  // Wait until the view has settled, so the panel pops over the room rather than navigating in 3D.
+  const viewSettled = view === (webgl && !reducedMotion ? '3d' : '2d');
+  useEffect(() => {
+    if (mode !== 'club' || !ready || !viewSettled || tourOpen || !unopened || !unopenedId || pathname === '/invite' || pathname === '/admin') return;
+    try {
+      if (localStorage.getItem(revealShownKey(unopenedId))) return;
+      localStorage.setItem(revealShownKey(unopenedId), '1');
+    } catch { return; }
+    changeMediaType(unopened);
+    openPanel('draws');
+    // Only a newly visible assignment opens the panel; navigation and media changes don't.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, ready, viewSettled, tourOpen, unopenedId]);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (panelOpen) panelHeading.current?.focus({ preventScroll: true }); }, [pathname, panelOpen, overlay]);
   useEffect(() => {
@@ -88,12 +101,13 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
       {immersive && !panelOpen && !home && <h1 className="sr-only">The shelf</h1>}
       {!home && !editingDesign && <section className="welcome">
         {!immersive && <div><h1>{pageTitle}</h1></div>}
-        <div className="welcome-actions"><button id="add-game-button" className="button secondary" onClick={() => { setShowForm(true); if (!ownRoom) router.push('/room'); }}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>
-          {shownPanel === 'month' ? null : isLocked ? <PanelLink className="button primary" panel="month">{myAssignment ? `See your ${unit.singular}` : drawState === 'none' ? 'See this month' : `See ${drawName}`}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
+        {/* Only actions that belong to this place: adding is for your own shelves, and the Draws
+            link in the header already covers browsing the draws, so the draw button appears only
+            when there is something to do (join an open draw, or see the one you were given). */}
+        <div className="welcome-actions">{ownRoom && !panelOpen && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
+          {shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
             {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>
       </section>}
-
-      {!home && !editingDesign && isLocked && shownPanel === 'month' && <p className="draw-state" id="draw-state">{lockNotice}</p>}
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
 

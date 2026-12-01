@@ -21,10 +21,11 @@ async function waitForSaved(page: Page, path: string, expected: unknown) {
 }
 
 async function joinAndRunGamesDraw(page: Page) {
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Leave the games draw', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Leave the draw', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
 }
 
 test('shelves saved before rooms upgrade once and keep game-draw participation', async ({ page }) => {
@@ -42,8 +43,8 @@ test('shelves saved before rooms upgrade once and keep game-draw participation',
   await waitForSaved(page, 'roomsVersion', 1);
   await expect.poll(() => saved(page, 'draws.game.participantIds')).toContain('you');
   await page.reload();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Leave the games draw', exact: true })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Leave the draw', exact: true })).toBeVisible();
 });
 
 test('your shelf, a games draw, the reveal, progress and notes survive reload', async ({ page }) => {
@@ -73,26 +74,28 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   const assignedTitle = await page.locator('.assignment-reveal h3').innerText();
   expect(['Outer Wilds', 'Firewatch', 'The Test Adventure']).not.toContain(assignedTitle);
   await page.getByLabel('How’s it going?').selectOption('Playing');
+  await page.getByText('Your notes', { exact: true }).click();
   await page.getByLabel('Your note').fill('Found my first favourite moment.');
   await page.getByRole('button', { name: 'Save a note', exact: true }).click();
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
   await waitForSaved(page, 'progress.game', 'Playing');
   await waitForSaved(page, 'notes.game', ['Found my first favourite moment.']);
   await page.reload();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(assignedTitle);
   await expect(page.getByLabel('How’s it going?')).toHaveValue('Playing');
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
-  await page.getByRole('button', { name: 'Reset demo games draw', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run the games draw', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Open a draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start the draw…', exact: true })).toBeEnabled();
   await waitForSaved(page, 'draws.game.assignments', []);
 });
 
 test('an already-played assignment swaps for another game from the same person', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/month');
-  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await page.goto('/draws');
+  await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const first = await page.locator('.assignment-reveal h3').innerText();
   const from = /From (.+?)’s shelf/.exec(await page.locator('.assignment-reveal p').first().innerText())![1];
@@ -116,9 +119,9 @@ test('an empty shelf can’t join that draw', async ({ page }) => {
     await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   }
   await expect(page.locator('.game-index button')).toHaveCount(0);
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Join the games draw', exact: true })).toBeDisabled();
-  await expect(page.getByText('to join this draw.')).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Join the draw', exact: true })).toBeDisabled();
+  await expect(page.getByText('on your shelf in your room to join.')).toBeVisible();
 });
 
 test('game index supports keyboard selection and wrapping', async ({ page }) => {
@@ -220,12 +223,13 @@ test.describe('mobile', () => {
     await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
     const hasOverflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     await expect.poll(hasOverflow).toBe(false);
-    await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
+    await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
     await expect(page).toHaveURL(/\/room$/, { timeout: 15_000 });
+    await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
     await expect(page.getByLabel('Game title', { exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
-    await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'October’s draws', exact: true })).toBeVisible();
+    await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Draws', exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
   });
 });
@@ -276,7 +280,7 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'Communal shelf', exact: true }).click();
   await expect(page.locator('.monthly-reveal')).toBeHidden();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   // Leaving mid-sequence normally returns to an unopened reveal, but a slow route
   // change can let the sequence finish first. Either way the saved draw must hold.
   const reveal = page.locator('.monthly-reveal');

@@ -1,11 +1,6 @@
-import type { Metadata } from 'next';
-import PeoplePage from '@/components/people-page';
-import { requireMember } from '@/server/require-member';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Our people | The Shelf' };
-
-export default async function Page() {
-  const gate = await requireMember('/people');
-  if (gate) return gate;
-  return <PeoplePage />;
+/** The members panel used to be called Our people. Old links land on Members. */
+export default function Page() {
+  redirect('/members');
 }

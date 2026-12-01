@@ -38,9 +38,10 @@ test('scene progress waits for assets, fits phones, and completes with a missing
     // The reveal is staged in the room that is already loaded. Hold the cover
     // again: if the reveal waited on artwork a second time, Unwrap would stay disabled.
     coverGate = new Promise<void>(resolve => { releaseCover = resolve; });
-    await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-    await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-    await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+    await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+    await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
+    await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+    await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
     const unwrap = page.getByRole('button', { name: 'Unwrap your game', exact: true });
     await expect(unwrap).toBeEnabled({ timeout: 30_000 });
     await expect(bar).toHaveCount(0);

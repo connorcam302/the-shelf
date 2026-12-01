@@ -2,18 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { daylightAt, type Daylight } from '@/lib/daylight';
+import { currentHours, daylightAt, type Daylight } from '@/lib/daylight';
 
 type Vector = [number, number, number];
 const noRaycast = () => {};
-
-/** Local time in hours; `?hour=19.5` previews another time of day. */
-function currentHours() {
-  const preview = Number(new URLSearchParams(window.location.search).get('hour'));
-  if (window.location.search.includes('hour=') && Number.isFinite(preview)) return preview;
-  const now = new Date();
-  return now.getHours() + now.getMinutes() / 60;
-}
 
 /**
  * The room's light for the viewer's local time, re-read on each minute

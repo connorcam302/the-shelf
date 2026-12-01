@@ -1,11 +1,8 @@
-import type { Metadata } from 'next';
-import MonthPage from '@/components/month-page';
-import { requireMember } from '@/server/require-member';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'This month | The Shelf' };
-
-export default async function Page() {
-  const gate = await requireMember('/month');
-  if (gate) return gate;
-  return <MonthPage />;
+/** Draws used to be monthly. Old links land on the Draws panel. */
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) for (const entry of [value].flat()) if (entry !== undefined) query.append(key, entry);
+  redirect(query.size ? `/draws?${query}` : '/draws');
 }

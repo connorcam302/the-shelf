@@ -8,16 +8,16 @@ import type { NominationInput } from '@/lib/club-api';
 import { ArtworkError, uploadArtwork } from '@/lib/artwork';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from '@/lib/media';
 import GameSearch from './game-search';
+import CatalogSearch from './catalog-search';
 import Cover from './cover';
 import { useClub } from './club-provider';
-import { PanelLink } from './room-panels';
 
 export default function ShelfPage() {
-  const { preview, members, meId, busy, nominationLimit, roundName, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, ownRoom } = useClub();
+  const { preview, members, meId, busy, nominationLimit, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, ownRoom } = useClub();
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
   const owner = members.find(member => member.id === roomOwnerId);
-  const shelfTitle = !roomOwnerId ? `${roundName}’s communal shelf` : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
+  const shelfTitle = !roomOwnerId ? 'The communal shelf' : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
   const mine = games.filter(game => game.contributorId === meId).length;
   const [searchOpen, setSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -28,6 +28,7 @@ export default function ShelfPage() {
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const selectionOrigin = useRef<HTMLElement | null>(null);
   const catalogGame = draft.catalogGame;
+  const catalogItem = mediaType === 'game' ? null : draft.catalogItem;
   const filteredGames = games.filter(game => game.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (!contributor || game.contributorId === contributor));
   const indexEntry = filteredGames.some(game => game.id === selectedId) ? selectedId : filteredGames[0]?.id;
   const formHeading = useRef<HTMLHeadingElement>(null);
@@ -101,11 +102,13 @@ export default function ShelfPage() {
     setSaving(true);
     try {
       // Club members store art on the server; the preview keeps it in the browser.
-      const cover = !file?.size ? catalogGame?.cover || '' : !preview ? (await uploadArtwork(file)).urls.display : await new Promise<string>((resolve, reject) => {
+      const cover = !file?.size ? catalogGame?.cover || catalogItem?.cover || '' : !preview ? (await uploadArtwork(file)).urls.display : await new Promise<string>((resolve, reject) => {
         const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file);
       });
       const nomination: NominationInput = { title, mediaType, ...(mediaType !== 'game' ? { creator: draft.creator.trim() } : {}), cover, platforms,
         ...(mediaType === 'game' && catalogGame ? { igdbId: catalogGame.id } : {}),
+        ...(mediaType === 'film' && catalogItem ? { tmdbId: Number(catalogItem.id) } : {}),
+        ...(mediaType === 'music' && catalogItem ? { musicbrainzId: String(catalogItem.id) } : {}),
         hours: mediaType === 'game' ? Number(data.get('hours')) : Number(data.get('minutes')) / 60, note: String(data.get('note') || '').trim(), color: '#405b4e' };
       // Club mode saves through the member API; the server assigns the contributor from the session.
       const game = await addRecommendation(nomination);
@@ -185,7 +188,7 @@ export default function ShelfPage() {
               <button className="scene-arrow next" aria-label={`Next: ${MEDIA_UNITS[nextUnit].label}`} title={`Next: ${MEDIA_UNITS[nextUnit].label}`} disabled={travelling} onClick={() => moveToUnit(nextUnit)}><ArrowRight size={22} /></button>
             </nav>
             {inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setBoxFace(previous => previous === 'back' ? 'front' : 'back')}>{boxFace === 'back' ? 'Show cover' : 'Show back'}</button><button className="button primary" onClick={returnToShelf}>Return to shelf</button></div>}
-            {!games.length && <p className="shelf-empty">{!roomOwnerId ? `The communal ${unit.label.toLowerCase()} shelf fills as members join ${roundName}’s ${unit.label.toLowerCase()} draw.`
+            {!games.length && <p className="shelf-empty">{!roomOwnerId ? `The communal ${unit.label.toLowerCase()} shelf fills as members join the ${unit.label.toLowerCase()} draw.`
               : ownRoom ? `Your ${unit.label.toLowerCase()} shelf is empty. Use Add ${mediaType === 'music' ? 'an album' : `a ${unit.singular}`} to start.`
               : `${owner?.name ?? 'They'} hasn’t put any ${unit.countLabel} here yet.`}</p>}
             {view === '2d' && simpleShelf}
@@ -196,8 +199,9 @@ export default function ShelfPage() {
             {showForm ? <><div className="panel-top"><button className="icon-button" aria-label="Close submission form" onClick={closeForm}><X size={18} /></button></div>
               <h2 ref={formHeading} tabIndex={-1}>Add {mediaType === 'music' ? 'an album' : `a ${unit.singular}`}</h2><p className="form-intro">It goes on your own {unit.label.toLowerCase()} shelf. When you join a {unit.label.toLowerCase()} draw, some of your shelf is picked at random for the communal shelf. Your draft is kept while you browse, until you reload the page.</p>
               <form onSubmit={addGame} className="submission-form">
-                {mediaType === 'game' ? <GameSearch query={draft.title} selected={catalogGame} onQueryChange={title => setDraft(previous => ({ ...previous, title }))} onSelect={game => setDraft(previous => ({ ...previous, catalogGame: game, ...(game ? { platforms: game.platforms } : {}) }))} /> : <><label>{mediaType === 'film' ? 'Film title' : 'Album title'}<input value={draft.title} onChange={event => setDraft(previous => ({ ...previous, title: event.target.value }))} maxLength={100} required /></label><label>{mediaType === 'film' ? 'Director' : 'Artist'}<input value={draft.creator} onChange={event => setDraft(previous => ({ ...previous, creator: event.target.value }))} maxLength={100} required /></label></>}
-                <label>Cover art <span>{catalogGame?.cover ? '(optional replacement, up to 2 MB)' : '(optional, up to 2 MB)'}</span><input key={mediaType} type="file" name="cover" accept="image/jpeg,image/png,image/webp" onChange={event => { const coverFile = event.target.files?.[0] || null; setDraft(previous => ({ ...previous, coverFile })); }} /></label>
+                {mediaType === 'game' ? <GameSearch query={draft.title} selected={catalogGame} onQueryChange={title => setDraft(previous => ({ ...previous, title }))} onSelect={game => setDraft(previous => ({ ...previous, catalogGame: game, ...(game ? { platforms: game.platforms } : {}) }))} /> : <><CatalogSearch kind={mediaType} query={draft.title} selected={catalogItem} onQueryChange={title => setDraft(previous => ({ ...previous, title }))} onSelect={item => setDraft(previous => ({ ...previous, catalogItem: item,
+                  ...(item ? { title: item.title, ...(item.creator ? { creator: item.creator } : {}), ...(item.minutes ? { hours: String(item.minutes) } : {}) } : {}) }))} /><label>{mediaType === 'film' ? 'Director' : 'Artist'}<input value={draft.creator} onChange={event => setDraft(previous => ({ ...previous, creator: event.target.value }))} maxLength={100} required /></label></>}
+                <label>Cover art <span>{catalogGame?.cover || catalogItem?.cover ? '(optional replacement, up to 2 MB)' : '(optional, up to 2 MB)'}</span><input key={mediaType} type="file" name="cover" accept="image/jpeg,image/png,image/webp" onChange={event => { const coverFile = event.target.files?.[0] || null; setDraft(previous => ({ ...previous, coverFile })); }} /></label>
                 {draft.coverFile && <p className="draft-cover">Retained box art: {draft.coverFile.name}<button type="button" className="text-button" onClick={() => { setDraft(previous => ({ ...previous, coverFile: null })); const input = document.querySelector<HTMLInputElement>('input[name="cover"]'); if (input) input.value = ''; }}>Remove box art</button></p>}
                 {mediaType === 'game' && <fieldset><legend>Available on</legend><div className="platform-options">{['PC', 'Switch', 'PlayStation', 'Xbox'].map(platform => <label key={platform}><input type="checkbox" name="platform" value={platform} checked={draft.platforms.includes(platform)} onChange={event => setDraft(previous => ({ ...previous, platforms: event.target.checked ? [...previous.platforms, platform] : previous.platforms.filter(value => value !== platform) }))} />{platform}</label>)}</div></fieldset>}
                 {mediaType === 'game' ? <label>Approximate playtime (hours)<input type="number" name="hours" min="1" max="300" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label> : <label>{mediaType === 'film' ? 'Runtime (minutes)' : 'Album length (minutes)'}<input type="number" name="minutes" min="1" max="1500" value={draft.hours} onChange={event => setDraft(previous => ({ ...previous, hours: event.target.value }))} required /></label>}
@@ -211,10 +215,9 @@ export default function ShelfPage() {
               <h2 id="selected-game-details" ref={detailHeading} tabIndex={-1}>{selected.title}</h2>
               <div className="game-meta"><span>{mediaFacts(selected)}</span><span>{mediaDuration(selected)}</span></div>
               <div className="recommendation"><div className="recommender"><span className="mini-avatar">{members.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === meId ? 'your' : `${members.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
-              <div className="detail-bottom"><span>{roomOwnerId ? `On ${ownRoom ? 'your' : `${owner?.name ?? 'their'}’s`} ${unit.label.toLowerCase()} shelf` : `On ${roundName}’s communal shelf`}</span>{ownRoom && selected.contributorId === meId && <button className="text-button" onClick={() => removeGame(selected.id)}>Take off shelf</button>}</div>
+              <div className="detail-bottom"><span>{roomOwnerId ? `On ${ownRoom ? 'your' : `${owner?.name ?? 'their'}’s`} ${unit.label.toLowerCase()} shelf` : 'On the communal shelf'}</span>{ownRoom && selected.contributorId === meId && <button className="text-button" onClick={() => removeGame(selected.id)}>Take off shelf</button>}</div>
             </>}
           </aside>}
         </div>
-        <section className="month-strip"><div><h2>{roundName}’s draws</h2></div><PanelLink className="text-button" panel="month">See {roundName}’s {unit.label.toLowerCase()} draw</PanelLink></section>
       </div>;
 }

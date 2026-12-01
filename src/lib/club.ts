@@ -14,6 +14,10 @@ export type Game = {
   contributorId: string;
   cover: string;
   igdbId?: number;
+  /** A film picked from TMDB. */
+  tmdbId?: number;
+  /** An album picked from MusicBrainz: its release-group MBID. */
+  musicbrainzId?: string;
   /** Missing on older saved nominations, which are games. */
   mediaType?: 'game' | 'film' | 'music';
   creator?: string;

@@ -7,8 +7,8 @@ import { loadEnvConfig } from '@next/env';
 import { drawPicks, draws, roomLayouts, shelfItems } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
-import { addPlaythroughNote, addShelfItem, createRound, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
-  setDrawParticipation, setDrawSize } from '../../src/server/club-repository';
+import { addPlaythroughNote, addShelfItem, cancelDraw, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
+  setDrawParticipation } from '../../src/server/club-repository';
 import { getClubSnapshot } from '../../src/server/club-membership';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import type { MediaType } from '../../src/lib/media';
@@ -57,18 +57,15 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
     await owner.query("INSERT INTO game_shelf.clubs (id,name) VALUES ($1,'Rooms club'),($2,'Other club')", [club, otherClub]);
     await owner.query("INSERT INTO game_shelf.memberships (club_id,user_id,role) VALUES ($1,$2,'organizer'),($1,$3,'member'),($1,$4,'member'),($1,$5,'member'),($6,$7,'organizer')",
       [club, alice, bob, carol, dana, otherClub, outsider]);
-    const year = new Date().getUTCFullYear() + 3;
-    const round = await createRound(alice, club, { month: `${year}-01-01`, title: 'January', perMember: { game: 3, film: 1 },
-      submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 172800000).toISOString() });
-    const picksOf = async (type: MediaType) => {
-      const [draw] = await withActor(bob, tx => tx.select().from(draws).where(and(eq(draws.roundId, round.id), eq(draws.mediaType, type))));
-      return withActor(bob, tx => tx.select().from(drawPicks).where(eq(drawPicks.drawId, draw.id)));
-    };
+    const drawIds = {
+      game: (await createDraw(alice, 'game')).id, film: (await createDraw(alice, 'film')).id, music: (await createDraw(alice, 'music')).id,
+    } as Record<MediaType, string>;
+    const picksOf = async (type: MediaType) => withActor(bob, tx => tx.select().from(drawPicks).where(eq(drawPicks.drawId, drawIds[type])));
     const countBy = (rows: { contributorId: string }[]) => rows.reduce<Record<string, number>>((counts, row) => ({ ...counts, [row.contributorId]: (counts[row.contributorId] ?? 0) + 1 }), {});
 
     await t.test('members keep their own shelves; nobody can write another member’s shelf', async () => {
       for (let index = 0; index < 2; index++) await addShelfItem(alice, item(`Alice game ${index}`));
-      for (const member of [bob, carol, dana]) for (let index = 0; index < 6; index++) await addShelfItem(member, item(`${member.slice(0, 4)} game ${index}`));
+      for (const member of [bob, carol, dana]) for (let index = 0; index < 8; index++) await addShelfItem(member, item(`${member.slice(0, 4)} game ${index}`));
       await addShelfItem(alice, item('Alice film', 'film'));
       await addShelfItem(bob, item('Bob film', 'film'));
       await assert.rejects(addShelfItem(alice, item('alice game 0')), (error: { code?: string; cause?: { code?: string } }) => (error.code ?? error.cause?.code) === '23505', 'titles are unique per shelf');
@@ -84,8 +81,7 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       assert.equal((await getClubSnapshot(alice)).club.minShelfItems, 5);
       await assert.rejects(setDrawParticipation(carol, 'music', true), /Put 5 albums on your shelf/);
       await assert.rejects(setDrawParticipation(alice, 'game', true), /Put 5 games on your shelf to join this draw\. Add 3 more\./);
-      const [gameDraw] = await withActor(alice, tx => tx.select().from(draws).where(and(eq(draws.roundId, round.id), eq(draws.mediaType, 'game'))));
-      await assert.rejects(withActor(alice, tx => tx.execute(sql`INSERT INTO game_shelf.draw_participants (draw_id, club_id, user_id) VALUES (${gameDraw.id}, ${club}, ${alice})`)), /Put more on this shelf/);
+      await assert.rejects(withActor(alice, tx => tx.execute(sql`INSERT INTO game_shelf.draw_participants (draw_id, club_id, user_id) VALUES (${drawIds.game}, ${club}, ${alice})`)), /Put more on this shelf/);
       await assert.rejects(withActor(alice, tx => tx.execute(sql`UPDATE game_shelf.clubs SET min_shelf_items = 1 WHERE id = ${club}`)), /permission denied/);
       await setDrawParticipation(bob, 'game', true);
       await setDrawParticipation(bob, 'game', false);
@@ -98,13 +94,13 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await setDrawParticipation(alice, 'game', true);
       assert.deepEqual(countBy(await picksOf('game')), { [alice]: 2 });
       await setDrawParticipation(bob, 'game', true);
-      // Alice has two of three; her missing one spills over to Bob.
-      assert.deepEqual(countBy(await picksOf('game')), { [alice]: 2, [bob]: 4 });
+      // Each gives five; Alice has only two, so her missing three spill over to Bob.
+      assert.deepEqual(countBy(await picksOf('game')), { [alice]: 2, [bob]: 8 });
       await setDrawParticipation(carol, 'game', true);
       await setDrawParticipation(dana, 'game', true);
       const counts = countBy(await picksOf('game'));
       assert.equal(counts[alice], 2);
-      assert.deepEqual([counts[bob], counts[carol], counts[dana]].sort(), [3, 3, 4]);
+      assert.deepEqual([counts[bob], counts[carol], counts[dana]].sort(), [6, 6, 6]);
       const before = (await picksOf('game')).map(pick => pick.shelfItemId).sort().join();
       let changed = false;
       for (let attempt = 0; attempt < 8 && !changed; attempt++) {
@@ -115,7 +111,7 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
     });
 
     await t.test('the database refuses unfair or forged communal shelves', async () => {
-      const [draw] = await withActor(bob, tx => tx.select().from(draws).where(and(eq(draws.roundId, round.id), eq(draws.mediaType, 'game'))));
+      const draw = { id: drawIds.game };
       const own = await withActor(bob, tx => tx.select({ id: shelfItems.id, ownerId: shelfItems.ownerId }).from(shelfItems).where(eq(shelfItems.mediaType, 'game')));
       const bobOnly = own.filter(row => row.ownerId === bob).map(row => row.id);
       await assert.rejects(withActor(bob, tx => tx.execute(sql`SELECT game_shelf_private.replace_draw_picks(${draw.id}, ${`{${bobOnly.join(',')}}`}::uuid[])`)), /fair share/);
@@ -124,19 +120,36 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await assert.rejects(withActor(outsider, tx => tx.execute(sql`SELECT game_shelf_private.replace_draw_picks(${draw.id}, '{}'::uuid[])`)), /unavailable/);
     });
 
-    await t.test('shelf changes and share size changes re-select only the affected draw', async () => {
+    await t.test('the share follows the number of people in the draw, at least five; organizers can’t set it', async () => {
+      const share = async () => (await owner.query('SELECT per_member FROM game_shelf.draws WHERE id = $1', [drawIds.game])).rows[0].per_member;
+      assert.equal(await share(), 5, 'four people give five each');
+      await assert.rejects(withActor(alice, tx => tx.update(draws).set({ perMember: 9 }).where(eq(draws.id, drawIds.game))), /permission denied/);
+      const [eve, finn] = [randomUUID(), randomUUID()];
+      for (const [id, name] of [[eve, 'Eve'], [finn, 'Finn']]) {
+        await owner.query('INSERT INTO game_shelf.users (id, display_name, initials, platforms) VALUES ($1,$2,$3,$4)', [id, name, name[0], ['PC']]);
+        await owner.query("INSERT INTO game_shelf.memberships (club_id,user_id,role) VALUES ($1,$2,'member')", [club, id]);
+        for (let index = 0; index < 8; index++) await addShelfItem(id, item(`${name} game ${index}`));
+        await setDrawParticipation(id, 'game', true);
+      }
+      assert.equal(await share(), 6, 'six people give six each');
+      const counts = countBy(await picksOf('game'));
+      // Alice gives her two; the other five give six each, plus her missing four shared out.
+      assert.equal(counts[alice], 2);
+      assert.equal((await picksOf('game')).length, 36);
+      assert.equal(Math.min(...[bob, carol, dana, eve, finn].map(id => counts[id])), 6);
+      for (const id of [eve, finn]) await setDrawParticipation(id, 'game', false);
+      assert.equal(await share(), 5, 'leaving shrinks it again');
+    });
+
+    await t.test('shelf changes re-select only the affected draw', async () => {
       const films = await picksOf('film');
       await addShelfItem(bob, item('Bob game extra'));
       assert.deepEqual((await picksOf('film')).map(pick => pick.id), films.map(pick => pick.id), 'the film shelf is untouched');
-      await assert.rejects(setDrawSize(bob, 'game', 2), /Only this club/);
-      await setDrawSize(alice, 'game', 2);
-      const counts = countBy(await picksOf('game'));
-      assert.deepEqual(Object.values(counts), [2, 2, 2, 2]);
       const [alicePick] = (await picksOf('game')).filter(pick => pick.contributorId === alice);
       await removeShelfItem(alice, alicePick.shelfItemId!);
-      // Alice now has one game; her missing one spills over again.
+      // Alice now has one game; her missing four spill over to the others.
       assert.equal(countBy(await picksOf('game'))[alice], 1);
-      assert.equal((await picksOf('game')).length, 8);
+      assert.equal((await picksOf('game')).length, 20);
     });
 
     await t.test('draws are independent per media type', async () => {
@@ -145,15 +158,16 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await drawType(alice, 'film');
       const snapshot = await getClubSnapshot(bob);
       assert.deepEqual(snapshot.draws.map(draw => [draw.mediaType, draw.status]), [['game', 'open'], ['film', 'drawn'], ['music', 'open']]);
-      assert.deepEqual(snapshot.assignments, [], 'nothing is visible before the reveal');
-      await assert.rejects(setDrawParticipation(carol, 'film', true), /closed|on your shelf/);
+      assert.ok(snapshot.draws.find(draw => draw.mediaType === 'film')!.drawnAt, 'a started draw records when it started');
+      assert.deepEqual(snapshot.assignments.map(entry => entry.mediaType), ['film'], 'assignments are readable as soon as the draw starts');
+      assert.deepEqual((await getClubSnapshot(dana)).assignments, [], 'only participants are assigned anything');
+      await assert.rejects(setDrawParticipation(carol, 'film', true), /no open films draw/);
       await setDrawParticipation(carol, 'game', false);
       await setDrawParticipation(carol, 'game', true);
       await drawType(alice, 'game');
     });
 
-    await t.test('after the reveal, a consumed assignment swaps for another from the same contributor', async () => {
-      await owner.query("UPDATE game_shelf.rounds SET submission_deadline = now() - interval '2 days', reveal_at = now() - interval '1 day' WHERE id = $1", [round.id]);
+    await t.test('a consumed assignment swaps for another from the same contributor', async () => {
       const snapshot = await getClubSnapshot(bob);
       const game = snapshot.assignments.find(entry => entry.mediaType === 'game')!;
       assert.ok(game && game.canSwap);
@@ -176,22 +190,39 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
         assert.deepEqual(current.notes, [], 'notes stay with the item they were about');
       }
       await assert.rejects(rejectAssignment(bob, game.id), /nothing else from them/);
-      const { rows } = await owner.query('SELECT normalized_title, count(*) FROM game_shelf.assignments a JOIN game_shelf.draws d ON d.id = a.draw_id WHERE d.round_id = $1 AND d.media_type = $2 GROUP BY 1 HAVING count(*) > 1', [round.id, 'game']);
+      const { rows } = await owner.query('SELECT normalized_title, count(*) FROM game_shelf.assignments a JOIN game_shelf.draws d ON d.id = a.draw_id WHERE d.id = $1 GROUP BY 1 HAVING count(*) > 1', [drawIds.game]);
       assert.equal(rows.length, 0, 'no title is assigned twice in a draw');
       const consumed = await owner.query('SELECT count(*)::int AS n FROM game_shelf.consumed_items WHERE member_id = $1', [bob]);
       assert.equal(consumed.rows[0].n, contributorItems - 1);
     });
 
-    await t.test('a new round archives drawn draws (ending swaps) and skips draws never run', async () => {
-      const next = await createRound(alice, club, { month: `${year}-02-01`, title: 'February',
-        submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 172800000).toISOString() });
-      assert.ok(next.id);
-      await withActor(alice, tx => tx.update(draws).set({ status: sql`CASE ${draws.status} WHEN 'open' THEN 'skipped' ELSE 'archived' END` })
-        .where(and(eq(draws.roundId, round.id))));
-      const statuses = (await owner.query('SELECT media_type, status FROM game_shelf.draws WHERE round_id = $1 ORDER BY media_type', [round.id])).rows;
-      assert.deepEqual(statuses.map(row => `${row.media_type}:${row.status}`), ['film:archived', 'game:archived', 'music:skipped']);
-      const bobsGame = (await getClubSnapshot(bob));
-      assert.equal(bobsGame.round?.id, next.id);
+    await t.test('a new draw keeps the last one until it starts, then archives it (ending swaps); cancelling skips', async () => {
+      await assert.rejects(createDraw(alice, 'music'), /already open/);
+      await assert.rejects(createDraw(bob, 'game'), /Only this club/);
+      await assert.rejects(cancelDraw(bob, 'music'), /Only this club/);
+      await cancelDraw(alice, 'music');
+      await assert.rejects(setDrawParticipation(bob, 'music', true), /no open music draw/);
+      // Alice is down to one game, below this minimum, so she isn't carried over; the others are.
+      await owner.query('UPDATE game_shelf.clubs SET min_shelf_items = 2 WHERE id = $1', [club]);
+      const next = await createDraw(alice, 'game');
+      await owner.query('UPDATE game_shelf.clubs SET min_shelf_items = 1 WHERE id = $1', [club]);
+      let snapshot = await getClubSnapshot(bob);
+      const carried = snapshot.draws.find(draw => draw.id === next.id)!;
+      assert.deepEqual([...carried.participantIds].sort(), [bob, carol, dana].sort(), 'the last game draw’s eligible people start in the new one');
+      assert.equal(carried.picks.length, 15, 'and the communal shelf is filled for them, five each');
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`SELECT game_shelf_private.carry_over_participants(${next.id})`)), /Only this club/);
+      await setDrawParticipation(bob, 'game', false);
+      assert.deepEqual(snapshot.draws.filter(draw => draw.mediaType === 'game').map(draw => [draw.id, draw.status, draw.perMember]),
+        [[next.id, 'open', 5], [drawIds.game, 'drawn', 5]], 'the started draw stays visible');
+      assert.ok(snapshot.assignments.find(entry => entry.drawId === drawIds.game)?.canSwap, 'swaps stay open until the next draw starts');
+      for (const member of [carol, dana]) await setDrawParticipation(member, 'game', true);
+      await drawType(alice, 'game');
+      const statuses = (await owner.query('SELECT id, status FROM game_shelf.draws WHERE club_id = $1', [club])).rows;
+      const status = (id: string) => statuses.find(row => row.id === id)?.status;
+      assert.deepEqual([status(drawIds.game), status(next.id), status(drawIds.film), status(drawIds.music)], ['archived', 'drawn', 'drawn', 'skipped']);
+      snapshot = await getClubSnapshot(bob);
+      assert.deepEqual(snapshot.draws.map(draw => draw.id).sort(), [next.id, drawIds.film].sort(), 'only the latest started draw of each type is shown');
+      await assert.rejects(withActor(alice, tx => tx.update(draws).set({ status: 'open' }).where(eq(draws.id, next.id))), /cannot be reopened/);
     });
 
     await t.test('room designs are saved per member and readable by the club only', async () => {

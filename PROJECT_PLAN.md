@@ -4,7 +4,7 @@
 
 The initial local prototype is implemented. It includes the responsive Three.js bedroom shelf, real demo box art, complete 2D shelf, game submissions and uploads, monthly opt-in, unique contributor/title assignment, reveal, progress, and local playthrough notes. Browser data persists on this device. The technical foundation uses Next.js, TypeScript, React Three Fiber, and Three.js.
 
-The first shelf milestone is complete, with the local workflows needed to evaluate the experience. Direct Google authentication through Better Auth, PostgreSQL sessions, protected pages/API and sign-out are implemented; Google OAuth credentials and Dokploy environment configuration are still needed to activate and verify a real login. Shared discussions, scheduled reveal, pairing history, and multi-month history remain pending; invitations, membership authorization and shared PostgreSQL data are implemented (see the 29 November 2026 update). The application is self-hosted on Dokploy at gameshelf.connorcampbell.dev. See README.md for startup instructions, Google sign-in setup and prototype boundaries.
+The first shelf milestone is complete, with the local workflows needed to evaluate the experience. Direct Google authentication through Better Auth, PostgreSQL sessions, protected pages/API and sign-out are implemented; Google OAuth credentials and Dokploy environment configuration are still needed to activate and verify a real login. Shared discussions, scheduled reveal, pairing history, and multi-month history remain pending; invitations, membership authorization and shared PostgreSQL data are implemented (see the 29 November 2026 update). The application is self-hosted on Dokploy at the-shelf.connorcampbell.dev. See README.md for startup instructions, Google sign-in setup and prototype boundaries.
 
 ## Build Progress: 29 November 2026 (personal rooms)
 
@@ -63,7 +63,7 @@ These choices are recommended but not yet treated as irreversible product decisi
 - **Application data:** Self-hosted PostgreSQL.
 - **Authentication:** Better Auth with direct Google sign-in and restricted PostgreSQL session storage; private, single-use invitations and server-side membership authorization.
 - **File storage:** Self-hosted storage for member avatars and user-supplied box art; implementation pending.
-- **Deployment:** Dokploy, with the application at https://gameshelf.connorcampbell.dev.
+- **Deployment:** Dokploy, with the application at https://the-shelf.connorcampbell.dev.
 - **Testing:** Vitest for unit tests and Playwright for end-to-end and accessibility checks.
 
 The application should keep domain logic independent from the rendering layer. The 3D and 2D shelves must consume the same game, round, and assignment data rather than implementing separate behavior.

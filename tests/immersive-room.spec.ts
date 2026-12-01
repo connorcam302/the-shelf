@@ -12,7 +12,7 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   const scene = page.locator('.room-world [data-shelf-layout]');
   await expect(scene).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   const canvas = await page.locator('.room-world canvas').elementHandle();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Our people', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Members', exact: true }).click();
   await expect(page.locator('#room-panel-title')).toBeFocused();
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   await page.keyboard.press('Escape');
@@ -27,9 +27,10 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await expect(page.getByRole('article', { name: 'Firewatch box details', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Find a title', exact: true })).toBeFocused();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'This month', exact: true }).click();
-  await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Draws', exact: true }).click();
+  await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
   const unwrap = page.getByRole('button', { name: 'Unwrap your game', exact: true });
   await expect(unwrap).toBeEnabled({ timeout: 60_000 });
   await unwrap.click();
@@ -40,7 +41,7 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
   await page.getByRole('button', { name: 'Show back', exact: true }).click();
   await expect(scene).toHaveAttribute('aria-busy', 'false');
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL('/month');
+  await expect(page).toHaveURL('/draws');
   await expect(page.getByRole('button', { name: 'Show your game', exact: true })).toBeVisible();
   expect(await canvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
   await expect(page.locator('canvas')).toHaveCount(1);
@@ -49,9 +50,11 @@ test('one full-screen room persists through panels and the monthly reveal', asyn
 test('phones use the room by default and retain scrollable panels', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/people');
+  await page.goto('/members');
   await expect(page.locator('.room-world [data-shelf-layout]')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
   await expect(page.locator('.room-panel')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await page.getByRole('button', { name: 'Add a game', exact: true }).click();
   await expect(page.getByLabel('Game title', { exact: true })).toBeVisible();
   await page.getByLabel('Why you love it').fill('A draft kept while moving through the room.');

@@ -18,7 +18,7 @@ export default function GameSearch({ onSelect, query, selected, onQueryChange }:
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Game search is unavailable. Try again.');
         if (!controller.signal.aborted) {
-          setGames(data.games); setStatus(data.games.length ? `${data.games.length} results.` : 'No games found. Try another name or enter this game manually.');
+          setGames(data.games); setStatus(data.games.length ? `${data.games.length} ${data.games.length === 1 ? 'result' : 'results'}.` : 'No games found. Try another name or enter this game manually.');
         }
       } catch (error) {
         if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : 'Game search is unavailable. Try again.');

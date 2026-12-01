@@ -9,8 +9,8 @@ import { loadEnvConfig } from '@next/env';
 import { invitations, memberships } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
-import { addShelfItem, drawType, setDrawParticipation } from '../../src/server/club-repository';
-import { acceptInvitation, createInvitation, getClubSnapshot, hashInvitationToken, openRound,
+import { addShelfItem, createDraw, drawType, setDrawParticipation } from '../../src/server/club-repository';
+import { acceptInvitation, createInvitation, getClubSnapshot, hashInvitationToken,
   resolveSessionMember, revokeInvitation } from '../../src/server/club-membership';
 
 loadEnvConfig(process.cwd());
@@ -167,15 +167,12 @@ test('invitations are the only path from a verified Google account to a club mem
       await assert.rejects(withActor(organizerId, transaction => transaction.update(memberships).set({ role: 'organizer' })), /permission denied/);
       await assert.rejects(withActor(memberId, transaction => transaction.insert(memberships).values({ clubId: club.id, userId: memberId, role: 'organizer' })), /permission denied/);
       await assert.rejects(withActor(organizerId, transaction => transaction.execute(sql`SELECT token_hash FROM game_shelf.invitations`)), /permission denied/);
-      const month = (offset: number) => { const date = new Date(); date.setUTCDate(1); date.setUTCMonth(date.getUTCMonth() + offset); return date.toISOString().slice(0, 7); };
-      const deadline = new Date(Date.now() + 86400000).toISOString(), revealAt = new Date(Date.now() + 2 * 86400000).toISOString();
-      await assert.rejects(openRound(memberId, { month: month(0), submissionDeadline: deadline, revealAt }), /Only an organizer/);
-      await assert.rejects(setDrawParticipation(memberId, 'game', true), /hasn’t opened a round/);
-      await assert.rejects(openRound(organizerId, { month: month(0), submissionDeadline: new Date(Date.now() - 1000).toISOString(), revealAt }), /in the future/);
-      await openRound(organizerId, { month: month(0), submissionDeadline: deadline, revealAt, perMember: { game: 1 } });
+      await assert.rejects(createDraw(memberId, 'game'), /Only this club/);
+      await assert.rejects(setDrawParticipation(memberId, 'game', true), /no open games draw/);
+      await createDraw(organizerId, 'game');
       // This draw is about membership, not shelf size: one game each is enough here.
       await owner!.query('UPDATE game_shelf.clubs SET min_shelf_items = 1');
-      await assert.rejects(openRound(organizerId, { month: month(1), submissionDeadline: deadline, revealAt }), /current round’s deadline/);
+      await assert.rejects(createDraw(organizerId, 'game'), /already open/);
       const game = (title: string, platforms: string[]) => ({ title, cover: '', platforms, hours: 5, note: 'Worth it.', color: '#405b4e' });
       await addShelfItem(organizerId, game('Shared on PlayStation', ['PlayStation']));
       await addShelfItem(memberId, game('Shared on Switch', ['Switch', 'PC']));
@@ -183,24 +180,18 @@ test('invitations are the only path from a verified Google account to a club mem
       await setDrawParticipation(memberId, 'game', true);
       await assert.rejects(drawType(memberId, 'game'), /Only this club/);
       await drawType(organizerId, 'game');
-      const before = await getClubSnapshot(memberId);
-      const drawn = before.draws.find(draw => draw.mediaType === 'game')!;
-      assert.equal(drawn.status, 'drawn');
-      assert.equal(drawn.revealed, false);
-      assert.deepEqual(before.assignments, [], 'Snapshots never include an unrevealed assignment.');
-      assert.deepEqual((await getClubSnapshot(organizerId)).assignments, []);
-      await owner!.query("UPDATE game_shelf.rounds SET submission_deadline=now()-interval '2 days', reveal_at=now()-interval '1 day' WHERE id=$1", [before.round!.id]);
       const after = await getClubSnapshot(memberId);
+      const drawn = after.draws.find(draw => draw.mediaType === 'game')!;
+      assert.equal(drawn.status, 'drawn');
       const mine = after.assignments.find(assignment => assignment.mediaType === 'game');
-      assert.equal(after.round?.revealed, true);
-      assert.equal(mine?.contributorId, organizerId);
-      assert.equal(after.draws.find(draw => draw.mediaType === 'game')!.picks.find(pick => pick.id === mine?.gameId)?.title, 'Shared on PlayStation');
-      await openRound(organizerId, { month: month(1), submissionDeadline: deadline, revealAt });
+      assert.equal(mine?.contributorId, organizerId, 'the assignment is readable as soon as the draw starts');
+      assert.equal(drawn.picks.find(pick => pick.id === mine?.gameId)?.title, 'Shared on PlayStation');
+      assert.ok((await getClubSnapshot(organizerId)).assignments.every(assignment => assignment.id !== mine?.id), 'nobody else sees it');
+      await createDraw(organizerId, 'game');
       const next = await getClubSnapshot(memberId);
-      assert.equal(next.round?.month, `${month(1)}-01`);
-      assert.deepEqual(next.draws.map(draw => draw.perMember), [1, 3, 3], 'the next round keeps each draw’s share size');
-      const earlier = (await owner!.query('SELECT media_type, status FROM game_shelf.draws WHERE round_id = $1 ORDER BY media_type', [before.round!.id])).rows;
-      assert.deepEqual(earlier.map(row => `${row.media_type}:${row.status}`), ['film:skipped', 'game:archived', 'music:skipped']);
+      assert.deepEqual(next.draws.map(draw => [draw.mediaType, draw.status, draw.perMember]), [['game', 'open', 5], ['game', 'drawn', 5]],
+        'the started draw stays until the next starts');
+      assert.equal(next.assignments[0]?.id, mine?.id);
     });
 
     await t.test('removing a membership immediately removes access, even with a live session', async () => {

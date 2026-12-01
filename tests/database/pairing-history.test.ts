@@ -4,10 +4,10 @@ import test from 'node:test';
 import pg from 'pg';
 import { eq, sql } from 'drizzle-orm';
 import { loadEnvConfig } from '@next/env';
-import { clubs, draws, recentPairings } from '../../src/db/schema';
+import { clubs, recentPairings } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
-import { addShelfItem, createRound, drawType, setDrawParticipation, setPairingHistoryRounds } from '../../src/server/club-repository';
+import { addShelfItem, createDraw, drawType, setDrawParticipation, setPairingHistoryRounds } from '../../src/server/club-repository';
 import { MIN_SHELF_ITEMS } from '../../src/lib/media';
 
 loadEnvConfig(process.cwd());
@@ -43,13 +43,9 @@ test('database draws avoid recent pairings within each club’s configured windo
     const label = { [alice]: 'alice', [bob]: 'bob', [carol]: 'carol' } as Record<string, string>;
     const named = (rows: { recipientId: string; contributorId: string }[]) =>
       pairs(rows.map(row => ({ recipientId: label[row.recipientId], contributorId: label[row.contributorId] })));
-    const year = new Date().getUTCFullYear() + 2;
-    // Each member keeps a fresh shelf of five games per month and gives one, so every draw uses all three.
+    // Each member keeps a fresh shelf of five games per draw and gives all five, so every draw uses all three.
     const openRound = async (month: number) => {
-      const round = await createRound(alice, club, {
-        month: `${year}-${String(month).padStart(2, '0')}-01`, title: `Round ${month}`, perMember: { game: 1 },
-        submissionDeadline: new Date(Date.now() + 86400000).toISOString(), revealAt: new Date(Date.now() + 172800000).toISOString(),
-      });
+      const round = await createDraw(alice, 'game');
       for (const [member, title] of [[alice, 'Outer Wilds'], [bob, 'Celeste'], [carol, 'TUNIC']]) {
         await owner!.query('DELETE FROM game_shelf.shelf_items WHERE owner_id = $1', [member]);
         for (let index = 0; index < MIN_SHELF_ITEMS; index++) {
@@ -59,9 +55,7 @@ test('database draws avoid recent pairings within each club’s configured windo
       }
       return round;
     };
-    const drawRound = async (_actor: string, roundId: string) => drawType(alice, 'game', roundId);
-    const gameDraw = async (roundId: string) => (await withActor(alice, transaction => transaction.select({ id: draws.id }).from(draws)
-      .where(sql`${draws.roundId} = ${roundId} AND ${draws.mediaType} = 'game'`)))[0].id;
+    const drawRound = async (_actor: string, drawId: string) => drawType(alice, 'game', drawId);
     // With three people there are exactly two possible draws: the two 3-cycles.
     const cycleA = pairs([{ recipientId: 'alice', contributorId: 'bob' }, { recipientId: 'bob', contributorId: 'carol' }, { recipientId: 'carol', contributorId: 'alice' }]);
     const cycleB = pairs([{ recipientId: 'alice', contributorId: 'carol' }, { recipientId: 'bob', contributorId: 'alice' }, { recipientId: 'carol', contributorId: 'bob' }]);
@@ -81,12 +75,13 @@ test('database draws avoid recent pairings within each club’s configured windo
     });
 
     await t.test('when every possible draw repeats, the draw still succeeds and reports the repeats', async () => {
-      const march = await drawRound(alice, (await openRound(3)).id);
+      const marchDraw = await openRound(3);
+      const march = await drawRound(alice, marchDraw.id);
       // Both cycles were used in the last three rounds, so all three pairings must repeat.
       assert.equal(march.assignments.length, 3);
       assert.equal(march.repeatedPairings.length, 3);
       assert.equal(march.repeatsMinimal, true);
-      const stored = (await owner!.query('SELECT a.recipient_id AS "recipientId", a.contributor_id AS "contributorId" FROM game_shelf.assignments a JOIN game_shelf.rounds r ON r.id = a.round_id WHERE r.club_id = $1 AND r.month = $2', [club, `${year}-03-01`])).rows;
+      const stored = (await owner!.query('SELECT a.recipient_id AS "recipientId", a.contributor_id AS "contributorId" FROM game_shelf.assignments a WHERE a.draw_id = $1', [marchDraw.id])).rows;
       assert.deepEqual(named(stored), named(march.assignments));
       // The less recent cycle (two rounds ago) is repeated rather than last round's.
       assert.deepEqual(named(march.assignments), first);
@@ -109,17 +104,15 @@ test('database draws avoid recent pairings within each club’s configured windo
 
     await t.test('the history view honours row-level security and the club window', async () => {
       const may = await openRound(5);
-      const mayDraw = await gameDraw(may.id);
+      const mayDraw = may.id;
       const forOrganizer = await withActor(alice, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.equal(forOrganizer.length, 3);
       assert.ok(forOrganizer.every(row => row.roundsAgo === 1));
       await setPairingHistoryRounds(alice, club, 3);
       const wider = await withActor(alice, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.deepEqual(wider.map(row => row.roundsAgo).sort(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
-      // Draws are private until reveal; open rounds never contribute history.
-      assert.equal((await withActor(bob, transaction => transaction.select().from(recentPairings))).length, 0);
+      // Members see only their own pairings; open draws never contribute history.
       assert.equal((await withActor(outsider, transaction => transaction.select().from(recentPairings))).length, 0);
-      await owner!.query("UPDATE game_shelf.rounds r SET submission_deadline=now()-interval '2 days', reveal_at=now()-interval '1 day' WHERE club_id=$1 AND EXISTS (SELECT FROM game_shelf.draws d WHERE d.round_id = r.id AND d.status = 'drawn')", [club]);
       const forBob = await withActor(bob, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.equal(forBob.length, 3);
       assert.ok(forBob.every(row => row.recipientId === bob));
@@ -131,7 +124,7 @@ test('database draws avoid recent pairings within each club’s configured windo
 
     await t.test('a zero window disables the preference without weakening hard rules', async () => {
       await setPairingHistoryRounds(alice, club, 0);
-      const draw = await drawRound(alice, (await withActor(alice, transaction => transaction.execute<{ id: string }>(sql`SELECT round_id AS id FROM game_shelf.draws WHERE club_id = ${club} AND media_type = 'game' AND status = 'open'`))).rows[0].id);
+      const draw = await drawRound(alice, (await withActor(alice, transaction => transaction.execute<{ id: string }>(sql`SELECT id FROM game_shelf.draws WHERE club_id = ${club} AND media_type = 'game' AND status = 'open'`))).rows[0].id);
       assert.deepEqual(draw.repeatedPairings, []);
       assert.ok([cycleA, cycleB].some(cycle => cycle.join() === named(draw.assignments).join()));
     });

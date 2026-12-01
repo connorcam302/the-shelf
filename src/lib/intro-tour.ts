@@ -5,7 +5,7 @@ import { MEDIA_TYPES, type MediaType } from './media';
  * setup that walks them through the room and does each step for real as they go.
  *
  * Steps that happen in a different place in the room name that place's route; the tour
- * walks there. Panels (This month, Our people) open over the room through `openPanel`.
+ * walks there. Panels (Draws, Members) open over the room through `openPanel`.
  */
 export const INTRO_STEPS = [
   { id: 'welcome', place: null },

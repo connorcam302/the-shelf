@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 const routes = [
   { path: '/collection', label: 'Communal shelf', heading: 'The communal shelf', title: 'The communal shelf | The Shelf' },
   { path: '/room', label: 'Your room', heading: 'Your room', title: 'Your room | The Shelf' },
-  { path: '/month', label: 'This month', heading: 'This month', title: 'This month | The Shelf' },
-  { path: '/people', label: 'Our people', heading: 'Our people', title: 'Our people | The Shelf' },
+  { path: '/draws', label: 'Draws', heading: 'Draws', title: 'Draws | The Shelf' },
+  { path: '/members', label: 'Members', heading: 'Members', title: 'Members | The Shelf' },
 ];
 
 for (const route of routes) {
@@ -25,27 +25,29 @@ test('navigation updates history and shares club activity between pages', async 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
   await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page).toHaveURL('/month');
-  await expect(page.getByRole('button', { name: 'Run the games draw', exact: true })).toBeEnabled();
-  await page.getByRole('navigation').getByRole('link', { name: 'Our people', exact: true }).click();
-  await expect(page).toHaveURL('/people');
-  await expect(page.locator('.people-list article')).toHaveCount(4);
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page).toHaveURL('/draws');
+  await expect(page.getByRole('button', { name: 'Start the draw…', exact: true })).toBeEnabled();
+  await page.getByRole('navigation').getByRole('link', { name: 'Members', exact: true }).click();
+  await expect(page).toHaveURL('/members');
+  await expect(page.locator('.member-list li')).toHaveCount(4);
   await page.goBack();
-  await expect(page).toHaveURL('/month');
-  await expect(page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('button', { name: 'Run the games draw', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL('/draws');
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Start the draw…', exact: true })).toBeEnabled();
   await page.goForward();
-  await expect(page).toHaveURL('/people');
+  await expect(page).toHaveURL('/members');
   await page.reload();
   await expect(page.getByRole('button', { name: 'You’re in for games', exact: true })).toBeVisible();
-  await page.locator('.people-list article').filter({ has: page.getByRole('heading', { name: 'Maya', exact: true }) }).getByRole('button', { name: 'Visit room', exact: true }).click();
+  await page.getByRole('link', { name: 'Maya: visit their room', exact: true }).click();
   await expect(page).toHaveURL('/room/maya');
   await expect(page.getByRole('heading', { name: 'Maya’s room', exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'A Short Hike', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'See October’s games draw', exact: true }).click();
-  await expect(page).toHaveURL('/month');
-  await page.getByRole('button', { name: 'Run the games draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page).toHaveURL('/draws');
+  await page.getByRole('button', { name: 'Start the draw…', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const game = await page.locator('.assignment-reveal h3').innerText();
   await page.getByRole('link', { name: 'Take a closer look', exact: true }).click();
@@ -53,14 +55,24 @@ test('navigation updates history and shares club activity between pages', async 
   await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: game, exact: true })).toBeVisible();
 });
 
-test('add a game from another page opens the shelf submission form', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the old Our people address lands on Members', async ({ page }) => {
   await page.goto('/people');
-  await page.getByRole('button', { name: 'Add a game', exact: true }).click();
+  await expect(page).toHaveURL('/members');
+});
+
+test('adding is only offered in your own room', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const path of ['/collection', '/members', '/draws']) {
+    await page.goto(path);
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toHaveCount(0);
+  }
+  await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await expect(page).toHaveURL('/room');
+  await page.getByRole('button', { name: 'Add a game', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Add a game', exact: true })).toBeFocused();
-  await page.getByRole('navigation').getByRole('link', { name: 'This month', exact: true }).click();
-  await expect(page).toHaveURL('/month');
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page).toHaveURL('/draws');
   await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
   await expect(page.getByLabel('Game title', { exact: true })).toHaveCount(0);
 });

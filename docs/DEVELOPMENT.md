@@ -1,6 +1,6 @@
 # Development guide
 
-Day-to-day setup, commands, testing and conventions. For how the code fits together read [ARCHITECTURE.md](ARCHITECTURE.md) first; for database and deployment specifics see [DATABASE.md](DATABASE.md); for Google/IGDB credential setup see the [README](../README.md).
+Day-to-day setup, commands, testing and conventions. For how the code fits together read [ARCHITECTURE.md](ARCHITECTURE.md) first; for database and deployment specifics see [DATABASE.md](DATABASE.md); for Google, IGDB, TMDB and MusicBrainz setup see the [README](../README.md).
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ You can work at three levels; each adds to the previous one.
 | --- | --- | --- |
 | **1. UI preview** | All shelf, draw and reveal workflows on browser-local demo data. No login. | `bun install` → `bun run dev` |
 | **2. + Database** | `/api/health`, repository and database tests, `test:auth`. Without Google credentials the UI is still the browser-local preview. | `bun run db:setup` (once), optionally `bun run db:seed` |
-| **3. + Google sign-in / IGDB** | Real login and membership gate; the UI reads and writes the shared PostgreSQL club; live game search in *Add a game*. | Add credentials to `.env.local` per the README, restart `bun run dev`, then `bun run db:invite-organizer` and open the printed link |
+| **3. + Google sign-in / catalogues** | Real login and membership gate; the UI reads and writes the shared PostgreSQL club; live search in *Add a game*, *Add a film* and *Add an album*. | Add credentials to `.env.local` per the README, restart `bun run dev`, then `bun run db:invite-organizer` and open the printed link |
 
 Notes:
 
@@ -55,6 +55,8 @@ All are server-only. None need `NEXT_PUBLIC_` or build-time values; they're read
 | `AUTH_SECRET` | Better Auth | With Google sign-in | ≥32 chars (`openssl rand -base64 32`). Changing it signs everyone out. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Better Auth | With Google sign-in | Google OAuth Web client. |
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | `/api/games` | Optional | Twitch app credentials. Without them, manual game entry still works. |
+| `TMDB_READ_ACCESS_TOKEN` | `/api/films` | Optional | TMDB API Read Access Token. Without it, manual film entry still works. |
+| `MUSICBRAINZ_CONTACT` | `/api/albums` | Optional | A URL or email for MusicBrainz's required User-Agent. Without it, manual album entry still works. |
 | `ARTWORK_STORAGE_DIR` | `/api/artwork` | Production | Where uploaded cover art is stored. Defaults to `./.data/artwork` in development. See [DATABASE.md](DATABASE.md#artwork-storage). |
 | `DEV_ALLOWED_ORIGINS` | `next.config.js` | Optional, dev only | Comma-separated extra hosts allowed to load the dev server. |
 | `DEV_LOGIN` | `/login`, `db:seed` | Optional, dev only | `true` swaps Google sign-in for a dummy-account picker. Ignored in production. See [Dev login](#dev-login-dummy-accounts). |
@@ -115,7 +117,7 @@ Playwright tests assume the **unauthenticated preview** (level 1 behaviour). If 
 - **One canvas.** Drive the existing room via `RoomPresentation` rather than mounting another `<Canvas>`.
 - **Panels pop over the room; places are routes.** Changing the route changes the scene, so only things that *are* a different place in the room (the communal shelf, a member's room, the overview) get their own navigation. Anything that sits on top — a panel, list, dialog or detail view — must open over whatever scene is already showing. Declare a new panel in `src/lib/room-panels.ts` (`ROOM_PANELS`) and `src/components/room-panels.tsx` (`PANEL_CONTENT`), give it a thin route page for direct links and the 2D view, and open it with `<PanelLink panel="…">` or `openPanel(…)` from `useClub()` — never a plain `<Link href>` or `router.push` to its route. `src/lib/room-panels.test.ts` fails on direct links to panel routes and on panels missing their route, proxy matcher or return-path entry. Smaller UI (popovers, menus, toasts) should be component state, not a route.
 - **External hosts** (images, scripts, APIs) need a CSP update in `next.config.js`.
-- **Compatibility names.** Storage keys (`game-shelf-*`), Postgres schemas/roles (`game_shelf*`) and the `gameshelf.` domain are intentionally kept from earlier names; don't rename them without a migration plan for saved data and deployments.
+- **Compatibility names.** Storage keys (`game-shelf-*`) and Postgres schemas/roles (`game_shelf*`) are intentionally kept from earlier names; don't rename them without a migration plan for saved data and deployments.
 - **Design work** uses the Impeccable skill and the files in `.impeccable/` plus `DESIGN.md`; keep `DESIGN.md` in sync with what ships.
 
 ## Deploying
@@ -127,11 +129,13 @@ Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one
 | Symptom | Likely cause |
 | --- | --- |
 | Every page redirects to `/login` locally | Google credentials and `DATABASE_URL` are both set, so auth is required. Sign in, or remove `AUTH_GOOGLE_*`. |
-| Signed in but “You’re not a member yet” | The Google account has no club membership. Run `bun run db:invite-organizer` (first organizer) or ask an organizer for a link from *Our people*. |
+| Signed in but “You’re not a member yet” | The Google account has no club membership. Run `bun run db:invite-organizer` (first organizer) or ask an organizer for a link from *Members*. |
 | Production shows only `/login` and sign-in fails | Auth is required in production; check `AUTH_URL` is HTTPS with no path, `AUTH_SECRET` ≥32 chars, Google IDs set, database migrated and reachable. |
 | `/api/health` returns 503 | Database unreachable, migrations not applied, or `DATABASE_URL` uses an owner/superuser role (refused by design). |
 | `Applied migration … changed` | An existing migration file was edited. Revert it and add a new migration. |
 | Game search says it isn't connected | `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` missing; restart dev after adding. |
+| Film or album search says it isn't connected | `TMDB_READ_ACCESS_TOKEN` or `MUSICBRAINZ_CONTACT` missing; restart dev after adding. |
+| Album search says it's busy | MusicBrainz allows one request a second for the whole server; wait a moment. |
 | Cover image from a new source doesn't render | Blocked by CSP `img-src` in `next.config.js`. |
 | Starts in Simple view / 3D button disabled | Reduced motion is on, no WebGL2, or `game-shelf-view` is saved as `'2d'`. Expected. |
 | Shelf data differs between tabs/URLs | In the preview, `localhost` and `127.0.0.1` have separate `localStorage`. Signed-in members always see the shared database. |

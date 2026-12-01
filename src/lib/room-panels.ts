@@ -1,15 +1,15 @@
 /**
  * Panels that open over the 3D room: the one place a new panel is declared.
  *
- * In the room a panel pops over whatever scene is showing (Our people over a friend's
- * room, This month over the overview), so opening one never navigates or reloads the
+ * In the room a panel pops over whatever scene is showing (Members over a friend's
+ * room, Draws over the overview), so opening one never navigates or reloads the
  * scene behind it. Each panel still has its own route for direct links, new tabs and
  * the 2D view. Open them with `PanelLink` or `openPanel` from the club, never with a
  * plain `<Link href>` or `router.push` to the panel's route.
  */
 export const ROOM_PANELS = {
-  month: { href: '/month', title: 'This month', className: 'month-panel' },
-  people: { href: '/people', title: 'Our people', className: 'people-panel' },
+  draws: { href: '/draws', title: 'Draws', className: 'draws-panel' },
+  members: { href: '/members', title: 'Members', className: 'members-panel' },
 } as const satisfies Record<string, { href: `/${string}`; title: string; className: string }>;
 
 export type RoomPanelId = keyof typeof ROOM_PANELS;

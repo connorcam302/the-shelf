@@ -10,7 +10,7 @@ import { loadEnvConfig } from '@next/env';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { databaseReady, withActor, closeDatabase } from '../../src/server/database';
 import { GET as health } from '../../src/app/api/health/route';
-import { addPlaythroughNote, addShelfItem, createRound, drawType, listClubs, removeShelfItem, setDrawParticipation,
+import { addPlaythroughNote, addShelfItem, createDraw, drawType, listClubs, removeShelfItem, setDrawParticipation,
   updateProgress } from '../../src/server/club-repository';
 import { getClubSnapshot } from '../../src/server/club-membership';
 import { SHELF_CAPACITY } from '../../src/lib/club-api';
@@ -45,13 +45,8 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     // These draws use one-game shelves; the five-item minimum is covered in personal-rooms.test.ts.
     await owner.query("INSERT INTO game_shelf.clubs (id,name,min_shelf_items) VALUES ($1,'Test club',1)", [club]);
     await owner.query("INSERT INTO game_shelf.memberships (club_id,user_id,role) VALUES ($1,$2,'organizer'),($1,$3,'member')", [club, alice, bob]);
-    const makeRound = (month: string) => createRound(alice, club, {
-      month, title: 'Test round', submissionDeadline: new Date(Date.now() + 86400000).toISOString(),
-      revealAt: new Date(Date.now() + 172800000).toISOString(), perMember: { game: 1 },
-    });
     const game = (title: string) => ({ title, cover: '', platforms: ['PC'], hours: 5, note: 'Worth playing.', color: '#405b4e' });
-    const round = await makeRound('2026-10-01');
-    const gameDraw = async (roundId: string) => (await owner!.query("SELECT id FROM game_shelf.draws WHERE round_id=$1 AND media_type='game'", [roundId])).rows[0].id as string;
+    const { id: drawId } = await createDraw(alice, 'game');
 
     await t.test('runtime role and schema are ready; missing actor and outsiders see no club data', async () => {
       assert.equal(await databaseReady(), true);
@@ -71,10 +66,9 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       } finally { await runtime.end(); }
     });
 
-    await t.test('only an organizer can create a round; outsiders cannot join its draws', async () => {
-      await assert.rejects(createRound(bob, club, { month: '2026-11-01', title: 'Blocked',
-        submissionDeadline: new Date(Date.now() + 86400000).toISOString(),
-        revealAt: new Date(Date.now() + 172800000).toISOString() }), /row-level security/);
+    await t.test('only an organizer can create a draw; outsiders cannot join it', async () => {
+      await assert.rejects(createDraw(bob, 'film'), /Only this club/);
+      await assert.rejects(withActor(bob, transaction => transaction.insert(draws).values({ clubId: club, mediaType: 'film' })), /row-level security/);
       await assert.rejects(setDrawParticipation(outsider, 'game', true), /not a member/);
     });
 
@@ -126,15 +120,14 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     });
 
     await t.test('partial and self assignments roll back without storing a draw', async () => {
-      const drawId = await gameDraw(round.id);
       const pick = async (contributor: string) => (await owner!.query('SELECT id, normalized_title FROM game_shelf.draw_picks WHERE draw_id=$1 AND contributor_id=$2', [drawId, contributor])).rows[0];
       const bobPick = await pick(bob), alicePick = await pick(alice);
       await assert.rejects(withActor(alice, async transaction => {
-        await transaction.insert(assignments).values({ roundId: round.id, clubId: club, drawId, recipientId: alice, contributorId: bob, pickId: bobPick.id, normalizedTitle: bobPick.normalized_title });
+        await transaction.insert(assignments).values({ clubId: club, drawId, recipientId: alice, contributorId: bob, pickId: bobPick.id, normalizedTitle: bobPick.normalized_title });
         await transaction.update(draws).set({ status: 'drawn' }).where(eq(draws.id, drawId));
       }), /assign every participant/);
       await assert.rejects(withActor(alice, async transaction => {
-        await transaction.insert(assignments).values({ roundId: round.id, clubId: club, drawId, recipientId: alice, contributorId: alice, pickId: alicePick.id, normalizedTitle: alicePick.normalized_title });
+        await transaction.insert(assignments).values({ clubId: club, drawId, recipientId: alice, contributorId: alice, pickId: alicePick.id, normalizedTitle: alicePick.normalized_title });
       }), /check constraint/);
       assert.equal((await owner!.query('SELECT * FROM game_shelf.assignments WHERE draw_id=$1', [drawId])).rowCount, 0);
       assert.equal((await getClubSnapshot(alice)).draws.find(draw => draw.mediaType === 'game')?.status, 'open');
@@ -144,26 +137,22 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       await assert.rejects(drawType(bob, 'game'), /Only this club/);
       const results = await Promise.allSettled([drawType(alice, 'game'), drawType(alice, 'game')]);
       assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
-      const drawId = await gameDraw(round.id);
       assert.equal((await owner!.query('SELECT * FROM game_shelf.assignments WHERE draw_id=$1', [drawId])).rowCount, 2);
-      await assert.rejects(setDrawParticipation(bob, 'game', false), /closed/);
+      await assert.rejects(setDrawParticipation(bob, 'game', false), /no open games draw/);
       // The member's shelf stays theirs to change; the drawn communal shelf keeps its copies.
+      const picksBefore = (await owner!.query('SELECT * FROM game_shelf.draw_picks WHERE draw_id=$1', [drawId])).rowCount;
       await addShelfItem(bob, game('Late'));
-      assert.equal((await owner!.query('SELECT * FROM game_shelf.draw_picks WHERE draw_id=$1', [drawId])).rowCount, 2);
+      assert.equal((await owner!.query('SELECT * FROM game_shelf.draw_picks WHERE draw_id=$1', [drawId])).rowCount, picksBefore);
       await assert.rejects(withActor(alice, transaction => transaction.update(draws).set({ status: 'open' }).where(eq(draws.id, drawId))), /cannot be reopened/);
     });
 
     let bobAssignment: string;
-    await t.test('assignments stay private until reveal, including the ordinary organizer view', async () => {
-      assert.deepEqual((await getClubSnapshot(bob)).assignments, []);
-      assert.deepEqual((await getClubSnapshot(alice)).assignments, []);
-      bobAssignment = (await owner!.query('SELECT id FROM game_shelf.assignments WHERE round_id=$1 AND recipient_id=$2', [round.id, bob])).rows[0].id;
-      await assert.rejects(updateProgress(bob, bobAssignment, 'Playing'), /until the reveal/);
-      await assert.rejects(addPlaythroughNote(bob, bobAssignment, 'Too early'), /until the reveal/);
-      assert.equal((await withActor(bob, transaction => transaction.select().from(assignments).where(eq(assignments.roundId, round.id)))).length, 0);
-      // Owner advances the fixture clock; runtime roles cannot rewrite deadlines.
-      await owner!.query("UPDATE game_shelf.rounds SET submission_deadline=now()-interval '2 days', reveal_at=now()-interval '1 day' WHERE id=$1", [round.id]);
-      assert.equal((await getClubSnapshot(bob)).assignments[0]?.contributorId, alice);
+    await t.test('a started draw’s assignments are readable straight away, each only by its recipient', async () => {
+      const [mine] = (await getClubSnapshot(bob)).assignments;
+      assert.equal(mine?.contributorId, alice);
+      bobAssignment = mine.id;
+      assert.deepEqual((await withActor(bob, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId)))).map(row => row.id), [bobAssignment]);
+      assert.ok((await getClubSnapshot(alice)).assignments.every(assignment => assignment.id !== bobAssignment), 'the organizer’s ordinary view holds only their own');
     });
 
     await t.test('progress and notes persist across connections; members cannot alter someone else’s result', async () => {
@@ -179,7 +168,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     });
 
     await t.test('impossible draws leave draws and results untouched', async () => {
-      const impossible = await makeRound('2026-11-01');
+      const impossible = await createDraw(alice, 'game');
       await owner!.query("DELETE FROM game_shelf.shelf_items WHERE media_type = 'game'");
       await addShelfItem(alice, game('Shared title'));
       await addShelfItem(bob, game('Shared-title!'));
@@ -187,7 +176,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       await setDrawParticipation(bob, 'game', true);
       await assert.rejects(drawType(alice, 'game'), /fair draw is not possible/);
       assert.equal((await getClubSnapshot(alice)).draws.find(draw => draw.mediaType === 'game')?.status, 'open');
-      assert.equal((await owner!.query('SELECT * FROM game_shelf.assignments WHERE round_id=$1', [impossible.id])).rowCount, 0);
+      assert.equal((await owner!.query('SELECT * FROM game_shelf.assignments WHERE draw_id=$1', [impossible.id])).rowCount, 0);
     });
 
     await t.test('transaction actor state never carries over to another user on a pooled connection', async () => {
@@ -222,15 +211,10 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     });
 
     await t.test('Drizzle column mappings preserve dates, UTC timestamps, decimal durations and bigint IDs', async () => {
-      const year = new Date().getUTCFullYear() + 1;
-      await createRound(alice, club, {
-        month: `${year}-01-01`, title: 'Typed values',
-        submissionDeadline: `${year}-01-08T15:30:12.345+01:00`, revealAt: `${year}-01-09T15:30:12.345+01:00`,
-      });
-      const { round: mapped } = await getClubSnapshot(bob);
-      assert.equal(mapped?.month, `${year}-01-01`);
-      assert.equal(mapped?.submissionDeadline, `${year}-01-08T14:30:12.345Z`);
-      assert.equal(mapped?.revealAt, `${year}-01-09T14:30:12.345Z`);
+      await owner!.query("UPDATE game_shelf.draws SET created_at = '2027-01-08T15:30:12.345+01:00' WHERE id = $1", [drawId]);
+      const mapped = (await getClubSnapshot(bob)).draws.find(draw => draw.id === drawId);
+      assert.equal(mapped?.createdAt, '2027-01-08T14:30:12.345Z');
+      assert.match(mapped?.drawnAt ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
       const saved = await addShelfItem(alice, { ...game("A friend's game"), igdbId: 123456 });
       assert.deepEqual((await getClubSnapshot(bob)).shelves.find(item => item.id === saved.id), saved);
       assert.equal(saved.title, "A friend's game");
@@ -242,7 +226,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       const runSeed = () => promisify(execFile)(process.execPath, ['--import', 'tsx', 'scripts/database/seed.ts'], {
         cwd: process.cwd(), env: { ...process.env, NODE_ENV: 'test', MIGRATION_DATABASE_URL: ownerUrl.toString() },
       });
-      assert.match((await runSeed()).stdout, /Seeded 4 demo members, their shelves and this month’s draws/);
+      assert.match((await runSeed()).stdout, /Seeded 4 demo members, their shelves and an open draw for each media type/);
       const demoClub = '00000000-0000-4000-8000-000000000001';
       const demoItem = (await owner!.query('SELECT id FROM game_shelf.shelf_items WHERE club_id=$1 LIMIT 1', [demoClub])).rows[0].id;
       await owner!.query("UPDATE game_shelf.shelf_items SET note='Preserved edit' WHERE id=$1", [demoItem]);
@@ -253,7 +237,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       const picks = (await owner!.query(`SELECT d.media_type, count(p.id)::int AS n FROM game_shelf.draws d LEFT JOIN game_shelf.draw_picks p ON p.draw_id = d.id
         WHERE d.club_id=$1 GROUP BY 1 ORDER BY 1`, [demoClub])).rows;
       // The demo "you" has fewer than five of each, so only the three friends are in the draws.
-      assert.deepEqual(picks.map(row => row.n), [9, 9, 9], 'each demo communal shelf has three from each member whose shelf counts');
+      assert.deepEqual(picks.map(row => row.n), [15, 15, 15], 'each demo communal shelf has five from each member whose shelf counts');
     });
 
     await t.test('application refuses an owner connection that would bypass row security', async () => {
