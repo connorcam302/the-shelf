@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import AccountControl from './account-control';
+import CreateClub from './create-club';
 import type { AuthUser } from '@/lib/auth/user';
 
 /** Shown instead of club data when a signed-in account has no club, or while its club can't load. */
@@ -17,9 +18,12 @@ export default function ClubGate({ kind, user, isAdmin = false }: { kind: 'outsi
         <h1 id="gate-title">{outsider ? 'You’re not in a club yet' : 'The club is unavailable'}</h1>
         {outsider ? <>
           <p>You’re signed in as {name}{email ? ` (${email})` : ''}. This account isn’t connected to a club yet.</p>
-          <p>Ask a club admin to invite you, then open their invitation link in this browser. If they invited a different Google account, sign out and choose that one.</p>
+          <p>Ask a club admin to invite you, then open their invitation link in this browser. If they invited a different Google account, sign out and choose that one. Or start your own club and invite friends to it.</p>
           <p>In the meantime, your room is ready. Design it now and it comes with you when you join.</p>
-          <Link id="design-room-link" className="button primary gate-retry" href="/room">Design your room</Link>
+          <div className="gate-actions">
+            <Link id="design-room-link" className="button primary" href="/room">Design your room</Link>
+            <CreateClub />
+          </div>
         </> : <>
           <p>We couldn’t load your club just now. Nothing has been changed.</p>
           <p>Please try again in a moment.</p>

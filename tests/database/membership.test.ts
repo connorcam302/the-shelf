@@ -11,7 +11,7 @@ import { migrate } from '../../scripts/database/migrate.mjs';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addShelfItem, createDraw, drawType, saveRoomDesign, setDrawParticipation } from '../../src/server/club-repository';
-import { acceptInvitation, createInvitation, getClubSnapshot, hashInvitationToken,
+import { acceptInvitation, createClub, createInvitation, getClubSnapshot, hashInvitationToken,
   getPersonalSnapshot, resolveSessionMember, resolveSessionPerson, revokeInvitation } from '../../src/server/club-membership';
 
 loadEnvConfig(process.cwd());
@@ -241,6 +241,27 @@ test('invitations are the only path from a verified Google account to a club mem
       await owner!.query('DELETE FROM game_shelf_auth.session WHERE token=$1', [memberSession]);
       assert.equal(await resolveSessionMember(memberSession), null);
       assert.equal(await resolveSessionMember(organizerSession), organizerId);
+    });
+
+    await t.test('someone without a club can start one and organize it; members can’t start another', async () => {
+      const founderSession = await signIn('google-founder', 'Fern Founder');
+      const founderId = (await resolveSessionPerson(founderSession))!;
+      assert.equal(await createClub(founderSession, '   ', ['PC']), 'invalid_name');
+      assert.equal(await createClub(founderSession, 'x'.repeat(101), ['PC']), 'invalid_name');
+      assert.equal(await createClub('forged-session', 'Forged club', ['PC']), 'unauthenticated');
+      const results = await Promise.all([createClub(founderSession, '  Fern’s Friday Club ', ['Switch']), createClub(founderSession, 'Twice', ['PC'])]);
+      assert.deepEqual(results.sort(), ['already_member', 'created'], 'a double submit makes one club');
+      assert.equal(await resolveSessionMember(founderSession), founderId, 'the founder is now a member');
+      const club = await getClubSnapshot(founderId);
+      assert.ok(['Fern’s Friday Club', 'Twice'].includes(club.club.name), 'the name is trimmed');
+      assert.equal(club.me.role, 'organizer');
+      assert.deepEqual(club.members.map(member => member.id), [founderId]);
+      assert.equal(await acceptInvitation(await signIn('google-friend', 'Fay Friend'), await createInvitation(founderId), ['PC']), 'accepted', 'the founder can invite');
+      assert.equal(await createClub(organizerSession, 'Second club', ['PC']), 'already_member');
+      const runtime = new pg.Client({ connectionString: runtimeUrl.toString() });
+      await runtime.connect();
+      try { await assert.rejects(runtime.query("INSERT INTO game_shelf.clubs (name) VALUES ('Direct')"), /permission denied/); }
+      finally { await runtime.end(); }
     });
   } finally {
     await closeDatabase();

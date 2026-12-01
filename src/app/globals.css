@@ -688,6 +688,12 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .invite-platforms legend { font-weight: 600; margin-bottom: 8px; }
 .invite-platforms label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .gate-retry { margin-top: 28px; }
+.gate-actions { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.create-club-form { flex-basis: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 24px; }
+.create-club-form h2 { font-size: 20px; }
+.create-club-name { display: grid; gap: 8px; width: 100%; max-width: 360px; font-weight: 600; }
+.create-club-name input { font-size: 16px; min-height: 44px; font-weight: 400; }
+.create-club-actions { display: flex; align-items: center; gap: 16px; }
 
 /* Signed-out home: the communal shelf is the product proof, staged in a ready-made room. */
 .guest-home { --guest-wall: oklch(87% .035 79); min-height: 100dvh; padding: 0 clamp(20px, 4vw, 64px) 32px; overflow: hidden; background: var(--guest-wall); position: relative; isolation: isolate; }
