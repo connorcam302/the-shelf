@@ -19,6 +19,7 @@ How The Shelf is put together, where state lives, and the boundaries to respect 
 | `src/app/api/club/` | Member API. `GET` returns the actor's club snapshot; `POST {action}` adds/removes shelf items, joins/leaves a media type's draw, draws, swaps a consumed assignment, saves progress/notes and room designs, opens rounds and manages invitations. Actor from the session only. |
 | `src/app/api/admin/` | Admin desk API. `GET` returns the admin snapshot; `POST {action}` creates/updates/links members, creates rounds, issues/revokes invitations and runs draws. Owner-granted admins only. |
 | `src/app/api/invitations/accept/` | `POST {token, platforms}`: accepts an invitation for the signed-in Google account. |
+| `src/app/api/clubs/` | `POST {name, platforms}`: starts a club for a signed-in account that isn't in one; they become its organizer (`create_club`, migration 018). |
 | `src/app/api/games/` | `GET ?q=` IGDB search proxy. Auth-gated when auth is required. |
 | `src/app/api/films/`, `src/app/api/albums/` | `GET ?q=` TMDB / MusicBrainz search and `GET ?id=` details (director or artist, length, art) for the add form, via `src/server/catalog-route.ts`. Auth-gated when auth is required. |
 | `src/app/api/health/` | Database readiness probe used by the Dokploy healthcheck. |

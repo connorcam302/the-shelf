@@ -23,15 +23,19 @@ Supabase and Vercel are no longer the deployment plan. Google sign-in remains in
 
 The unconfigured development preview (no Google credentials) still uses browser-local demo data; it never touches the database. Do not use the demo's `you` ID, an email from a request body, or a browser-supplied UUID as the database actor: `getClubAccess()` is the only source of actors (see [ARCHITECTURE.md](ARCHITECTURE.md#membership-and-member-apis)).
 
-## Bootstrapping the club
+## Starting a club
 
-After migrating, the database owner creates the first organizer invitation:
+Anyone signed in who isn't in a club yet can start one from the home page (**Start a club**) and becomes its organizer. `game_shelf_private.create_club` (migration 018) resolves the person from the verified session, refuses anyone already in a club, and creates the club and organizer membership together; the runtime still can't insert clubs or memberships directly. Members of the new club still join only by invitation.
+
+## Bootstrapping a club from the command line
+
+The database owner can also create a club and its first organizer invitation:
 
 ```sh
 bun run db:invite-organizer --club-name "The Shelf"
 ```
 
-It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist), stores only the token's SHA-256 hash, and prints a single-use link such as `https://the-shelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off `migrate` container or with `MIGRATION_DATABASE_URL` set for that command only; see [Running owner commands on the server](#running-owner-commands-on-the-server). The long-running app never receives the owner URL.
+It creates the club if none exists (or use `--club <id>`; it refuses to guess when several exist, which is normal once people start their own clubs), stores only the token's SHA-256 hash, and prints a single-use link such as `https://the-shelf.connorcampbell.dev/invite#…` that expires in 7 days (`--days 1–30`; `--origin` overrides `AUTH_URL`). Open it in the organizer's browser and sign in with Google. In Dokploy, run it in a one-off `migrate` container or with `MIGRATION_DATABASE_URL` set for that command only; see [Running owner commands on the server](#running-owner-commands-on-the-server). The long-running app never receives the owner URL.
 
 To use the admin desk, sign in once, then grant yourself admin rights with `bun run db:grant-admin --email you@example.com` (`--revoke` removes them). Admins open `/admin` from the header's **Admin** link.
 

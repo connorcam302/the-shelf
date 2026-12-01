@@ -56,7 +56,19 @@ export async function acceptInvitation(sessionToken: string, token: string, plat
   });
 }
 
-const invitationStatus = (row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
+export type CreateClubStatus = 'created' | 'already_member' | 'unauthenticated' | 'invalid_name';
+
+/** Starts a club with the session's person as its organizer, unless they're already in one (018). */
+export async function createClub(sessionToken: string, name: string, platforms: string[]): Promise<CreateClubStatus> {
+  return sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows } = await transaction.execute<{ status: CreateClubStatus }>(sql`SELECT status FROM game_shelf_private.create_club(
+      ${sessionToken}, ${name}, ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(platforms)}::jsonb)))`);
+    return rows[0]?.status ?? 'unauthenticated';
+  });
+}
+
+const invitationStatus =(row: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }): ClubInvitation['status'] =>
   row.acceptedAt ? 'accepted' : row.revokedAt ? 'revoked' : row.expiresAt.getTime() <= Date.now() ? 'expired' : 'pending';
 
 type Membership = { clubId: string; clubName: string; minShelfItems: number; role: 'organizer' | 'member'; introCompletedAt: Date | null };
