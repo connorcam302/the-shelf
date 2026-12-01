@@ -1008,6 +1008,13 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .room-editor legend { float: left; width: 100%; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .room-editor-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .room-editor-row .button { padding-inline: 12px; }
+.piece-tools { align-items: center; gap: 6px; }
+.piece-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; min-width: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: inherit; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer; justify-content: center; }
+.piece-tool:hover { background: var(--sage); }
+.piece-tool:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.piece-tool.danger { color: #9a3b2c; }
+.piece-tools-problem { margin: 8px 0 0; color: #9a3b2c; }
+.piece-tools-divider { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); }
 .swatches { display: grid; gap: 8px; }
 .swatches-label { font-size: 12px; font-weight: 500; }
 .swatches-name { color: var(--muted); font-weight: 400; }

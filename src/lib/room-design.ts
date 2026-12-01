@@ -216,7 +216,15 @@ export function stepTurn(turn: number, direction: 1 | -1): number {
   const next = exact ? snapped + direction : direction > 0 ? Math.ceil(turn / TURN_STEP) : Math.floor(turn / TURN_STEP);
   return normalizeTurn(next * TURN_STEP);
 }
-export const turnDegrees = (turn: number) => Math.round(turn * 180 / Math.PI);
+/** `steps` 15° steps from `turn` (snapped first): 6 is a quarter turn, 12 turns it around. Positive turns left. */
+export function turnBy(turn: number, steps: number): number {
+  let next = turn;
+  for (let index = 0; index < Math.abs(steps); index++) next = stepTurn(next, steps > 0 ? 1 : -1);
+  return next;
+}
+export const QUARTER_TURN = 6, HALF_TURN = 12;
+/** A turn in whole degrees, with turning right round reading 180° rather than −180°. */
+export const turnDegrees = (turn: number) => { const degrees = Math.round(turn * 180 / Math.PI); return degrees === -180 ? 180 : degrees; };
 
 /** The floor area a piece covers, as an axis-aligned box around its turned footprint. */
 export function pieceBounds(piece: Pick<FurniturePiece, 'kind' | 'x' | 'z' | 'turn'>): Box {

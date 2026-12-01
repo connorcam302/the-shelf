@@ -62,6 +62,8 @@ type LegacyState = { seedVersion?: number; collectionSeedVersion?: number; games
 const PREVIEW_ID = DEMO_SELF_ID;
 /** Stands for the signed-in person in solo mode, who has no club member ID yet. */
 const SOLO_ID = 'you';
+/** One empty list, so a member with no club data doesn't hand the room a new collection every render. */
+const NO_SHELVES: Game[] = [];
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 /** The reveal has popped up for this assignment on this device, so a visit doesn't open it again. */
 export const revealShownKey = (assignmentId: string) => `game-shelf-reveal-shown:${assignmentId}`;
@@ -133,7 +135,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     : solo ? [{ id: SOLO_ID, name: user?.name ?? 'You', initials: user?.initials ?? '', platforms: [] }]
     : snapshot?.members ?? [], [localMode, solo, user, snapshot?.members]);
   /** Everyone's own shelves; contributorId is the owner. */
-  const shelves = localMode ? localCollection : snapshot?.shelves ?? [];
+  const shelves = localMode ? localCollection : snapshot?.shelves ?? NO_SHELVES;
   /** Items a shelf needs before its owner can join that shelf's draw. */
   const minShelfItems = localMode ? MIN_SHELF_ITEMS : snapshot?.club.minShelfItems ?? MIN_SHELF_ITEMS;
   const isOrganizer = localMode || snapshot?.me.role === 'organizer';
