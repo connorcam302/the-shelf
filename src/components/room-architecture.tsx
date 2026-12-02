@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import type { Daylight } from '@/lib/daylight';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -8,7 +8,7 @@ import { plasterTexture } from './scene-atmosphere';
 import { DEFAULT_DOOR, DEFAULT_ROOM_DESIGN, DEFAULT_WINDOW, type RoomDesign, type WallFinish, type WallId, type WallPattern } from '@/lib/room-design';
 
 type Facing = '+x' | '-x' | '+z';
-type Batch = 'back' | 'left' | 'hall' | 'catcher' | 'body' | 'trim' | 'glass' | 'curtain' | 'floor';
+type Batch = 'back' | 'left' | 'hall' | 'catcher' | 'body' | 'trim' | 'glass' | 'floor';
 type Shape = Pick<RoomDesign, 'palette' | 'walls' | 'openings'>;
 const noRaycast = () => {};
 /** World size of one plaster tile and one floor tile (16 boards of 1.3 units). */
@@ -132,8 +132,8 @@ function floorPlane(x: [number, number], z: [number, number]) {
 }
 
 /** A curtain panel: a pleated band extruded down from the rod, hung off the left wall. */
-function curtain(z: [number, number], top: number, bottom: number) {
-  const width = z[1] - z[0], pleat = 0.9, samples = 40;
+function curtain(z: [number, number], top: number, bottom: number, pleat = 0.9) {
+  const width = z[1] - z[0], samples = 80;
   const wave = (t: number) => 0.32 + 0.16 * Math.sin(t * width / pleat * Math.PI * 2);
   const shape = new THREE.Shape();
   shape.moveTo(0, wave(0));
@@ -176,7 +176,7 @@ function drawSky(canvas: HTMLCanvasElement, sky: Daylight['sky'], stars: number)
 
 function makeArchitecture(PALETTE: Palette, openings: RoomDesign['openings'], walls: Record<WallId, WallFinish>) {
   const { DOOR, HALL, WINDOW } = openingsFor(openings);
-  const batches: Record<Batch, THREE.BufferGeometry[]> = { back: [], left: [], hall: [], catcher: [], body: [], trim: [], glass: [], curtain: [], floor: [] };
+  const batches: Record<Batch, THREE.BufferGeometry[]> = { back: [], left: [], hall: [], catcher: [], body: [], trim: [], glass: [], floor: [] };
   const top = ROOM.height, base = FLOOR_Y - 0.9, back = WALL_Z - WALL_THICKNESS;
   const wall = (facing: Facing, along: [number, number], y: [number, number], at: number, color: string, shadows = true, batch: 'back' | 'left' | 'hall' = 'back') => {
     batches[batch].push(tinted(face(facing, along, y, at), color));
@@ -247,7 +247,7 @@ function makeArchitecture(PALETTE: Palette, openings: RoomDesign['openings'], wa
   if (walls.back.pattern === 'panelling') panelling([[ROOM.left, DOOR.left - 0.6], [DOOR.right + 0.6, ROOM.right]], WALL_Z, '+z', walls.back.paint);
   if (walls.left.pattern === 'panelling') panelling([[WALL_Z + 0.12, ROOM.front]], ROOM.left, '+x', walls.left.paint);
 
-  // Window: casing, mullion and transom, a deep sill, a rod and two curtains.
+  // Window: casing, mullion and transom, a deep sill and a rod; the curtains are drawn by <Curtains>.
   const glass: [number, number] = [WINDOW.front, WINDOW.back];
   // Default plane UVs, so the sky gradient spans the whole pane once.
   batches.glass.push(new THREE.PlaneGeometry(glass[1] - glass[0], WINDOW.head - WINDOW.sill).rotateY(Math.PI / 2)
@@ -261,8 +261,6 @@ function makeArchitecture(PALETTE: Palette, openings: RoomDesign['openings'], wa
   trim([x0, x0 + 0.75], [WINDOW.sill - 0.28, WINDOW.sill], [WINDOW.front - 0.7, WINDOW.back + 0.7], PALETTE.frame);
   batches.trim.push(tinted(new THREE.CylinderGeometry(0.07, 0.07, WINDOW.back - WINDOW.front + 5.2, 10).rotateX(Math.PI / 2)
     .translate(x0 + 0.55, WINDOW.head + 1.3, (WINDOW.front + WINDOW.back) / 2).deleteAttribute('uv'), PALETTE.brass));
-  batches.curtain.push(tinted(curtain([WINDOW.front - 2.5, WINDOW.front + 0.2], WINDOW.head + 1.25, 2.6), PALETTE.curtain));
-  batches.curtain.push(tinted(curtain([WINDOW.back - 0.2, WINDOW.back + 2.5], WINDOW.head + 1.25, 2.6), PALETTE.curtain));
 
   return Object.fromEntries((Object.keys(batches) as Batch[]).map(name => {
     const geometry = batches[name].length ? mergeGeometries(batches[name])! : new THREE.BufferGeometry();
@@ -321,7 +319,7 @@ export function floorTexture(tone = DEFAULT_ROOM_DESIGN.palette.floor) {
 /** Walls, window, doorway, hall and floor of the cutaway room. */
 export default function RoomArchitecture({ daylight, design = DEFAULT_ROOM_DESIGN }: { daylight: Daylight; design?: Shape }) {
   const { palette, walls, openings } = design;
-  const shapeKey = JSON.stringify([palette.trim, palette.curtain, walls, openings]);
+  const shapeKey = JSON.stringify([palette.trim, walls, openings]);
   // shapeKey covers every value the geometry reads, so it rebuilds only when one changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const geometry = useMemo(() => makeArchitecture(paletteFor(design), openings, walls), [shapeKey]);
@@ -358,8 +356,80 @@ export default function RoomArchitecture({ daylight, design = DEFAULT_ROOM_DESIG
     <mesh geometry={geometry.body} receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.95} /></mesh>
     <mesh geometry={geometry.trim} castShadow receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.62} /></mesh>
     <mesh geometry={geometry.glass} raycast={noRaycast}><meshBasicMaterial map={textures.sky} toneMapped={false} /></mesh>
-    <mesh geometry={geometry.curtain} castShadow receiveShadow raycast={noRaycast}><meshStandardMaterial vertexColors roughness={0.95} side={THREE.DoubleSide} /></mesh>
     {/* A satin finish: the environment adds a faint sheen without mirroring. */}
     <mesh geometry={geometry.floor} receiveShadow raycast={noRaycast}><meshStandardMaterial map={floor} roughness={0.86} /></mesh>
+  </group>;
+}
+
+const CURTAINS_KEY = 'shelf-curtains-closed';
+
+/** Whether this viewer keeps the curtains drawn, remembered on this device. */
+export function useCurtains() {
+  const [closed, setClosed] = useState(() => {
+    try { return typeof window !== 'undefined' && localStorage.getItem(CURTAINS_KEY) === '1'; } catch { return false; }
+  });
+  const toggle = () => setClosed(previous => {
+    const next = !previous;
+    try { localStorage.setItem(CURTAINS_KEY, next ? '1' : '0'); } catch { /* Session only. */ }
+    return next;
+  });
+  return { closed, toggle };
+}
+
+/** How far the panels sit out from the wall at the rod, and how far they reach. */
+const CURTAIN_TOP = WINDOW.head + 1.25, CURTAIN_BOTTOM = 2.6, CURTAIN_OUTER = 2.5, CURTAIN_OVERLAP = 0.15;
+/** Drawn, the panels step forward off the wall so they hang clear of the deep sill. */
+const CURTAIN_CLEARANCE = 0.72;
+
+/**
+ * Two curtain panels either side of the window. Each is built at its drawn width and gathered
+ * towards its outer edge by scaling; clicking either one opens or closes them both.
+ * `drawn` follows the animation from 0 (open) to 1 (closed), for the light on the floor.
+ */
+export function Curtains({ colour, windowAt, closed, onToggle, drawn }: {
+  colour: string; windowAt: number; closed: boolean; onToggle: () => void; drawn: RefObject<number>;
+}) {
+  const { invalidate, gl } = useThree();
+  const { WINDOW: at } = openingsFor({ door: DEFAULT_DOOR, window: windowAt });
+  const middle = (at.front + at.back) / 2;
+  const span = middle + CURTAIN_OVERLAP - (at.front - CURTAIN_OUTER);
+  const open = CURTAIN_OUTER + 0.2;
+  const geometry = useMemo(() => ({
+    front: curtain([0, span], CURTAIN_TOP, CURTAIN_BOTTOM, 1.4).translate(-ROOM.left, 0, 0),
+    back: curtain([-span, 0], CURTAIN_TOP, CURTAIN_BOTTOM, 1.4).translate(-ROOM.left, 0, 0),
+  }), [span]);
+  useEffect(() => () => { geometry.front.dispose(); geometry.back.dispose(); }, [geometry]);
+  const front = useMemo(() => new THREE.Group(), []);
+  const back = useMemo(() => new THREE.Group(), []);
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => { invalidate(); }, [closed, invalidate]);
+  useEffect(() => () => { document.body.style.cursor = ''; }, []);
+
+  useFrame((_, delta) => {
+    const target = closed ? 1 : 0;
+    const current = drawn.current ?? 0;
+    const next = Math.abs(target - current) < 0.002 ? target : THREE.MathUtils.lerp(current, target, 1 - Math.exp(-Math.min(delta, 0.05) * 5));
+    drawn.current = next;
+    // Ease the width so the fabric slows as it meets in the middle.
+    const width = THREE.MathUtils.lerp(open, span, next) / span;
+    // Gathered fabric bunches deeper; drawn fabric steps off the wall before it crosses the sill.
+    const depth = THREE.MathUtils.lerp(1.2, 1, next);
+    const clearance = CURTAIN_CLEARANCE * Math.min(1, next * 5);
+    front.position.set(ROOM.left + clearance, 0, at.front - CURTAIN_OUTER);
+    back.position.set(ROOM.left + clearance + 0.06, 0, at.back + CURTAIN_OUTER);
+    front.scale.set(depth, 1, width); back.scale.set(depth, 1, width);
+    gl.shadowMap.needsUpdate = true;
+    if (next !== target) invalidate();
+  });
+
+  const tone = hovered ? new THREE.Color(colour).multiplyScalar(1.06) : colour;
+  const handlers = {
+    onClick: (event: { stopPropagation: () => void; delta: number }) => { event.stopPropagation(); if (event.delta < 10) onToggle(); },
+    onPointerOver: (event: { stopPropagation: () => void }) => { event.stopPropagation(); setHovered(true); document.body.style.cursor = 'pointer'; },
+    onPointerOut: () => { setHovered(false); document.body.style.cursor = ''; },
+  };
+  return <group name="curtains" userData={{ closed }}>
+    <primitive object={front}><mesh geometry={geometry.front} castShadow receiveShadow {...handlers}><meshStandardMaterial color={tone} roughness={0.95} side={THREE.DoubleSide} /></mesh></primitive>
+    <primitive object={back}><mesh geometry={geometry.back} castShadow receiveShadow {...handlers}><meshStandardMaterial color={tone} roughness={0.95} side={THREE.DoubleSide} /></mesh></primitive>
   </group>;
 }
