@@ -30,7 +30,13 @@ type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
 
 const WALL_ART_ID = "__wall_art__";
 const SPINE_FONT = "/fonts/dm-sans-latin-600-normal.woff";
-const SPINE_FONT_SIZE = 0.15;
+const SPINE_FONT_SIZE = 0.12;
+/** Render order for a case lifted off the shelf, so it draws after the room. */
+const CASE_ON_TOP = 10;
+/** How far a case slides straight out of (and back into) its slot before it flies. */
+const CASE_DRAW_OUT = 0.9;
+/** Thickness of a case's front, back and spine walls, seen when it's opened. */
+const CASE_WALL = 0.02;
 const SHELF_CAMERA_POSITION: [number, number, number] = [1.6, 4.4, 12];
 const SHELF_CAMERA_TARGET: [number, number, number] = [0, 1.83, 0];
 
@@ -179,6 +185,9 @@ function makeCaseResources(type: MediaType = 'game') {
     shell: new RoundedBoxGeometry(1.04, 1.47 * ratio, depth, 2, type === 'music' ? 0.006 : 0.016),
     hinge: new RoundedBoxGeometry(type === 'music' ? 0.07 : 0.048, 1.435 * ratio, depth + 0.009, 1, 0.006),
     insert: new THREE.PlaneGeometry(0.974, 1.408 * ratio),
+    // Opened, the solid shell gives way to the case's three walls, hinged at their edges.
+    plate: new RoundedBoxGeometry(1.04, 1.47 * ratio, CASE_WALL, 1, 0.006),
+    spinePlate: new RoundedBoxGeometry(CASE_WALL, 1.47 * ratio, depth, 1, 0.006),
     spine: new THREE.PlaneGeometry(depth - 0.012, 1.402 * ratio),
     seam: new THREE.BoxGeometry(0.009, 1.39 * ratio, depth * 0.42),
     tab: new THREE.BoxGeometry(0.011, 0.105, 0.025),
@@ -207,12 +216,28 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
   const type = mediaTypeOf(game);
   const ratio = type === 'music' ? 1.04 / 1.47 : 1;
   const depth = caseDepth(type);
-  const spineFontSize = type === 'music' ? 0.09 : SPINE_FONT_SIZE;
+  const spineFontSize = type === 'music' ? 0.075 : SPINE_FONT_SIZE;
   const group = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Group>(null);
+  // Opened for reading, the case opens like a real one: the spine wall swings round
+  // on the front's left edge, the back wall swings round on the spine's far edge, and
+  // the three lie flat as back | spine | front. `spread` re-centres them. The solid
+  // shell only shows while closed; once it starts opening, the walls take over.
+  const spread = useRef<THREE.Group>(null);
+  const spineHinge = useRef<THREE.Group>(null);
+  const flap = useRef<THREE.Group>(null);
+  const walls = useRef<THREE.Group>(null);
+  const spineWall = useRef<THREE.Mesh>(null);
+  const backWall = useRef<THREE.Mesh>(null);
+  const closures = useRef<THREE.Group>(null);
+  const spineX = type === 'music' ? -0.531 : -0.522;
+  const spreadLeft = -0.52 - depth - 1.04;
+  const spreadWidth = 0.52 - spreadLeft;
   const shell = useRef<THREE.Mesh>(null!);
+  const frontCover = useRef<THREE.Mesh>(null!);
   const fineDetails = useRef<THREE.Group>(null);
   const occluders = useMemo(() => [shell], []);
+  const drawnOnTop = useRef(false);
   const [hovered, setHovered] = useState(false);
   const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
@@ -302,7 +327,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
   useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [hovered, selected, inspected, face, texture, spineTexture, size, interactive, lean, gapLean, invalidate, gl]);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
   useFrame((_, delta) => {
-    if (!group.current || !spin.current) return;
+    if (!group.current || !spin.current || !spread.current || !spineHinge.current || !flap.current) return;
     if (document.hidden) return;
     if (inspected) {
       camera.getWorldDirection(focusPosition).multiplyScalar(7).add(camera.position);
@@ -315,15 +340,48 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     }
     const teaseProgress = teased ? Math.min(1, (performance.now() - teaseStarted.current) / 520) : 1;
     const pull = Math.sin(teaseProgress * Math.PI) * 0.48;
-    const targetX = inspected ? focusPosition.x : restingPosition[0];
-    const targetY = inspected ? focusPosition.y : restingPosition[1] + (hovered ? 0.055 : 0);
-    const targetZ = inspected ? focusPosition.z : restingPosition[2] + pull + (hovered && interactive ? 0.1 : 0);
+    const homeX = restingPosition[0], homeY = restingPosition[1] + (hovered ? 0.055 : 0);
+    const homeZ = restingPosition[2] + pull + (hovered && interactive ? 0.1 : 0);
+    let targetX = inspected ? focusPosition.x : homeX;
+    let targetY = inspected ? focusPosition.y : homeY;
+    let targetZ = inspected ? focusPosition.z : homeZ;
     const zoom = camera instanceof THREE.OrthographicCamera ? camera.zoom : 90;
     const readingHeight = size.height - (inspectionInsets ? inspectionInsets[0] + inspectionInsets[2] : 0);
     const readingWidth = size.width - (inspectionInsets ? inspectionInsets[1] + inspectionInsets[3] : 0);
-    const targetScale = inspected ? Math.min(readingHeight * 0.94 / (1.47 * ratio * zoom), readingWidth * 0.94 / (1.04 * zoom)) : scale;
-    const targetAngle = inspected ? (face === "back" ? Math.PI : Math.PI * 2) : homeAngle;
-    const targetRotation = inspected ? camera.quaternion : neutralRotation;
+    const fitHeight = readingHeight * 0.94 / (1.47 * ratio * zoom);
+    const singleScale = Math.min(fitHeight, readingWidth * 0.94 / (1.04 * zoom));
+    const spreadScale = Math.min(fitHeight, readingWidth * 0.94 / (spreadWidth * zoom));
+    // Lay the case open where both sides fit near full size; a narrow (phone)
+    // frame would shrink them past reading, so there it turns over instead.
+    const opened = inspected && face === "back" && spreadScale >= singleScale * 0.8;
+    let targetScale = inspected ? (opened ? spreadScale : singleScale) : scale;
+    // On the shelf the spine faces out (a quarter turn); the cover is a quarter turn one
+    // way and the back a quarter turn the other, so a case never spins through its back.
+    let targetAngle = inspected ? (face === "back" && !opened ? Math.PI : 0) : homeAngle;
+    let targetRotation = inspected ? camera.quaternion : neutralRotation;
+    // Choreography, so a case never turns or opens among its neighbours:
+    // out, it slides straight off the shelf, then flies up and turns to face you,
+    // and only unfolds as it arrives; back, it folds shut where it is, flies to just
+    // in front of its slot while turning back, then slides straight in.
+    const { position: at } = group.current;
+    const offSlot = Math.hypot(at.x - homeX, at.y - homeY);
+    const folded = spineHinge.current.rotation.y;
+    if (inspected && offSlot < 0.05 && at.z < restingPosition[2] + CASE_DRAW_OUT * 0.8) {
+      // Still in its slot: draw it out first, keeping its lean.
+      targetX = homeX; targetY = homeY; targetZ = restingPosition[2] + CASE_DRAW_OUT;
+      targetScale = scale; targetAngle = homeAngle; targetRotation = neutralRotation;
+    } else if (!inspected && folded > 0.06) {
+      // Shut the case before it goes anywhere.
+      targetX = at.x; targetY = at.y; targetZ = at.z;
+      targetScale = group.current.scale.x; targetAngle = spin.current.rotation.y; targetRotation = group.current.quaternion;
+    } else if (!inspected && (offSlot > 0.03 || group.current.quaternion.angleTo(neutralRotation) > 0.08 || Math.abs(spin.current.rotation.y - homeAngle) > 0.08)) {
+      // Line up in front of the slot before sliding in.
+      targetZ = Math.max(homeZ, restingPosition[2] + CASE_DRAW_OUT);
+    }
+    const arrived = inspected && Math.hypot(at.x - targetX, at.y - targetY, at.z - targetZ) < 0.35
+      && Math.abs(spin.current.rotation.y - targetAngle) < 0.35;
+    const targetFold = opened && (arrived || folded > 0.05) ? Math.PI / 2 : 0;
+    const targetSpread = targetFold ? -(0.52 + spreadLeft) / 2 : 0;
     const factor = 1 - Math.exp(-Math.min(delta, 0.05) * (inspected ? 7.5 : 11));
     group.current.position.x = THREE.MathUtils.lerp(group.current.position.x, targetX, factor);
     group.current.position.y = THREE.MathUtils.lerp(group.current.position.y, targetY, factor);
@@ -331,10 +389,31 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     group.current.scale.setScalar(THREE.MathUtils.lerp(group.current.scale.x, targetScale, factor));
     group.current.quaternion.slerp(targetRotation, factor);
     spin.current.rotation.y = THREE.MathUtils.lerp(spin.current.rotation.y, targetAngle, factor);
-    const remaining = Math.abs(group.current.position.x - targetX) + Math.abs(group.current.position.y - targetY) + Math.abs(group.current.position.z - targetZ) + Math.abs(spin.current.rotation.y - targetAngle) + Math.abs(group.current.scale.x - targetScale) + group.current.quaternion.angleTo(targetRotation);
+    spineHinge.current.rotation.y = THREE.MathUtils.lerp(spineHinge.current.rotation.y, targetFold, factor);
+    flap.current.rotation.y = THREE.MathUtils.lerp(flap.current.rotation.y, targetFold, factor);
+    spread.current.position.x = THREE.MathUtils.lerp(spread.current.position.x, targetSpread, factor);
+    const remaining = Math.abs(spineHinge.current.rotation.y - targetFold) + Math.abs(flap.current.rotation.y - targetFold) + Math.abs(spread.current.position.x - targetSpread) + Math.abs(group.current.position.x - targetX) + Math.abs(group.current.position.y - targetY) + Math.abs(group.current.position.z - targetZ) + Math.abs(spin.current.rotation.y - targetAngle) + Math.abs(group.current.scale.x - targetScale) + group.current.quaternion.angleTo(targetRotation);
     // Shelf-scale sleeve glare and closure tabs are sub-pixel. Keep them mounted
     // and reveal throughout the pull/return, without 320 invisible draw calls.
-    if (fineDetails.current) fineDetails.current.visible = inspected || group.current.position.z > restingPosition[2] + 0.18;
+    const lifted = inspected || group.current.position.z > restingPosition[2] + 0.18;
+    if (fineDetails.current) fineDetails.current.visible = lifted;
+    const open = spineHinge.current.rotation.y > 0.005;
+    shell.current.visible = !open;
+    for (const wall of [walls.current, spineWall.current, backWall.current]) if (wall) wall.visible = open;
+    if (closures.current) closures.current.visible = !open;
+    // A case held up to read floats in front of the room, but it really sits a few
+    // units inside it, where nearby furniture (an armchair, say) would cut into the
+    // opened sleeve. Once clear of the shelf, it draws last over a cleared depth
+    // buffer: it still hides its own far side, and nothing in the room can cover it.
+    // While sliding in or out of its slot it keeps ordinary depth, so the shelf frames it.
+    const onTop = group.current.position.z > restingPosition[2] + CASE_DRAW_OUT * 0.8;
+    if (onTop !== drawnOnTop.current) {
+      drawnOnTop.current = onTop;
+      group.current.traverse(object => { if ((object as THREE.Mesh).isMesh) object.renderOrder = onTop ? CASE_ON_TOP : 0; });
+      // The front cover is the one part always drawn, open or closed, so it clears the way.
+      frontCover.current.renderOrder = onTop ? CASE_ON_TOP - 1 : 0;
+      frontCover.current.onBeforeRender = onTop ? renderer => renderer.clearDepth() : () => {};
+    }
     if (remaining > 0.002 || teaseProgress < 1) {
       gl.shadowMap.needsUpdate = true;
       invalidate();
@@ -346,13 +425,20 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
       onPointerOver={(event) => { event.stopPropagation(); if (interactive) { setHovered(true); document.body.style.cursor = "pointer"; } }}
       onPointerOut={() => { setHovered(false); document.body.style.cursor = ""; }}>
       <group ref={spin} rotation={[0, homeAngle, 0]}>
+      <group ref={spread}>
       <mesh ref={shell} geometry={resources.shell} material={resources.plastic} dispose={null} castShadow={!inspected} receiveShadow />
-      <mesh position={[0.014, 0, depth / 2 + 0.004]} geometry={resources.insert}>
+      <mesh ref={frontCover} position={[0.014, 0, depth / 2 + 0.004]} geometry={resources.insert}>
         <meshBasicMaterial key={texture?.uuid ?? "cover-placeholder"} map={texture} color={texture ? "#f6f1e9" : game.color} toneMapped={false} />
       </mesh>
       {!texture && <Suspense fallback={null}><Text font={SPINE_FONT} position={[0, 0, depth / 2 + 0.01]} fontSize={0.12} maxWidth={0.8} textAlign="center" color="#f5efe4">{game.title}</Text></Suspense>}
       <mesh position={[-0.493, 0, 0]} geometry={resources.hinge} material={resources.hingePlastic} dispose={null} />
-      <mesh position={[type === 'music' ? -0.531 : -0.522, 0, 0]} rotation={[0, -Math.PI / 2, 0]} geometry={resources.spine}>
+      <group ref={walls} visible={false}>
+        <mesh position={[0, 0, depth / 2 - CASE_WALL / 2]} geometry={resources.plate} material={resources.plastic} dispose={null} />
+      </group>
+      <group ref={spineHinge} position={[-0.52, 0, depth / 2]}>
+      <group position={[0.52, 0, -depth / 2]}>
+      <mesh position={[-0.52 + CASE_WALL / 2, 0, 0]} geometry={resources.spinePlate} material={resources.plastic} dispose={null} visible={false} ref={spineWall} />
+      <mesh position={[spineX, 0, 0]} rotation={[0, -Math.PI / 2, 0]} geometry={resources.spine}>
         <meshBasicMaterial map={spineTexture} toneMapped={false} />
       </mesh>
       <group position={[type === 'music' ? -0.535 : -0.525, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
@@ -366,11 +452,10 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
           </Text>
         </Suspense>
       </group>
-      <group ref={fineDetails} visible={false} dispose={null}>
-        <mesh position={[0.014, 0, depth / 2 + 0.006]} geometry={resources.insert} material={resources.sleeve} />
-        {[-depth * 0.245, depth * 0.245].map(z => <mesh key={z} position={[0.522, 0, z]} geometry={resources.seam} material={resources.seamPlastic} />)}
-        {[-0.49 * ratio, 0.49 * ratio].map(y => <mesh key={y} position={[0.523, y, 0]} geometry={resources.tab} material={resources.tabPlastic} />)}
       </group>
+      <group ref={flap} position={[0, 0, -depth]}>
+      <group position={[0.52, 0, depth / 2]}>
+      <mesh position={[0, 0, -depth / 2 + CASE_WALL / 2]} geometry={resources.plate} material={resources.plastic} dispose={null} visible={false} ref={backWall} />
       <mesh position={[-0.014, 0, -depth / 2 - 0.004]} rotation={[0, Math.PI, 0]} geometry={resources.insert}>
         <meshBasicMaterial map={texture} color="#657076" toneMapped={false} />
       </mesh>
@@ -386,6 +471,17 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
           <button className="box-return" onClick={onDismiss}>Return to shelf</button>
         </article>
       </Html>
+      </group>
+      </group>
+      </group>
+      <group ref={fineDetails} visible={false} dispose={null}>
+        <mesh position={[0.014, 0, depth / 2 + 0.006]} geometry={resources.insert} material={resources.sleeve} />
+        <group ref={closures}>
+        {[-depth * 0.245, depth * 0.245].map(z => <mesh key={z} position={[0.522, 0, z]} geometry={resources.seam} material={resources.seamPlastic} />)}
+        {[-0.49 * ratio, 0.49 * ratio].map(y => <mesh key={y} position={[0.523, y, 0]} geometry={resources.tab} material={resources.tabPlastic} />)}
+        </group>
+      </group>
+      </group>
       </group>
     </group>
   );
