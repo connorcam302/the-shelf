@@ -7,7 +7,7 @@ import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
 import { useClub, type DrawView } from './club-provider';
-import { DRAW_SHARE_MINIMUM, PROGRESS_STATES, drawJoinLink, parseJoinParam } from '@/lib/club-api';
+import { DRAW_SHARE_MAXIMUM, DRAW_SHARE_MINIMUM, PROGRESS_STATES, drawJoinLink, parseJoinParam } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
 
@@ -161,7 +161,7 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
       <h3 id={`open-draw-${type}`} ref={heading} tabIndex={-1}>{invited && !joined ? `You’re invited to the ${unit.label.toLowerCase()} draw` : `${unit.label} draw`}</h3>
       <span className="draw-badge">Open</span>
     </div>
-    <p className="draw-summary">Everyone in puts {count(draw.perMember, noun.one, noun.many)} from their shelf on the communal shelf (one for each person in the draw, and at least {DRAW_SHARE_MINIMUM}), and gets {noun.a} from someone else{type === 'game' ? ' on a platform they play' : ''}.</p>
+    <p className="draw-summary">Everyone in puts {count(draw.perMember, noun.one, noun.many)} from their shelf on the communal shelf (one for each person in the draw, at least {DRAW_SHARE_MINIMUM} and at most {DRAW_SHARE_MAXIMUM}), and gets {noun.a} from someone else{type === 'game' ? ' on a platform they play' : ''}.</p>
 
     <div className="draw-people">
       {participants.length > 0 && <ul aria-label={`In the ${unit.label.toLowerCase()} draw`}>{participants.map(member => <li key={member.id} title={member.name}><span className="friend-avatar" aria-hidden="true">{member.initials}</span><span className="sr-only">{member.name}{member.id === meId ? ' (you)' : ''}</span></li>)}</ul>}
@@ -196,7 +196,7 @@ function NewDraw({ type }: { type: MediaType }) {
     if (await createDraw(type)) setMessage(preview ? 'A new preview draw is open.' : `The ${unit.label.toLowerCase()} draw is open. Copy its link and share it with everyone.`);
   }}>
     <h3>New {unit.label.toLowerCase()} draw</h3>
-    <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone from the last {unit.label.toLowerCase()} draw is already in, and can leave before it starts. Everyone in puts one {noun.one} from their shelf for each person in the draw, and at least {DRAW_SHARE_MINIMUM}, then gets {noun.a} from someone else’s shelf.</p>
+    <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone from the last {unit.label.toLowerCase()} draw is already in, and can leave before it starts. Everyone in puts one {noun.one} from their shelf for each person in the draw, at least {DRAW_SHARE_MINIMUM} and at most {DRAW_SHARE_MAXIMUM}, then gets {noun.a} from someone else’s shelf.</p>
     <div className="draw-actions">
       <button className="button primary" disabled={busy}>Open a draw</button>
     </div>

@@ -101,7 +101,8 @@ function sample(input: CommunalShelfInput, random: () => number): Omit<CommunalS
     candidates.sort((a, b) => Number(used.has(normalizeTitle(a.title))) - Number(used.has(normalizeTitle(b.title))));
     for (const item of candidates.slice(0, shares[id])) { picks.push(item); used.add(normalizeTitle(item.title)); }
   }
-  return { picks, shares };
+  // The shelf shows picks in this order, so mix contributors rather than grouping them.
+  return { picks: shuffled(picks, random), shares };
 }
 
 function canDraw(input: CommunalShelfInput, picks: Game[]): boolean {
