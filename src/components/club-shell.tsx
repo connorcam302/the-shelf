@@ -14,7 +14,8 @@ import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
 /** Places in the room are routes; panels pop over whichever place is showing (see room-panels). '/room' stands for your own room's address. */
 const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] = [
-  { href: '/collection', label: 'Common room' },
+  // The common room opens on the whole room (home); its floor labels take you up to a shelf.
+  { href: '/', label: 'Common room' },
   { href: '/room', label: 'Your room' },
   { panel: 'draws' },
   { panel: 'members' },
@@ -120,7 +121,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
             const active = shownPanel === item.panel;
             return <PanelLink key={item.panel} panel={item.panel} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>{ROOM_PANELS[item.panel].title}</PanelLink>;
           }
-          const active = !overlay && (item.href === '/room' ? ownRoom : pathname === item.href);
+          const active = !overlay && (item.href === '/room' ? ownRoom : item.href === '/' ? pathname === '/' || pathname === '/collection' : pathname === item.href);
           const href = item.href === '/room' ? myRoomHref : item.href;
           return <Link key={item.href} href={href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
         })}

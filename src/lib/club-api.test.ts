@@ -36,8 +36,8 @@ test('member actions validate shapes and reject unknown actions', () => {
   assert.deepEqual(parseClubAction({ action: 'cancel-draw', mediaType: 'game', drawId: 'x' }), { action: 'cancel-draw', mediaType: 'game' });
 });
 
-test('each person’s share is one per person in the draw, at least five, up to a full shelf', () => {
-  assert.deepEqual([0, 1, 2, 5, 6, 8, 40, 41, 100].map(drawShare), [5, 5, 5, 5, 6, 8, 40, 40, 40]);
+test('each person’s share is one per person in the draw, at least five, at most eight', () => {
+  assert.deepEqual([0, 1, 2, 5, 6, 8, 9, 40, 100].map(drawShare), [5, 5, 5, 5, 6, 8, 8, 8, 8]);
 });
 
 test('draw join links carry only the draw ID', () => {

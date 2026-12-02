@@ -11,11 +11,13 @@ export const PLATFORMS = ['PC', 'Switch', 'PlayStation', 'Xbox'] as const;
 export const SHELF_CAPACITY = 40;
 /** The fewest items each person in a draw puts on its communal shelf. */
 export const DRAW_SHARE_MINIMUM = 5;
+/** The most items each person in a draw puts on its communal shelf. */
+export const DRAW_SHARE_MAXIMUM = 8;
 /**
- * Items each person in a draw puts on its communal shelf: one per person in the draw, and at
- * least five, up to a full shelf. The database applies the same rule (migration 014).
+ * Items each person in a draw puts on its communal shelf: one per person in the draw, at least
+ * five and at most eight. The database applies the same rule (migration 022).
  */
-export const drawShare = (participants: number) => Math.min(SHELF_CAPACITY, Math.max(DRAW_SHARE_MINIMUM, participants));
+export const drawShare = (participants: number) => Math.min(DRAW_SHARE_MAXIMUM, Math.max(DRAW_SHARE_MINIMUM, participants));
 
 /**
  * open: members can join and leave, and the communal shelf can change, until the organizer starts it.
