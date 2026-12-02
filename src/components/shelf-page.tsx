@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Disc3, Film, Gamepad2, LocateFixed, Search, X } from 'lucide-react';
 import { type Game } from '@/lib/club';
 import type { NominationInput } from '@/lib/club-api';
@@ -13,10 +13,12 @@ import Cover from './cover';
 import { useClub } from './club-provider';
 
 export default function ShelfPage() {
-  const { preview, members, meId, busy, nominationLimit, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, ownRoom } = useClub();
+  const { preview, members, meId, busy, nominationLimit, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, view, reducedMotion, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, removeNomination, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, roomOwner, ownRoom } = useClub();
+  // The owner of a room seen from its public link isn't one of your club's members.
+  const people = useMemo(() => roomOwner && !members.includes(roomOwner) ? [...members, roomOwner] : members, [members, roomOwner]);
   const games = collection.filter(item => mediaTypeOf(item) === mediaType);
   const unit = MEDIA_UNITS[mediaType];
-  const owner = members.find(member => member.id === roomOwnerId);
+  const owner = roomOwner;
   const shelfTitle = !roomOwnerId ? 'The communal shelf' : ownRoom ? 'Your shelves' : `${owner?.name ?? 'A friend'}’s shelves`;
   const mine = games.filter(game => game.contributorId === meId).length;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -124,9 +126,9 @@ export default function ShelfPage() {
     selectionOrigin.current = document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.gameId ? document.activeElement : null;
     setSelectedId(id); setShowForm(false);
     const game = games.find(item => item.id === id);
-    if (game) setSelectionNotice(`${game.title} selected. ${mediaDuration(game)}, from ${members.find(member => member.id === game.contributorId)?.name || 'a friend'}’s shelf. Read the recommendation below.`);
+    if (game) setSelectionNotice(`${game.title} selected. ${mediaDuration(game)}, from ${people.find(member => member.id === game.contributorId)?.name || 'a friend'}’s shelf. Read the recommendation below.`);
     if (view === '3d') { setInspectedId(id); setBoxFace('back'); setSearchOpen(false); }
-  }, [view, games, members, travelling]);
+  }, [view, games, people, travelling]);
   const returnToShelf = useCallback(() => {
     setInspectedId(null);
     requestAnimationFrame(() => {
@@ -213,7 +215,7 @@ export default function ShelfPage() {
               <div className={`detail-cover media-${mediaType}`}><Cover key={selected.id} game={selected} /></div>
               <h2 id="selected-game-details" ref={detailHeading} tabIndex={-1}>{selected.title}</h2>
               <div className="game-meta"><span>{mediaFacts(selected)}</span><span>{mediaDuration(selected)}</span></div>
-              <div className="recommendation"><div className="recommender"><span className="mini-avatar">{members.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === meId ? 'your' : `${members.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
+              <div className="recommendation"><div className="recommender"><span className="mini-avatar">{people.find(m => m.id === selected.contributorId)?.initials}</span><span>From {selected.contributorId === meId ? 'your' : `${people.find(m => m.id === selected.contributorId)?.name}’s`} shelf</span></div><blockquote>“{selected.note}”</blockquote></div>
               <div className="detail-bottom"><span>{roomOwnerId ? `On ${ownRoom ? 'your' : `${owner?.name ?? 'their'}’s`} ${unit.label.toLowerCase()} shelf` : 'On the communal shelf'}</span>{ownRoom && selected.contributorId === meId && <button className="text-button" onClick={() => removeGame(selected.id)}>Take off shelf</button>}</div>
             </>}
           </aside>}

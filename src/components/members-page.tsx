@@ -77,7 +77,7 @@ export default function MembersPage() {
     <ul className="member-list">{ordered.map(member => {
       const you = member.id === meId;
       return <li key={member.id}>
-        <Link className="member-card" href={you ? '/room' : `/room/${member.id}`} onClick={() => prepareVisit(member)}
+        <Link className="member-card" href={`/room/${encodeURIComponent(member.id)}`} onClick={() => prepareVisit(member)}
           aria-label={you ? `${member.name} (you): open your room` : `${member.name}: visit their room`}>
           <span className="friend-avatar large" aria-hidden="true">{member.initials}</span>
           <span className="member-card-body">

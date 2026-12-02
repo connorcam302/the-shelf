@@ -9,9 +9,9 @@ import {
   DECOR_CATALOGUE, DECOR_KINDS, EMPTY_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
   WALL_PATTERNS, WALL_SPAN, WALL_SWATCHES, WINDOW_CURTAIN, WINDOW_HALF_WIDTH,
-  addShelf, blockedAreas, decorBounds, placedShelves, removeShelf, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
+  addShelf, blockedAreas, decorBounds, doorBounds, placedShelves, removeShelf, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
   partColour, placeDecor, placePiece, snapBounds, snapToGrid, stepTurn, turnBy, turnDegrees, HALF_TURN, QUARTER_TURN, wallSnapTargets, withPartColour,
-  type DecorKind, type DecorPiece, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
+  hasPicture, type DecorKind, type DecorPiece, type PictureKind, type FurnitureKind, type FurniturePiece, type RoomDesign, type RoomPalette, type SnapGuide, type WallId, type WallPattern,
 } from '@/lib/room-design';
 import { useFurnitureThumbnails } from './furniture-thumbnails';
 
@@ -22,8 +22,9 @@ const metres = (value: number) => `${(value * METRES_PER_UNIT).toFixed(2)} m`;
 const SHORT: Record<FurnitureKind, string> = {
   armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug',
   sofa: 'Sofa', 'coffee-table': 'Coffee table', bookcase: 'Books', desk: 'Desk', pouffe: 'Pouffe', sideboard: 'Records',
+  bed: 'Bed', fireplace: 'Fire', 'tv-stand': 'TV', beanbag: 'Beanbag',
 };
-const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf' };
+const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf', clock: 'Clock' };
 const PALETTE_PARTS: { key: keyof RoomPalette; label: string }[] = [{ key: 'trim', label: 'Woodwork' }, { key: 'floor', label: 'Floor' }, { key: 'curtain', label: 'Curtains' }];
 
 const describePiece = (piece: FurniturePiece) => `${FURNITURE_CATALOGUE[piece.kind].label}, ${metres(piece.x - ROOM.left)} from the window wall and ${metres(piece.z - WALL_Z)} out from the back wall, turned ${turnDegrees(piece.turn)}°`;
@@ -224,10 +225,18 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
   }
 
   const door = blockedAreas(value).find(area => area.label === 'Doorway')!;
+  const describeDoor = (at: number) => `Doorway, ${metres(at - ROOM.left)} from the window wall`;
+  const shiftDoor = (at: number, announce = true) => apply(moveOpening(value, 'door', at), design => describeDoor(design.openings.door), announce);
+  function doorKeys(event: React.KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault(); setSelection({ type: 'door' });
+    const at = value.openings.door + (event.shiftKey ? BIG_STEP : STEP) * (event.key === 'ArrowLeft' ? -1 : 1);
+    shiftDoor(snap ? snapToGrid(at) : at);
+  }
   const pieces = [...value.furniture].sort((a, b) => Number(b.kind === 'rug') - Number(a.kind === 'rug'));
 
   return <div role="tabpanel" id="room-panel-floor" aria-labelledby="room-tab-floor" className="room-editor-panel">
-    <p className="room-editor-help" id="room-plan-help">Drag furniture and the media shelves on the plan, or select one and use the arrow keys (Shift for bigger steps). Turn furniture with Q and E, or the turn buttons once it’s selected, and take it out with Delete. The shelves slide along the back wall.</p>
+    <p className="room-editor-help" id="room-plan-help">Drag furniture, the media shelves and the doorway on the plan, or select one and use the arrow keys (Shift for bigger steps). Turn furniture with Q and E, or the turn buttons once it’s selected, and take it out with Delete. The shelves and the doorway slide along the back wall.</p>
     <div className="room-plan-frame">
       <svg ref={plan} className="room-plan" viewBox={`${PLAN.x} ${PLAN.z} ${PLAN.width} ${PLAN.height}`} role="group" aria-label="Floor plan, seen from above. The back wall is at the top." aria-describedby="room-plan-help">
         <rect className="plan-floor" x={ROOM.left} y={WALL_Z} width={ROOM.right - ROOM.left} height={PLACEABLE.front - WALL_Z} style={{ fill: value.palette.floor }} />
@@ -235,8 +244,20 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         <line className="plan-wall" x1={door.x[1]} y1={WALL_Z} x2={ROOM.right} y2={WALL_Z} style={{ stroke: value.walls.back.paint }} />
         <line className="plan-wall" x1={ROOM.left} y1={WALL_Z} x2={ROOM.left} y2={PLACEABLE.front} style={{ stroke: value.walls.left.paint }} />
         <line className="plan-window" x1={ROOM.left} y1={value.openings.window - WINDOW_HALF_WIDTH} x2={ROOM.left} y2={value.openings.window + WINDOW_HALF_WIDTH} />
-        <rect className="plan-door" x={door.x[0]} y={door.z[0]} width={door.x[1] - door.x[0]} height={door.z[1] - door.z[0]} aria-hidden="true" />
-        <text className="plan-label plan-fixed-label" x={value.openings.door} y={door.z[1] + 0.85}>Doorway</text>
+        <g data-key="door" className={`plan-door ${selection?.type === 'door' ? 'selected' : ''}`} role="button" tabIndex={0} aria-pressed={selection?.type === 'door'}
+          aria-label={`${describeDoor(value.openings.door)}. Use Left and Right to slide it along the back wall.`}
+          onPointerDown={event => pointerDown(event, 'door', [value.openings.door, 0], { type: 'door' })}
+          onPointerMove={event => pointerMove(event, 'door', nextX => {
+            const [lx] = landing('door', nextX, 0, x => { const bounds = doorBounds(x); return { x: bounds.x, y: bounds.z }; });
+            const next = moveOpening(value, 'door', lx);
+            if (typeof next !== 'string') onChange(next);
+          })}
+          onPointerUp={event => pointerUp(event, 'door', () => setAnnouncement(describeDoor(value.openings.door)))}
+          onPointerCancel={event => pointerUp(event, 'door', () => {})}
+          onKeyDown={doorKeys} onFocus={() => setSelection({ type: 'door' })}>
+          <rect x={door.x[0]} y={door.z[0]} width={door.x[1] - door.x[0]} height={door.z[1] - door.z[0]} />
+          <text className="plan-label" x={value.openings.door} y={door.z[1] + 0.85}>Doorway</text>
+        </g>
         <text className="plan-label plan-fixed-label" x={(ROOM.left + ROOM.right) / 2} y={PLACEABLE.front + 0.85}>Front of the room</text>
         {pieces.map(piece => {
           const { footprint, label, radius } = FURNITURE_CATALOGUE[piece.kind];
@@ -302,6 +323,10 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         <button className="piece-tool danger" aria-label="Take out" title="Take out (Delete)" onClick={() => remove(selectedPiece)}><Trash2 size={18} aria-hidden="true" /></button>
       </div>
       {turnProblem && <p className="room-editor-hint piece-tools-problem" aria-hidden="true">{turnProblem}</p>}
+      {selectedPiece.kind === 'fireplace' && <><label className="snap-toggle"><input type="checkbox" checked={selectedPiece.lit !== false}
+        onChange={event => { const { lit: _lit, ...rest } = selectedPiece; if (movePiece(event.target.checked ? rest : { ...rest, lit: false }, false)) setAnnouncement(event.target.checked ? 'The fire is lit.' : 'The fire is out.'); }} />
+        Fire lit when people visit</label>
+        <p className="room-editor-hint">Anyone looking at your room can click the fire to light it or put it out.</p></>}
       <div className="part-colours">
         {FURNITURE_CATALOGUE[selectedPiece.kind].parts.map(part => {
           const chosen = selectedPiece.colours?.[part.id];
@@ -357,6 +382,7 @@ function DecorDrawing({ kind }: { kind: DecorKind }) {
     {kind === 'square' && <><rect x="41" y="16" width="38" height="38" rx="1" fill={frame} /><rect x="46" y="21" width="28" height="28" fill="#efe6d2" /><rect x="51" y="26" width="18" height="18" fill="#b98b67" /></>}
     {kind === 'poster' && <><rect x="40" y="8" width="40" height="56" fill="#e3d4b8" /><rect x="45" y="14" width="30" height="30" fill="#6f7f8f" /><rect x="45" y="49" width="22" height="3" fill="#8a7a64" /><rect x="45" y="55" width="16" height="3" fill="#a89780" />{[44, 76].map(x => <rect key={x} x={x - 3} y="6" width="6" height="5" rx="1" fill={frame} />)}</>}
     {kind === 'shelf' && <><rect x="30" y="46" width="60" height="6" rx="1" fill={frame} /><rect x="36" y="26" width="6" height="20" fill="#8c6f52" /><rect x="43" y="22" width="5" height="24" fill="#6f7f6a" /><rect x="49" y="28" width="6" height="18" fill="#b3876a" /><path d="M66 46 q4 -14 10 -14 q6 0 6 14 z" fill="#7d8d6c" /><rect x="70" y="38" width="10" height="8" rx="2" fill="#b18566" /></>}
+    {kind === 'clock' && <><circle cx="60" cy="38" r="22" fill={frame} /><circle cx="60" cy="38" r="18" fill="#efe6d2" />{[0, 90, 180, 270].map(angle => <rect key={angle} x="59" y="21.5" width="2" height="4" fill="#7a826d" transform={`rotate(${angle} 60 38)`} />)}<path d="M60 38 V27 M60 38 L67 42" stroke="#435a4e" strokeWidth="2.4" strokeLinecap="round" /></>}
     <line x1="14" y1="74" x2="106" y2="74" stroke="currentColor" strokeOpacity=".18" strokeWidth="2" />
   </svg>;
 }
@@ -511,8 +537,10 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
             onPointerUp={event => pointerUp(event, key, () => { const placed = value.decor.find(item => item.id === piece.id); if (placed) setAnnouncement(describeDecor(placed)); })}
             onPointerCancel={event => pointerUp(event, key, () => {})}
             onKeyDown={event => decorKeys(event, piece)} onFocus={() => setSelection({ type: 'decor', id: piece.id })}>
-            <rect {...rect(bounds.u, bounds.v)} rx={piece.kind === 'shelf' ? 0.15 : 0.08} style={{ fill: piece.kind === 'shelf' ? 'transparent' : decorColour(piece), stroke: decorColour(piece) }} />
+            <rect {...rect(bounds.u, bounds.v)} rx={piece.kind === 'shelf' ? 0.15 : piece.kind === 'clock' ? (bounds.u[1] - bounds.u[0]) / 2 : 0.08}
+              style={{ fill: piece.kind === 'shelf' ? 'transparent' : decorColour(piece), stroke: decorColour(piece) }} />
             {piece.kind === 'shelf' ? <rect {...rect(bounds.u, [bounds.v[0], bounds.v[0] + 0.3])} style={{ fill: decorColour(piece) }} />
+              : piece.kind === 'clock' ? <circle className="wall-art" cx={sx(piece.u)} cy={sy(piece.v)} r={(bounds.u[1] - bounds.u[0]) / 2 - 0.25} />
               : (() => {
                 const inner = rect([bounds.u[0] + 0.5, bounds.u[1] - 0.5], [bounds.v[0] + 0.5, bounds.v[1] - 0.5]);
                 const chosen = pictures.find(picture => picture.id === piece.art);
@@ -531,7 +559,7 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
     {selectedDecor && <fieldset className="room-editor-piece">
       <legend>{DECOR_CATALOGUE[selectedDecor.kind].label}</legend>
       <div className="room-editor-row"><button className="button secondary" onClick={() => remove(selectedDecor)}><Trash2 size={16} aria-hidden="true" />Take down</button></div>
-      {selectedDecor.kind !== 'shelf' && <PicturePicker key={selectedDecor.id} piece={selectedDecor} pictures={pictures} onChoose={art => {
+      {hasPicture(selectedDecor.kind) && <PicturePicker key={selectedDecor.id} piece={selectedDecor} pictures={pictures} onChoose={art => {
         const { art: _previous, ...rest } = selectedDecor;
         const chosen = pictures.find(picture => picture.id === art);
         if (placeOn(art ? { ...rest, art } : rest, false)) setAnnouncement(chosen ? `${chosen.title} is in the ${DECOR_CATALOGUE[selectedDecor.kind].label.toLowerCase()}.` : 'A picture will be chosen for you.');
@@ -565,12 +593,12 @@ function WallsTab({ value, onChange, apply, wall, setWall, selection, setSelecti
 }
 
 /** Which shelf a frame's picker opens on: album covers suit square frames, film posters suit posters. */
-const PICTURE_TYPE: Record<Exclude<DecorKind, 'shelf'>, MediaType> = { print: 'game', square: 'music', poster: 'film' };
+const PICTURE_TYPE: Record<PictureKind, MediaType> = { print: 'game', square: 'music', poster: 'film' };
 
 /** Choose the cover a frame or poster shows, from the owner's own shelves. */
 function PicturePicker({ piece, pictures, onChoose }: { piece: DecorPiece; pictures: Game[]; onChoose: (art: string | undefined) => void }) {
   const chosen = pictures.find(picture => picture.id === piece.art);
-  const [type, setType] = useState<MediaType>(chosen ? mediaTypeOf(chosen) : PICTURE_TYPE[piece.kind as Exclude<DecorKind, 'shelf'>]);
+  const [type, setType] = useState<MediaType>(chosen ? mediaTypeOf(chosen) : PICTURE_TYPE[piece.kind as PictureKind]);
   const [query, setQuery] = useState('');
   const shown = pictures.filter(picture => mediaTypeOf(picture) === type && picture.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <fieldset className="picture-picker">

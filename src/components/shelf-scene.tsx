@@ -7,10 +7,11 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import MediaDressing from "./media-dressing";
 import RoomFurnishings from "./room-furnishings";
-import { DECOR_CATALOGUE, DEFAULT_DOOR, DEFAULT_ROOM_DESIGN, decorColour, type DecorPiece, type RoomDesign } from "@/lib/room-design";
+import { DECOR_CATALOGUE, DEFAULT_ROOM_DESIGN, decorColour, hasPicture, type DecorPiece, type PictureKind, type RoomDesign } from "@/lib/room-design";
 import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
 import ShelfDressing from "./shelf-dressing";
+import WallClock from "./wall-clock";
 import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
 
@@ -21,7 +22,7 @@ const PREVIEW_LABELS: ShelfLabels = { meId: 'you', names: Object.fromEntries(dem
 import SceneLoading from './scene-loading';
 import type { WallArtwork } from '@/lib/shelf-details';
 import { CabinetOcclusion, SceneEnvironment, useDaylight } from './scene-atmosphere';
-import { HALL, ROOM, ROOM_BOUNDS, WALL_Z } from '@/lib/room-layout';
+import { ROOM, ROOM_BOUNDS, WALL_Z } from '@/lib/room-layout';
 
 type SceneAssetKind = 'cover' | 'spine';
 type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
@@ -35,7 +36,7 @@ const SHELF_CAMERA_TARGET: [number, number, number] = [0, 1.83, 0];
 type WallFrame = { id: string; artwork: Game; position: [number, number, number]; size: [number, number]; rotationY: number; framed: boolean; frameColour: string; tilt: number };
 
 /** Artwork sizes inside each decor piece's frame (see DECOR_CATALOGUE for the whole piece). */
-const DECOR_ART: Record<Exclude<DecorPiece['kind'], 'shelf'>, { size: [number, number]; type: MediaType; framed: boolean }> = {
+const DECOR_ART: Record<PictureKind, { size: [number, number]; type: MediaType; framed: boolean }> = {
   print: { size: [2.4, 3.6], type: 'game', framed: true },
   square: { size: [2.8, 2.8], type: 'music', framed: true },
   poster: { size: [4.0, 5.8], type: 'film', framed: false },
@@ -47,7 +48,7 @@ export function wallPoint(wall: DecorPiece['wall'], u: number, v: number, off = 
 }
 
 
-/** Framed art on the room's walls: the design's prints and posters, and one on the far wall of the hall. */
+/** Framed art on the room's walls: the design's prints and posters. Nothing hangs in the hall, so the doorway stays clear. */
 function roomArtwork(games: Game[], design: RoomDesign): WallFrame[] {
   const pick = (type: MediaType, seed: number) => {
     const candidates = games.filter(game => mediaTypeOf(game) === type && game.cover);
@@ -55,8 +56,8 @@ function roomArtwork(games: Game[], design: RoomDesign): WallFrame[] {
     const pool = candidates.length ? candidates : fallback;
     return pool.length ? pool[seed % pool.length] : null;
   };
-  const frames: WallFrame[] = design.decor.flatMap((piece, index) => {
-    if (piece.kind === 'shelf') return [];
+  return design.decor.flatMap((piece, index) => {
+    if (!hasPicture(piece.kind)) return [];
     const art = DECOR_ART[piece.kind], seed = hashId(piece.id);
     // The owner's chosen cover, while it's still on their shelves; otherwise one picked for them.
     const chosen = piece.art ? games.find(game => game.id === piece.art && game.cover) : undefined;
@@ -65,10 +66,6 @@ function roomArtwork(games: Game[], design: RoomDesign): WallFrame[] {
     const { position, rotationY } = wallPoint(piece.wall, piece.u, piece.v);
     return [{ id: `__room_art_${piece.id}`, artwork, position, rotationY, size: art.size, framed: art.framed, frameColour: decorColour(piece), tilt: (seed % 5 - 2) * 0.008 }];
   });
-  const hallArt = pick('film', 3);
-  const hallX = (HALL.left + HALL.right) / 2 + design.openings.door - DEFAULT_DOOR;
-  if (hallArt) frames.push({ id: '__room_art_hall', artwork: hallArt, position: [hallX, 10.5, HALL.back + 0.163], rotationY: 0, size: [2.4, 3.6], framed: true, frameColour: '#65584a', tilt: 0.018 });
-  return frames;
 }
 
 /** A floating wall shelf with a few books and a small plant. */
@@ -1032,6 +1029,8 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
       <ShadowRefresh design={design} />
       {roomArtwork(props.games, design).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} />)}
       {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <FloatingShelf key={piece.id} piece={piece} />)}
+      {design.decor.filter(piece => piece.kind === 'clock').map(piece => { const { position, rotationY } = wallPoint(piece.wall, piece.u, piece.v, 0);
+        return <WallClock key={piece.id} position={position} rotationY={rotationY} colour={decorColour(piece)} />; })}
     </>}
     {/* The furnished room has its own walls; a single unit needs a shadow catcher. */}
     {!props.activeMediaType && <mesh position={[0, 1.85, -0.58]} receiveShadow><planeGeometry args={[14, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>}

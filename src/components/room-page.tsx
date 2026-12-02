@@ -8,6 +8,7 @@ import { PanelLink } from './room-panels';
 import RoomEditor from './room-editor';
 import ShelfPage from './shelf-page';
 import { placedShelves } from '@/lib/room-design';
+import type { PublicRoom } from '@/lib/club-api';
 import { sendRoomView } from './shelf-scene';
 
 const WIDTH_KEY = 'room-editor-width';
@@ -48,11 +49,15 @@ function RoomViewControls() {
   </div>;
 }
 
-/** A member's room: their own shelves, and for your own room, the editor to customise it. */
-export default function RoomPage() {
-  const { solo, members, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
+/**
+ * Someone's room: their own shelves, and for your own room, the editor to customise it.
+ * `visit` is the room's public record, for someone outside your club or when signed out.
+ */
+export default function RoomPage({ visit }: { visit?: PublicRoom }) {
+  const { mode, solo, roomOwner, addVisit, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
+  useEffect(() => { if (visit) addVisit(visit); }, [visit, addVisit]);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
   const layout = useRef<HTMLDivElement>(null);
   const customising = ownRoom && !!editingDesign && view === '3d';
@@ -74,8 +79,9 @@ export default function RoomPage() {
     window.addEventListener('resize', measure);
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); setSceneInsets(null); };
   }, [customising, width, tall, setSceneInsets]);
-  const owner = members.find(member => member.id === roomOwnerId);
-  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>That member isn’t in this club. <PanelLink panel="members">See everyone’s rooms</PanelLink>.</p></section>;
+  // Before the visit reaches the club state, the page already knows whose room it is.
+  const owner = roomOwner ?? (visit?.owner.id === roomOwnerId ? visit?.owner : undefined);
+  if (!owner) return <section className="room-missing"><h2>This room isn’t here</h2><p>{mode === 'guest' ? 'That room couldn’t be found.' : <>That member isn’t in this club. <PanelLink panel="members">See everyone’s rooms</PanelLink>.</>}</p></section>;
 
   if (ownRoom && editingDesign) {
     const saved = myRoom;

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -7,7 +7,7 @@ import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
 import RoomArchitecture, { openingsFor } from './room-architecture';
 import { MEDIA_TYPES, type MediaType } from '@/lib/media';
 import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
-import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, partColour, type FurnitureKind, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
+import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, fireLit, partColour, type FurnitureKind, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
 
 type Vector = [number, number, number];
 type Finish = 'fabric' | 'wood' | 'metal' | 'ceramic' | 'leaf' | 'shade';
@@ -325,6 +325,101 @@ export function furnitureModel(corner: Kind, colours?: Partial<Record<string, st
       tube(profile.slice(2, 5).map(([r, y]) => [Math.cos(angle) * (r + 0.006), F + y, Math.sin(angle) * (r + 0.006)] as Vector), 0.008, tint('fabric', '#ad7973'), 'fabric');
     }
     cylinder(0.06, 0.06, 0.03, piping, [0, F + 1.0, 0], 'fabric');
+  } else if (corner === 'bed') {
+    // A double bed (1.4 × 2 m) with an upholstered headboard against the wall, a turned-down duvet,
+    // two pillows and a throw across the foot.
+    const F = FLOOR_Y, frame = tint('frame', '#5f7285'), bedding = tint('bedding', '#d9cdb6'), pillows = tint('pillows', '#efe8da'), throwColour = tint('throw', '#a76f57');
+    box([4.0, 2.25, 0.18], frame, [0, F + 1.6, 0.09], 'fabric', 0.08);
+    for (const x of [-1.0, 0, 1.0]) box([0.04, 1.5, 0.02], tint('frame', '#52647a'), [x * 1.3, F + 1.75, 0.185], 'fabric', 0.01);
+    for (const x of [-1.85, 1.85]) for (const z of [0.4, 5.55]) cylinder(0.07, 0.05, 0.22, tint('frame', '#3b3a37'), [x, F + 0.11, z], 'wood');
+    box([3.9, 0.48, 5.6], frame, [0, F + 0.46, 2.96], 'fabric', 0.06);
+    box([3.72, 0.5, 5.42], '#ece4d4', [0, F + 0.94, 2.98], 'fabric', 0.1);
+    // The duvet covers the lower part of the mattress and hangs a little over its sides.
+    box([3.92, 0.16, 3.95], bedding, [0, F + 1.24, 3.78], 'fabric', 0.07);
+    for (const side of [-1, 1]) box([0.07, 0.5, 3.95], tint('bedding', '#cfc2aa'), [side * 1.93, F + 1.0, 3.78], 'fabric', 0.03);
+    box([3.94, 0.2, 0.42], tint('bedding', '#e6dcc7'), [0, F + 1.29, 1.92], 'fabric', 0.09);
+    for (const x of [-0.9, 0.9]) box([1.55, 0.32, 0.9], pillows, [x, F + 1.36, 0.82], 'fabric', 0.15, [-0.32, 0, 0]);
+    box([3.96, 0.08, 1.2], throwColour, [0, F + 1.35, 4.95], 'fabric', 0.035);
+    box([3.96, 0.55, 0.06], tint('throw', '#94614c'), [0, F + 1.06, 5.57], 'fabric', 0.025);
+    for (const side of [-1, 1]) box([0.06, 0.55, 1.2], tint('throw', '#94614c'), [side * 1.99, F + 1.06, 4.95], 'fabric', 0.025);
+  } else if (corner === 'fireplace') {
+    // A painted chimney-piece with a slate hearth, a wooden mantel, logs in the grate and candles on top.
+    // The flames are drawn separately (FireplaceFlames), so they can flicker and be put out.
+    const F = FLOOR_Y, surround = tint('surround', '#e3d9c6'), mantel = tint('mantel', '#7d5d45'), soot = '#1f1b18';
+    box([4.2, 0.15, 1.6], tint('hearth', '#5b5b58'), [0, F + 0.075, 0.8], 'ceramic', 0.02);
+    for (const side of [-1, 1]) {
+      box([0.85, 2.0, 0.8], surround, [side * 1.375, F + 1.15, 0.4], 'ceramic', 0.02);
+      box([0.6, 1.9, 0.06], tint('surround', '#d8ccb5'), [side * 1.375, F + 1.15, 0.82], 'ceramic', 0.015);
+    }
+    box([3.6, 0.95, 0.8], surround, [0, F + 2.625, 0.4], 'ceramic', 0.02);
+    box([3.3, 0.6, 0.06], tint('surround', '#d8ccb5'), [0, F + 2.6, 0.82], 'ceramic', 0.015);
+    box([4.0, 0.14, 1.0], mantel, [0, F + 3.17, 0.5], 'wood', 0.03);
+    // The firebox: a sooty back, cheeks and roof.
+    box([1.9, 2.0, 0.1], soot, [0, F + 1.15, 0.05], 'ceramic', 0.005);
+    for (const side of [-1, 1]) box([0.05, 2.0, 0.72], '#2a2420', [side * 0.93, F + 1.15, 0.42], 'ceramic', 0.005, [0, side * -0.18, 0]);
+    box([1.9, 0.05, 0.75], soot, [0, F + 2.13, 0.42], 'ceramic', 0.005);
+    box([1.75, 0.04, 0.7], '#141210', [0, F + 0.17, 0.45], 'ceramic', 0.005);
+    // A cast-iron basket grate holding the logs.
+    for (const x of [-0.6, 0.6]) box([0.06, 0.22, 0.6], '#2d2f2e', [x, F + 0.28, 0.45], 'metal', 0.01);
+    for (const z of [0.2, 0.45, 0.7]) box([1.3, 0.04, 0.04], '#2d2f2e', [0, F + 0.3, z], 'metal', 0.01);
+    box([1.3, 0.25, 0.04], '#2d2f2e', [0, F + 0.4, 0.74], 'metal', 0.01);
+    for (const [x, y, z, yaw, length] of [[-0.12, 0.42, 0.5, 0.25, 1.15], [0.18, 0.42, 0.38, -0.2, 1.05], [0.02, 0.56, 0.44, 0.05, 1.0]] as [number, number, number, number, number][]) {
+      cylinder(0.1, 0.11, length, '#5a3c26', [x, F + y, z], 'wood', [0, yaw, Math.PI / 2]);
+      for (const end of [-1, 1]) add(new THREE.CircleGeometry(0.1, 14), '#b08860', [x + end * Math.cos(yaw) * length / 2, F + y, z - end * Math.sin(yaw) * length / 2], 'wood', [0, yaw + end * Math.PI / 2, 0]);
+    }
+    // On the mantel: a pair of candlesticks and a small vase.
+    for (const x of [-1.55, -1.3]) {
+      cylinder(0.07, 0.09, 0.05, '#c9b27a', [x, F + 3.265, 0.55], 'metal');
+      cylinder(0.035, 0.035, 0.26, '#c9b27a', [x, F + 3.4, 0.55], 'metal');
+      cylinder(0.045, 0.045, x < -1.4 ? 0.55 : 0.4, tint('candles', '#efe3c4'), [x, F + 3.53 + (x < -1.4 ? 0.275 : 0.2), 0.55], 'ceramic');
+    }
+    add(new THREE.LatheGeometry([[0.0001, 0], [0.12, 0], [0.17, 0.12], [0.12, 0.32], [0.07, 0.42], [0.09, 0.48]].map(([r, y]) => new THREE.Vector2(r, y)), 20), '#4c7c78', [1.35, F + 3.24, 0.5], 'ceramic');
+    for (const [dx, dz, lean] of [[0, 0, 0], [0.04, 0.03, 0.25], [-0.04, -0.02, -0.3]]) cylinder(0.008, 0.008, 0.55, '#6f7956', [1.35 + dx + lean * 0.25, F + 3.95, 0.5 + dz], 'leaf', [0, 0, lean]);
+  } else if (corner === 'tv-stand') {
+    // A low media unit with a flat-screen television, a games console in the open middle and a controller.
+    const F = FLOOR_Y, wood = tint('wood', '#9c7652'), face = tint('wood', '#a8825d'), tv = tint('tv', '#2b2d30'), console = tint('console', '#e8e4dc');
+    for (const x of [-1.85, 1.85]) for (const z of [0.15, 0.85]) cylinder(0.04, 0.03, 0.25, '#3b3a37', [x, F + 0.125, z], 'metal');
+    for (const y of [0.29, 1.31]) box([4.0, 0.08, 1.0], wood, [0, F + y, 0.5], 'wood', 0.02);
+    for (const x of [-1.96, 1.96]) box([0.08, 1.0, 1.0], wood, [x, F + 0.8, 0.5], 'wood', 0.015);
+    box([3.9, 1.0, 0.04], tint('wood', '#7f5f42'), [0, F + 0.8, 0.03], 'wood', 0.005);
+    for (const x of [-0.65, 0.65]) box([0.06, 1.0, 0.96], wood, [x, F + 0.8, 0.5], 'wood', 0.01);
+    for (const side of [-1, 1]) {
+      // Slatted doors either side.
+      box([1.24, 0.96, 0.03], face, [side * 1.3, F + 0.8, 0.985], 'wood', 0.01);
+      for (let slat = 0; slat < 9; slat++) box([0.025, 0.9, 0.02], tint('wood', '#8b6a4b'), [side * 1.3 - 0.52 + slat * 0.13, F + 0.8, 1.005], 'wood', 0.005);
+    }
+    box([0.9, 0.17, 0.62], console, [0, F + 0.415, 0.52], 'ceramic', 0.04);
+    box([0.5, 0.012, 0.012], '#5ab0d8', [0, F + 0.44, 0.835], 'shade', 0.004);
+    for (let index = 0; index < 4; index++) box([0.04, 0.55, 0.4], ['#a76f57', '#5f7285', '#c39a3e', '#65765d'][index], [-0.55 + 0.03 + index * 0.05, F + 0.61, 0.5], 'fabric', 0.006);
+    box([0.42, 0.06, 0.24], console, [1.15, F + 1.38, 0.72], 'ceramic', 0.03, [0, 0.3, 0]);
+    // The television on its foot.
+    box([0.95, 0.04, 0.36], tv, [0, F + 1.37, 0.45], 'metal', 0.015);
+    box([0.14, 0.32, 0.06], tv, [0, F + 1.53, 0.4], 'metal', 0.01);
+    box([3.0, 1.72, 0.08], tv, [0, F + 2.5, 0.42], 'metal', 0.02);
+    box([2.9, 1.62, 0.01], '#141922', [0, F + 2.5, 0.466], 'ceramic', 0.003);
+  } else if (corner === 'beanbag') {
+    // A slouched beanbag (90 cm across) with a dent where someone has been sitting.
+    const F = FLOOR_Y, fabric = tint('fabric', '#c39a3e');
+    const profile: [number, number][] = [[0.0001, 0], [0.95, 0], [1.1, 0.12], [1.17, 0.42], [1.08, 0.78], [0.82, 1.02], [0.45, 1.06], [0.15, 0.92], [0.0001, 0.9]];
+    const lathe = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 40, 0, Math.PI * 2);
+    // The back rises, the front slumps and the seat is pressed in, so it reads as a seat.
+    const slouch = (x: number, y: number, z: number): Vector => {
+      const back = THREE.MathUtils.clamp(-z / 1.1, -1, 1);
+      const dent = Math.exp(-(x * x + (z - 0.25) ** 2) / 0.3) * THREE.MathUtils.smoothstep(y, 0.45, 1.0) * 0.42;
+      return [x * 1.04, Math.max(0, y * (1 + back * 0.5) - dent), z * (1 + Math.max(0, -back) * 0.08)];
+    };
+    const position = lathe.getAttribute('position');
+    for (let index = 0; index < position.count; index++) position.setXYZ(index, ...slouch(position.getX(index), position.getY(index), position.getZ(index)));
+    lathe.computeVertexNormals();
+    add(lathe, fabric, [0, F, 0], 'fabric');
+    for (let seam = 0; seam < 6; seam++) {
+      const angle = seam * Math.PI / 3;
+      const points = profile.slice(1, 7).map(([r, y]) => {
+        const [x, height, z] = slouch(Math.sin(angle) * (r + 0.008), y, Math.cos(angle) * (r + 0.008));
+        return [x, F + height, z] as Vector;
+      });
+      tube(points, 0.012, tint('seam', '#a5802f'), 'fabric');
+    }
   } else {
     // A mid-century sideboard with a record player, a pair of speakers and records leaning on the wall.
     const F = FLOOR_Y, wood = tint('wood', '#8a5f3f'), face = tint('wood', '#93684a'), speakers = tint('speakers', '#3b3a37');
@@ -424,16 +519,19 @@ function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null
     const seeThrough = opacity.current < 1;
     root.traverse(object => {
       if (!(object instanceof THREE.Mesh)) return;
-      const material = object.material as THREE.MeshStandardMaterial;
-      if (material.transparent !== seeThrough) { material.transparent = seeThrough; material.needsUpdate = true; }
-      material.opacity = opacity.current;
+      const material = object.material as THREE.Material;
+      // Scaled from each material's own opacity, so the fire's see-through flames keep theirs.
+      const base = (material.userData.stepAside ??= { opacity: material.opacity, transparent: material.transparent }) as { opacity: number; transparent: boolean };
+      const transparent = base.transparent || seeThrough;
+      if (material.transparent !== transparent) { material.transparent = transparent; material.needsUpdate = true; }
+      material.opacity = base.opacity * opacity.current;
     });
     // Keep drawing until the fade settles; this frame's change also needs drawing once it has.
     invalidate();
   });
 }
 
-function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours, focus }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>>; focus?: number | null }) {
+function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours, focus, lit, onToggle }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>>; focus?: number | null; lit?: boolean; onToggle?: () => void }) {
   const colourKey = JSON.stringify(colours ?? {});
   // colourKey stands for `colours`, so a new object with the same colours doesn't rebuild the model.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -445,8 +543,89 @@ function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42
   return <group ref={group} position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
       side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? glow : 0} />
-  </mesh>)}</group>;
+  </mesh>)}
+    {lit && <FireplaceFlames />}
+    {onToggle && <FireSwitch lit={!!lit} onToggle={onToggle} />}
+  </group>;
 }
+
+/** Clicking the firebox lights the fire or puts it out, for whoever is looking at the room. */
+function FireSwitch({ lit, onToggle }: { lit: boolean; onToggle: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => () => { if (hovered) document.body.style.cursor = ''; }, [hovered]);
+  return <mesh position={[0, FLOOR_Y + 1.15, 0.6]} name={lit ? 'put out the fire' : 'light the fire'}
+    onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); if (event.delta < 10) onToggle(); }}
+    onPointerOver={event => { event.stopPropagation(); setHovered(true); document.body.style.cursor = 'pointer'; }}
+    onPointerOut={() => { setHovered(false); document.body.style.cursor = ''; }}>
+    <boxGeometry args={[1.9, 2.0, 0.8]} /><meshBasicMaterial visible={false} />
+  </mesh>;
+}
+
+/** The fire's tongues, in the fireplace's own (corner) units: x, height, z, radius, and a phase so they don't move together. */
+const FLAMES: [number, number, number, number, number][] = [
+  [-0.32, 0.62, 0.48, 0.17, 0], [0.02, 0.9, 0.42, 0.22, 1.7], [0.3, 0.7, 0.5, 0.17, 3.1], [-0.12, 0.5, 0.58, 0.14, 4.4], [0.18, 0.45, 0.6, 0.13, 5.6],
+];
+const FLAME_BASE = FLOOR_Y + 0.5;
+/** A soft-tipped flame: a cone narrowed towards its top and rounded at the base. */
+export function flameGeometry() {
+  const profile = Array.from({ length: 9 }, (_, index) => {
+    const t = index / 8;
+    return new THREE.Vector2(Math.max(0.0001, Math.sin(Math.PI * Math.min(1, t * 1.6 + 0.08) ** 0.6) * (1 - t) ** 0.9), t);
+  });
+  return new THREE.LatheGeometry(profile, 14);
+}
+/** Flames for the thumbnail and the room: an outer orange and a brighter yellow core in each tongue. */
+export function flameMeshes(geometry: THREE.BufferGeometry) {
+  return FLAMES.flatMap(([x, height, z, radius], index) => [
+    { key: `outer-${index}`, geometry, colour: '#ff7a1f', position: [x, FLAME_BASE, z] as Vector, scale: [radius, height, radius] as Vector, opacity: 0.85 },
+    { key: `core-${index}`, geometry, colour: '#ffd36b', position: [x, FLAME_BASE, z + 0.03] as Vector, scale: [radius * 0.55, height * 0.6, radius * 0.55] as Vector, opacity: 0.95 },
+  ]);
+}
+
+/** The flames and embers of a lit fire, flickering unless the viewer prefers less motion. */
+function FireplaceFlames() {
+  const geometry = useMemo(() => flameGeometry(), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  const meshes = useMemo(() => flameMeshes(geometry), [geometry]);
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const invalidate = useThree(state => state.invalidate);
+  const still = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
+  useEffect(() => { invalidate(); }, [invalidate]);
+  useFrame(({ clock }) => {
+    if (still) return;
+    const time = clock.elapsedTime;
+    meshes.forEach((mesh, index) => {
+      const flame = refs.current[index];
+      if (!flame) return;
+      const phase = FLAMES[Math.floor(index / 2)][4];
+      const flicker = 1 + Math.sin(time * 7.3 + phase) * 0.12 + Math.sin(time * 13.1 + phase * 2.3) * 0.07;
+      flame.scale.set(mesh.scale[0] * (1 - (flicker - 1) * 0.5), mesh.scale[1] * flicker, mesh.scale[2]);
+      flame.rotation.z = Math.sin(time * 3.1 + phase) * 0.08;
+    });
+    invalidate();
+  });
+  return <group name="fire">
+    <mesh position={[0, FLOOR_Y + 0.2, 0.45]} raycast={() => {}}><boxGeometry args={[1.2, 0.05, 0.5]} /><meshBasicMaterial color="#ff5a1a" toneMapped={false} /></mesh>
+    {meshes.map((mesh, index) => <mesh key={mesh.key} ref={flame => { refs.current[index] = flame; }} geometry={mesh.geometry} position={mesh.position} scale={mesh.scale} raycast={() => {}}>
+      <meshBasicMaterial color={mesh.colour} transparent opacity={mesh.opacity} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+    </mesh>)}
+  </group>;
+}
+
+/** The fire's warm light, flickering with the flames, in room coordinates. */
+function Firelight({ position, lit }: { position: Vector; lit: boolean }) {
+  const light = useRef<THREE.PointLight>(null);
+  const still = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
+  useFrame(({ clock }) => {
+    if (!light.current) return;
+    if (!lit || still) { light.current.intensity = lit ? FIRE_LIGHT : 0; return; }
+    const time = clock.elapsedTime;
+    light.current.intensity = FIRE_LIGHT * (1 + Math.sin(time * 9.7) * 0.08 + Math.sin(time * 15.3 + 1.1) * 0.06);
+  });
+  // Always mounted, so lighting or putting out the fire doesn't change the scene's light count (and recompile every material).
+  return <pointLight ref={light} position={position} color="#ff9a4a" intensity={lit ? FIRE_LIGHT : 0} distance={16} decay={2} />;
+}
+const FIRE_LIGHT = 14;
 
 export function rugTexture(colours: Record<'base' | 'pattern' | 'border', string>) {
   const tint = partTint('rug', colours);
@@ -491,7 +670,13 @@ const CONTACTS: Partial<Record<Kind, { offset: [number, number]; scale?: number;
   desk: { offset: [0, 1.0], size: [11.0, 8.2], opacity: 0.3, lift: 0.022 },
   pouffe: { offset: [0, 0], size: [5.0, 5.0], opacity: 0.45, lift: 0.022 },
   sideboard: { offset: [0, 0.55], size: [12.6, 4.6], opacity: 0.35 },
+  bed: { offset: [0, 2.9], size: [15.2, 21.4], opacity: 0.32 },
+  fireplace: { offset: [0, 0.5], size: [14.0, 4.2], opacity: 0.3 },
+  'tv-stand': { offset: [0, 0.5], size: [14.6, 4.4], opacity: 0.3 },
+  beanbag: { offset: [0, 0], size: [8.6, 8.6], opacity: 0.45, lift: 0.022 },
 };
+/** Each lit fire adds a real light too; past this, fires only glow. */
+const FIRELIT = 2;
 /** Each lamp adds a real light; more than two would cost every frame, so the rest only glow. */
 const LIT_LAMPS = 2;
 
@@ -505,6 +690,11 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
   const standing = design.furniture.filter(piece => piece.kind !== 'rug');
   const lamps = standing.filter(piece => piece.kind === 'lamp');
+  // Anyone looking at the room can light a fire or put it out; that lasts until the owner changes the saved setting.
+  const [fires, setFires] = useState<Record<string, boolean>>({});
+  const fireKey = (piece: FurniturePiece) => `${piece.id}:${fireLit(piece)}`;
+  const isLit = (piece: FurniturePiece) => fires[fireKey(piece)] ?? fireLit(piece);
+  const fireplaces = standing.filter(piece => piece.kind === 'fireplace');
   const contacts = standing.flatMap(piece => {
     const contact = CONTACTS[piece.kind as Kind];
     return contact ? [{ position: roomPoint(piece, contact.offset[0], contact.offset[1], contact.scale ?? FURNITURE_SCALE), size: contact.size, opacity: contact.opacity, lift: contact.lift, turn: piece.turn }] : [];
@@ -513,7 +703,12 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
     <RoomArchitecture daylight={daylight} design={design} />
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
     {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
-      scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})} />)}
+      scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})}
+      {...(piece.kind === 'fireplace' ? { lit: isLit(piece), onToggle: () => setFires(current => ({ ...current, [fireKey(piece)]: !isLit(piece) })) } : {})} />)}
+    {fireplaces.slice(0, FIRELIT).map(piece => {
+      const [x, z] = roomPoint(piece, 0, 1.1);
+      return <Firelight key={piece.id} position={[x, FLOOR_Y + 0.6 * FURNITURE_SCALE, z]} lit={isLit(piece)} />;
+    })}
     <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.flatMap(type => design.shelves[type] ?? [])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
       wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}
       sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10] }}

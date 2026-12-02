@@ -20,7 +20,8 @@ export const PATTERN_LABELS: Record<WallPattern, string> = { plain: 'Plain paint
 export type WallFinish = { paint: string; pattern: WallPattern };
 
 export type FurnitureKind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar' | 'rug'
-  | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard';
+  | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard'
+  | 'bed' | 'fireplace' | 'tv-stand' | 'beanbag';
 export type FurniturePiece = {
   id: string; kind: FurnitureKind;
   /** Floor position of the piece's origin. */
@@ -29,18 +30,23 @@ export type FurniturePiece = {
   turn: number;
   /** A colour for each of its parts (by part ID, see FURNITURE_CATALOGUE); the catalogue default for any not set. */
   colours?: Partial<Record<string, string>>;
+  /** Fireplaces only: false when the owner leaves the fire out. Absent means it's lit. */
+  lit?: false;
 };
 
-export type DecorKind = 'print' | 'square' | 'poster' | 'shelf';
+export type DecorKind = 'print' | 'square' | 'poster' | 'shelf' | 'clock';
+/** Decor that shows a cover from its owner's shelves. */
+export type PictureKind = Exclude<DecorKind, 'shelf' | 'clock'>;
+export const hasPicture = (kind: DecorKind): kind is PictureKind => kind !== 'shelf' && kind !== 'clock';
 export type DecorPiece = {
   id: string; kind: DecorKind; wall: WallId;
   /** Centre along the wall (u) and height of the centre above the floor (v). */
   u: number; v: number;
-  /** Frame or shelf colour; the catalogue default when absent. */
+  /** Frame, shelf or clock rim colour; the catalogue default when absent. */
   colour?: string;
   /**
    * The shelf item whose cover is shown, chosen by the room's owner. Absent, or no longer on
-   * their shelves, and a cover is chosen automatically. Floating shelves have no picture.
+   * their shelves, and a cover is chosen automatically. Floating shelves and clocks have no picture.
    */
   art?: string;
 };
@@ -108,7 +114,19 @@ export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
   sideboard: { label: 'Sideboard and record player', footprint: { x: [-5.95, 5.95], z: [0, 4.0] }, parts: [
     { id: 'wood', label: 'Sideboard', colour: '#8a5f3f' }, { id: 'turntable', label: 'Record player', colour: '#d8c9ad' },
     { id: 'speakers', label: 'Speakers', colour: '#3b3a37' }, { id: 'records', label: 'Records', colour: '#b27a6a' }] },
+  bed: { label: 'Double bed', footprint: { x: [-7.0, 7.0], z: [0, 20.2] }, parts: [
+    { id: 'bedding', label: 'Duvet', colour: '#d9cdb6' }, { id: 'frame', label: 'Headboard and frame', colour: '#5f7285' },
+    { id: 'pillows', label: 'Pillows', colour: '#efe8da' }, { id: 'throw', label: 'Throw', colour: '#a76f57' }] },
+  fireplace: { label: 'Fireplace', footprint: { x: [-7.35, 7.35], z: [0, 5.6] }, parts: [
+    { id: 'surround', label: 'Surround', colour: '#e3d9c6' }, { id: 'mantel', label: 'Mantel', colour: '#7d5d45' },
+    { id: 'hearth', label: 'Hearth', colour: '#5b5b58' }, { id: 'candles', label: 'Candles', colour: '#efe3c4' }] },
+  'tv-stand': { label: 'TV and console', footprint: { x: [-7.0, 7.0], z: [0, 3.5] }, parts: [
+    { id: 'wood', label: 'Cabinet', colour: '#9c7652' }, { id: 'tv', label: 'Television', colour: '#2b2d30' }, { id: 'console', label: 'Games console', colour: '#e8e4dc' }] },
+  beanbag: { label: 'Beanbag', radius: 3.9, footprint: { x: [-4.1, 4.1], z: [-4.1, 4.1] }, parts: [
+    { id: 'fabric', label: 'Fabric', colour: '#c39a3e' }, { id: 'seam', label: 'Seams', colour: '#a5802f' }] },
 };
+/** Whether a fireplace has its fire going, unless someone in the room has turned it on or off. */
+export const fireLit = (piece: Pick<FurniturePiece, 'kind' | 'lit'>) => piece.kind === 'fireplace' && piece.lit !== false;
 export const FURNITURE_KINDS = Object.keys(FURNITURE_CATALOGUE) as FurnitureKind[];
 export const MAX_FURNITURE = 30;
 
@@ -118,6 +136,7 @@ export const DECOR_CATALOGUE: Record<DecorKind, { label: string; size: [number, 
   square: { label: 'Square frame', size: [3.8, 3.8], part: 'Frame', colour: '#65584a' },
   poster: { label: 'Poster', size: [4.2, 6], part: 'Clips', colour: '#2f2a24' },
   shelf: { label: 'Floating shelf', size: [5.2, 2.4], part: 'Shelf', colour: '#8a6a4a' },
+  clock: { label: 'Wall clock', size: [2.6, 2.6], part: 'Rim', colour: '#556656' },
 };
 export const DECOR_KINDS = Object.keys(DECOR_CATALOGUE) as DecorKind[];
 export const MAX_DECOR = 20;
@@ -132,8 +151,8 @@ export const WINDOW_CURTAIN = 2.95;
 /** Half a shelving unit's width, and its depth from the back wall. */
 export const SHELF_HALF_WIDTH = 3.5;
 export const SHELF_FRONT = 1.45;
-/** How high each unit and what stands on it reach up the wall: the games unit's clock hangs above it. */
-export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 9.2, film: 5.6, music: 5.6 };
+/** How high each unit and what stands on it reach up the wall. */
+export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 5.6, film: 5.6, music: 5.6 };
 /** The hall behind the doorway extends this far either side of the door's centre. */
 const HALL_REACH = 6.5;
 /** How each unit is named in messages. */
@@ -162,6 +181,8 @@ export const DEFAULT_ROOM_DESIGN: RoomDesign & { shelves: Record<MediaType, numb
     { id: 'print-1', kind: 'print', wall: 'back', u: 6.0, v: 11.4 },
     { id: 'print-2', kind: 'print', wall: 'back', u: 9.6, v: 11.9 },
     { id: 'square-1', kind: 'square', wall: 'back', u: -5.4, v: 11.2 },
+    // The clock that used to come with the games unit, above its right end.
+    { id: 'clock-1', kind: 'clock', wall: 'back', u: MEDIA_UNITS.game.x + 2.2, v: 7.6 },
   ],
   furniture: [
     { id: 'rug', kind: 'rug', x: ARMCHAIR.x + 0.4, z: 6.4, turn: 0 },
@@ -604,7 +625,7 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each thing on the walls needs its own ID.';
     if (typeof kind !== 'string' || !(kind in DECOR_CATALOGUE) || !(WALL_IDS as unknown[]).includes(wall) || !finite(u, v)) return 'That wall decor isn’t valid.';
     if (colour !== undefined && !hex(colour)) return 'Choose a valid frame colour.';
-    if (art !== undefined && (typeof art !== 'string' || !ART_ID.test(art) || kind === 'shelf')) return 'That picture isn’t available.';
+    if (art !== undefined && (typeof art !== 'string' || !ART_ID.test(art) || !hasPicture(kind as DecorKind))) return 'That picture isn’t available.';
     const piece: DecorPiece = { id, kind: kind as DecorKind, wall: wall as WallId, u: u as number, v: v as number,
       ...(colour ? { colour: lower(colour) } : {}), ...(art ? { art } : {}) };
     const problem = decorProblem(design, piece);
@@ -613,10 +634,11 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
   }
   for (const item of furniture) {
     if (!isRecord(item)) return 'That furniture isn’t valid.';
-    const { id, kind, x, z, turn, colour, colours } = item;
+    const { id, kind, x, z, turn, colour, colours, lit } = item;
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each piece of furniture needs its own ID.';
     if (typeof kind !== 'string' || !(kind in FURNITURE_CATALOGUE)) return 'That furniture isn’t available.';
     if (!finite(x, z, turn)) return 'That furniture position isn’t valid.';
+    if (lit !== undefined && (typeof lit !== 'boolean' || kind !== 'fireplace')) return 'That furniture isn’t valid.';
     const parts = FURNITURE_CATALOGUE[kind as FurnitureKind].parts;
     // Before parts, a piece had one colour, for what is now its main part.
     const given: Record<string, unknown> = { ...(colour !== undefined ? { [parts[0].id]: colour } : {}), ...(isRecord(colours) ? colours : {}) };
@@ -627,7 +649,8 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
       const tone = lower(value), original = parts.find(entry => entry.id === part)!.colour;
       if (tone !== original) chosen[part] = tone;
     }
-    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number), ...(Object.keys(chosen).length ? { colours: chosen } : {}) };
+    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number),
+      ...(Object.keys(chosen).length ? { colours: chosen } : {}), ...(lit === false ? { lit: false as const } : {}) };
     const problem = placementProblem(piece, design);
     if (problem) return `${FURNITURE_CATALOGUE[piece.kind].label}: ${problem}`;
     ids.add(id); design = { ...design, furniture: [...design.furniture, piece] };

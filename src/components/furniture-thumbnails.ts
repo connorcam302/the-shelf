@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { FURNITURE_KINDS, type FurnitureKind } from '@/lib/room-design';
-import { furnitureModel, rugTexture } from './room-furnishings';
+import { flameGeometry, flameMeshes, furnitureModel, rugTexture } from './room-furnishings';
 
 /** Pictures of each piece of furniture, rendered once from the room's own models. */
 const WIDTH = 240, HEIGHT = 180;
@@ -47,6 +47,16 @@ function render(): Partial<Record<FurnitureKind, string>> {
           emissive: finish === 'shade' ? '#e0a052' : '#000000', emissiveIntensity: finish === 'shade' ? 0.42 : 0,
         });
         group.add(new THREE.Mesh(geometry, material)); disposables.push(geometry, material);
+      }
+      if (kind === 'fireplace') {
+        // The fire's picture shows it lit.
+        const flame = flameGeometry();
+        disposables.push(flame);
+        for (const { colour, position, scale, opacity } of flameMeshes(flame)) {
+          const material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+          const mesh = new THREE.Mesh(flame, material); mesh.position.set(...position); mesh.scale.set(...scale);
+          group.add(mesh); disposables.push(material);
+        }
       }
     }
     scene.add(group);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, FURNITURE_KINDS, addShelf, placedShelves, removeShelf, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
-  stepTurn, turnDegrees, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
+  stepTurn, turnDegrees, fireLit, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
 
 test('each part of a piece has its own colour; unset parts keep the original', () => {
   const chair = DEFAULT_ROOM_DESIGN.furniture.find(piece => piece.kind === 'armchair')!;
@@ -70,7 +70,15 @@ test('validation rejects bad shapes, colours, ids, kinds and patterns', () => {
 test('migration 017 saved the furnished room for members who had never saved one', () => {
   const sql = readFileSync(new URL('../../db/migrations/017_keep_existing_rooms.sql', import.meta.url), 'utf8');
   const design = JSON.parse(/'(\{.*\})'::jsonb/.exec(sql)![1]);
-  assert.deepEqual(parseRoomDesign(design), DEFAULT_ROOM_DESIGN);
+  // 017 predates the clock being decor; 021 hangs it where it was drawn.
+  assert.deepEqual(parseRoomDesign(design), { ...DEFAULT_ROOM_DESIGN, decor: DEFAULT_ROOM_DESIGN.decor.filter(piece => piece.kind !== 'clock') });
+});
+
+test('migration 021 hangs the clock where the default room has it, beside the games unit', () => {
+  const sql = readFileSync(new URL('../../db/migrations/021_wall_clock.sql', import.meta.url), 'utf8');
+  const clock = DEFAULT_ROOM_DESIGN.decor.find(piece => piece.kind === 'clock')!;
+  const [, right, up] = /'u', \(r\.design -> 'shelves' ->> 'game'\)::numeric \+ ([\d.]+),\s*'v', ([\d.]+)/.exec(sql)!;
+  assert.deepEqual([clock.id, clock.wall, clock.u - DEFAULT_ROOM_DESIGN.shelves.game, clock.v], ['clock-1', 'back', Number(right), Number(up)]);
 });
 
 test('personal rooms start empty, and shelves stand only once they are added', () => {
@@ -230,9 +238,24 @@ test('a frame keeps the picture its owner chose; shelves can’t have one', () =
   assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, decor: [{ id: 'shelf', kind: 'shelf', wall: 'back', u: 19, v: 14, art: 'outer-wilds' }] }), 'string');
 });
 
-test('film and music units leave the wall above them free lower down than the games unit with its clock', () => {
-  assert.equal(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.film, v: 8 }), null);
-  assert.match(decorProblem(DEFAULT_ROOM_DESIGN, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves.game, v: 8 }) ?? '', /games shelves/);
+test('every media unit leaves the wall above it free at the same height', () => {
+  const bare = { ...DEFAULT_ROOM_DESIGN, decor: [] };
+  for (const type of ['game', 'film', 'music'] as const) {
+    assert.equal(decorProblem(bare, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves[type], v: 8 }), null, type);
+    assert.match(decorProblem(bare, { id: 'x', kind: 'square', wall: 'back', u: DEFAULT_ROOM_DESIGN.shelves[type], v: 6 }) ?? '', /shelves/, type);
+  }
+});
+
+test('the clock is wall decor of its own: hung in the default room, movable, and with no picture', () => {
+  const clock = DEFAULT_ROOM_DESIGN.decor.find(piece => piece.kind === 'clock');
+  assert.ok(clock);
+  assert.equal(decorProblem(DEFAULT_ROOM_DESIGN, clock!), null);
+  const moved = placeDecor(DEFAULT_ROOM_DESIGN, { ...clock!, wall: 'left', u: 20, v: 12 });
+  assert.ok(typeof moved !== 'string', String(moved));
+  assert.ok(typeof parseRoomDesign(JSON.parse(JSON.stringify(moved))) !== 'string');
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, decor: [{ ...clock!, art: 'outer-wilds' }] }), 'string');
+  const spot = freeWallSpot(EMPTY_ROOM_DESIGN, 'back', 'clock');
+  assert.ok(spot);
 });
 
 test('every piece in the catalogue can be added to the default room and saved', () => {
@@ -243,4 +266,18 @@ test('every piece in the catalogue can be added to the default room and saved', 
     assert.ok(typeof placed !== 'string', `${kind}: ${placed}`);
     assert.ok(typeof parseRoomDesign(placed) !== 'string', kind);
   }
+});
+
+test('a fireplace can be left unlit; only fireplaces take the setting', () => {
+  const fire = { id: 'fire', kind: 'fireplace', x: 20, z: 12, turn: 0 };
+  const lit = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: true }] });
+  assert.ok(typeof lit !== 'string', String(lit));
+  assert.equal(lit.furniture[0].lit, undefined, 'lit is the default, so it isn’t stored');
+  assert.equal(fireLit(lit.furniture[0]), true);
+  const out = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: false }] });
+  assert.ok(typeof out !== 'string', String(out));
+  assert.equal(out.furniture[0].lit, false);
+  assert.equal(fireLit(out.furniture[0]), false);
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: 'yes' }] }), 'string');
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ id: 'bed', kind: 'bed', x: 20, z: 2, turn: 0, lit: false }] }), 'string');
 });
