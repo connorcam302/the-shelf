@@ -1,9 +1,9 @@
 import 'server-only';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { artworkAssets, shelfItems } from '@/db/schema';
 import { artworkUrls, type ArtworkVariant, type StoredArtwork } from '@/lib/artwork';
 import { ClubDataError } from './club-repository';
-import { withActor, type ActorTransaction } from './database';
+import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 
 export type ArtworkAsset = {
   id: string; storageKey: string; width: number; height: number;
@@ -48,6 +48,15 @@ export async function canActorReadArtwork(actorId: string, storageKey: string): 
     const rows = await transaction.select({ id: artworkAssets.id }).from(artworkAssets)
       .where(eq(artworkAssets.storageKey, storageKey)).limit(1);
     return rows.length > 0;
+  });
+}
+
+/** Whether this stored image is on anyone's shelf, so anyone visiting that room by its link may see it (020). */
+export async function isArtworkPublic(storageKey: string): Promise<boolean> {
+  return getDatabase().transaction(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows } = await transaction.execute<{ visible: boolean }>(sql`SELECT game_shelf_private.artwork_public(${storageKey}) AS visible`);
+    return !!rows[0]?.visible;
   });
 }
 

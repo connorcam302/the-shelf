@@ -138,7 +138,7 @@ function CancelDraw({ draw }: { draw: DrawView }) {
 
 /** The open draw: who's in, joining, the invite link, and (for the organizer) starting it. */
 function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
-  const { preview, members, meId, setJoined, runDraw, isOrganizer, busy, shelves, minShelfItems } = useClub();
+  const { preview, members, meId, setJoined, runDraw, isOrganizer, busy, shelves, minShelfItems, myRoomHref } = useClub();
   const [notice, setNotice] = useState('');
   const [confirmStart, setConfirmStart] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -177,7 +177,7 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
           <button type="button" className="text-button" onClick={() => setConfirmStart(false)}>Not yet</button></span>
         : <button className="button primary" disabled={!canStart || busy} onClick={() => setConfirmStart(true)}>Start the draw…</button>)}
     </div>
-    {!joined && ownCount < minShelfItems && <p className="draw-hint">Put {minShelfItems - ownCount} more {minShelfItems - ownCount === 1 ? noun.one : noun.many} on your shelf in <Link href="/room">your room</Link> to join.</p>}
+    {!joined && ownCount < minShelfItems && <p className="draw-hint">Put {minShelfItems - ownCount} more {minShelfItems - ownCount === 1 ? noun.one : noun.many} on your shelf in <Link href={myRoomHref}>your room</Link> to join.</p>}
     {participants.length < 2 && <p className="draw-hint">It can start once two people are in.</p>}
     {joined && !isOrganizer && <p className="draw-hint">The organizer starts it when everyone’s in. You’ll see your {noun.one} next time you visit. You’ll stay in for the next {unit.label.toLowerCase()} draw too, unless you leave.</p>}
     {shortMembers.length > 0 && <p className="draw-hint">{shortMembers.map(member => member.id === meId ? 'You have' : `${member.name} has`).join(', ')} fewer than {draw.perMember}, so the rest is shared out among the others.</p>}
@@ -204,7 +204,7 @@ function NewDraw({ type }: { type: MediaType }) {
 }
 
 export default function DrawsPage() {
-  const { preview, draws, mediaType, changeMediaType, meId, isOrganizer, snapshot } = useClub();
+  const { preview, draws, mediaType, changeMediaType, meId, isOrganizer, snapshot, myRoomHref } = useClub();
   const joinTarget = useJoinTarget();
   const invitedType = joinTarget ? MEDIA_TYPES.find(type => draws[type].openId === joinTarget) ?? null : null;
   // A shared link opens on its draw.
@@ -229,7 +229,7 @@ export default function DrawsPage() {
         : isOrganizer
           ? <NewDraw type={mediaType} />
           : !draw.assignment && <div className="draw-empty"><h3>No {unit.label.toLowerCase()} draw right now</h3>
-            <p>When the organizer opens one, they’ll share a link. Meanwhile, keep your {noun.one} shelf full in <Link href="/room">your room</Link>.</p></div>}
+            <p>When the organizer opens one, they’ll share a link. Meanwhile, keep your {noun.one} shelf full in <Link href={myRoomHref}>your room</Link>.</p></div>}
       {draw.status === 'drawn' && !draw.assignment && draw.started && !preview && <p className="draw-hint">You weren’t in the last {unit.label.toLowerCase()} draw{draw.started.drawnAt ? `, started ${formatDay(draw.started.drawnAt)}` : ''}.</p>}
     </div>
   </section>;

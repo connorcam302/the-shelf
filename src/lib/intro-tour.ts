@@ -4,7 +4,8 @@ import { MEDIA_TYPES, type MediaType } from './media';
  * The intro walkthrough a new member sees on first entering the club: a short, guided
  * setup that walks them through the room and does each step for real as they go.
  *
- * Steps that happen in a different place in the room name that place's route; the tour
+ * Steps that happen in a different place in the room name that place's route ('/room' meaning
+ * your own room's address); the tour
  * walks there. Panels (Draws, Members) open over the room through `openPanel`.
  */
 export const INTRO_STEPS = [

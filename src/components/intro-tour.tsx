@@ -19,7 +19,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { snapshot, preview, meId, shelves, draws, rooms, minShelfItems, busy, setJoined, setMessage, openPanel, setPanel, panel, showForm, setShowForm,
-    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, addShelfToRoom, myRoom } = useClub();
+    editingDesign, setEditingDesign, inspectedId, changeMediaType, setAtShelf, finishIntro, addShelfToRoom, myRoom, myRoomHref } = useClub();
   const [step, setStep] = useState(() => {
     try { return parseIntroStep(sessionStorage.getItem(introStepKey(meId))); } catch { return 0; }
   });
@@ -57,7 +57,9 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
     const target = INTRO_STEPS[next];
     setShowForm(false); setPanel(null);
     // Only genuinely different places navigate; the room stays put for everything else.
-    if (target.place && pathname !== target.place) router.push(target.place);
+    // '/room' is your own room, at its shareable address.
+    const place = target.place === '/room' ? myRoomHref : target.place;
+    if (place && pathname !== place) router.push(place);
     moved.current = true;
     setCollapsed(false);
     setStep(next);
@@ -72,7 +74,7 @@ export default function IntroTour({ onClose }: { onClose: () => void }) {
   async function startAdding(type: MediaType) {
     // A shelf has to be in the room before you can fill it.
     if (!await addShelfToRoom(type)) return;
-    if (pathname !== '/room') router.push('/room');
+    if (pathname !== myRoomHref) router.push(myRoomHref);
     changeMediaType(type);
     setAtShelf(true);
     setShowForm(true);
