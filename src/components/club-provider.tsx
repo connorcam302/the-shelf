@@ -18,6 +18,8 @@ export type RecommendationDraft = { title: string; creator: string; catalogGame:
   catalogItem: CatalogItem | null; platforms: string[]; hours: string; note: string; coverFile: File | null };
 const emptyDraft = (type: MediaType = 'game'): RecommendationDraft => ({ title: '', creator: '', catalogGame: null, catalogItem: null, platforms: ['PC'], hours: type === 'game' ? '10' : type === 'film' ? '120' : '45', note: '', coverFile: null });
 type RemovedNomination = { game: Game; index: number };
+/** A short-lived message over the room. `undo` offers to put back the item just taken off the shelf. */
+export type Notice = { id: number; text: string; undo?: boolean };
 
 /**
  * preview: the unconfigured development server; fictional members, saved in this browser.
@@ -53,7 +55,7 @@ export type DrawView = {
 type LocalDraw = { participantIds: string[]; perMember: number; pickIds: string[]; status: 'open' | 'drawn'; assignments: Assignment[] };
 type LocalState = {
   /** 2 since rooms start empty (017); a version 1 save with no design had the furnished room. */
-  roomsVersion: 1 | 2; games: Game[]; removedNominations: RemovedNomination[];
+  roomsVersion: 1 | 2; games: Game[];
   draws: Record<MediaType, LocalDraw>; progress: Partial<Record<MediaType, string>>; notes: Partial<Record<MediaType, string[]>>;
   consumed: Partial<Record<MediaType, string[]>>; unwrapped: Partial<Record<MediaType, boolean>>; design: RoomDesign | null;
 };
@@ -123,13 +125,21 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [sceneInsets, setSceneInsets] = useState<readonly [number, number, number, number] | null>(null);
   /** In a member's room, whether the camera has gone up to a shelf; rooms open on the whole room. */
   const [atShelf, setAtShelf] = useState(false);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeId = useRef(0);
+  /** Shows a notice, replacing any already showing; an empty text clears it. */
+  const setMessage = useCallback((text: string, options?: { undo?: boolean }) => {
+    setNotice(text ? { id: ++noticeId.current, text, undo: options?.undo } : null);
+  }, []);
   /** Rooms of people outside the club (or anyone's, signed out), from their shareable links' pages. */
   const [visits, setVisits] = useState<Record<string, PublicRoom>>({});
   const addVisit = useCallback((room: PublicRoom) => setVisits(previous => previous[room.owner.id] === room ? previous : { ...previous, [room.owner.id]: room }), []);
   const draft = drafts[mediaType] ?? emptyDraft(mediaType);
   const setDraft = (update: React.SetStateAction<RecommendationDraft>) => setDrafts(previous => ({ ...previous, [mediaType]: typeof update === 'function' ? update(previous[mediaType] ?? emptyDraft(mediaType)) : update }));
-  const [removedNominations, setRemovedNominations] = useState<RemovedNomination[]>([]);
+  /** The item just taken off the shelf, while its Undo notice is showing. */
+  const [removedNomination, setRemovedNomination] = useState<RemovedNomination | null>(null);
+  // Undo lasts as long as its notice: once that times out, is dismissed or is replaced, the removal stands.
+  useEffect(() => { if (!notice?.undo) setRemovedNomination(null); }, [notice]);
   const [ready, setReady] = useState(false);
   const [webgl, setWebgl] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -224,7 +234,6 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
           if (Array.isArray(state.games) && state.games.length && state.games.every(g => typeof g.id === 'string' && typeof g.title === 'string' && Array.isArray(g.platforms))) {
             const games = state.roomsVersion ? state.games : upgradeMediaCollection(upgradeDemoGames(state.games, state.seedVersion), state.collectionSeedVersion);
             setLocalCollection(games);
-            setRemovedNominations(Array.isArray(state.removedNominations) ? state.removedNominations.filter(item => item.game?.contributorId === PREVIEW_ID && typeof item.game.id === 'string' && Array.isArray(item.game.platforms)) : []);
             if (state.roomsVersion && state.draws && MEDIA_TYPES.every(type => Array.isArray(state.draws![type]?.pickIds))) {
               setLocalDraws(state.draws); setLocalProgress(state.progress ?? {}); setLocalNotes(state.notes ?? {});
               setLocalConsumed(state.consumed ?? {}); setLocalUnwrapped(state.unwrapped ?? {});
@@ -262,11 +271,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   useEffect(() => {
     if (!ready || !preview) return;
-    const state: LocalState = { roomsVersion: 2, games: localCollection, removedNominations, draws: localDraws, progress: localProgress,
+    const state: LocalState = { roomsVersion: 2, games: localCollection, draws: localDraws, progress: localProgress,
       notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign };
     try { localStorage.setItem(storageKey, JSON.stringify(state)); }
     catch { setMessage('Your browser storage is full. These changes are available for this session only.'); }
-  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, removedNominations, ready, storageKey, preview]);
+  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, ready, storageKey, preview]);
 
   // Unwrapping is a per-device presentation choice; the assignment itself lives in PostgreSQL.
   const assignmentIds = (snapshot?.assignments ?? []).map(assignment => assignment.id).join();
@@ -363,7 +372,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (index < 0) return;
     const game = shelves[index];
     if (!localMode && !await send({ action: 'remove-item', itemId: id })) return;
-    setRemovedNominations(previous => [...previous, { game, index }]);
+    setRemovedNomination({ game, index });
     if (localMode) {
       const next = localCollection.filter(item => item.id !== id);
       setLocalCollection(next);
@@ -371,16 +380,16 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       if (localDraws[kind].participantIds.includes(PREVIEW_ID)) reselectLocal(kind, next);
     }
     setSelectedId(collection.find(item => item.id !== id && mediaTypeOf(item) === mediaType)?.id || '');
-    setMessage(`${game.title} was taken off your shelf. You can undo this below.`);
+    setMessage(`${game.title} was taken off your shelf.`, { undo: true });
   }
 
   async function undoRemoval(): Promise<boolean> {
-    const removed = removedNominations.at(-1);
+    const removed = removedNomination;
     if (!removed) return false;
     const kind = mediaTypeOf(removed.game);
     const mine = shelves.filter(item => item.contributorId === meId && mediaTypeOf(item) === kind);
     if (mine.some(game => normalizeTitle(game.title) === normalizeTitle(removed.game.title))) {
-      setMessage(`${removed.game.title} is already on your shelf. The original recommendation is still kept for Undo.`);
+      setMessage(`${removed.game.title} is already on your shelf.`);
       return false;
     }
     if (mine.length >= nominationLimit) {
@@ -399,7 +408,6 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       saved = await addRecommendation(input);
     }
     if (!saved) return false;
-    setRemovedNominations(previous => previous.slice(0, -1));
     setSelectedId(saved.id);
     setMediaType(kind);
     setMessage(`${removed.game.title} is back on your shelf.`);
@@ -547,9 +555,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
 
   return { mode, preview, solo, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
-    mediaType, changeMediaType, draft, setDraft, clearDraft, removedNominations, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
+    mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

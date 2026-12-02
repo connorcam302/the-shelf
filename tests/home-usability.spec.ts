@@ -72,20 +72,21 @@ test('retained uploaded artwork is submitted after the form is closed and reopen
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.find((g: { title: string }) => g.title === 'Artwork keeper')?.cover, key)).toMatch(/^data:image\/png;base64,/);
 });
 
-test('Undo restores a full nomination after reload and can recover multiple removals', async ({ page }) => {
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+test('Undo in the notice restores a full nomination, and the notice goes by itself', async ({ page }) => {
+  const details = page.getByRole('complementary', { name: 'Selected game details' });
+  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await expect(page.locator('.game-case')).toHaveCount(myGames.length - 1);
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').removedNominations?.length, key)).toBe(1);
-  await page.reload();
-  await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Outer Wilds was taken off your shelf.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Outer Wilds', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.find((g: { id: string }) => g.id === 'outer-wilds'), key)).toEqual(demoGames[0]);
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
-  await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
-  await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
-  await expect(page.locator('.game-case')).toHaveCount(myGames.length);
-  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
+  // Only the latest removal can be undone, and only while its notice shows.
+  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('.game-case')).toHaveCount(myGames.length - 1);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+  await expect(page.locator('.notification-body')).toHaveCount(0, { timeout: 15000 });
 });
 
 test('a completed draw locks joining, keeps your shelf editable and links to the saved game', async ({ page }) => {
@@ -112,13 +113,13 @@ test('phone recommendation link directs focus to details and controls meet touch
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
-test('Undo does not create a duplicate when a removed title has been nominated again', async ({ page }) => {
+test('Undo goes once something else is put on the shelf, so it cannot create a duplicate', async ({ page }) => {
   await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Add a game', exact: true }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Outer Wilds');
   await page.getByLabel('Why you love it').fill('A replacement recommendation.');
   await page.getByRole('button', { name: 'Put it on the shelf', exact: true }).click();
-  await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
-  await expect(page.getByText('Outer Wilds is already on your shelf. The original recommendation is still kept for Undo.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Outer Wilds is on your shelf.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.filter((g: { title: string }) => g.title === 'Outer Wilds').length, key)).toBe(1);
 });
