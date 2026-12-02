@@ -1073,7 +1073,9 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 .room-editor-hint { color: var(--muted); font-size: 12px; }
 .legend-note { font-weight: 400; color: var(--muted); }
 .room-editor-panel { display: grid; gap: 18px; }
-.room-plan .plan-door { fill: oklch(60% .03 70 / .12); stroke: oklch(45% .03 70); stroke-width: .1; stroke-dasharray: .4 .3; }
+.room-plan .plan-door { cursor: ew-resize; outline: none; }
+.room-plan .plan-door rect { fill: oklch(60% .03 70 / .12); stroke: oklch(45% .03 70); stroke-width: .1; stroke-dasharray: .4 .3; }
+.room-plan .plan-door.selected rect, .room-plan .plan-door:focus-visible rect { stroke: var(--green); stroke-width: .32; stroke-dasharray: none; }
 .room-plan .plan-shelf { cursor: ew-resize; outline: none; }
 .room-plan .plan-shelf rect { fill: oklch(52% .05 60); stroke: oklch(30% .03 60); stroke-width: .14; }
 .room-plan .plan-shelf.selected rect, .room-plan .plan-shelf:focus-visible rect { stroke: var(--green); stroke-width: .42; }
