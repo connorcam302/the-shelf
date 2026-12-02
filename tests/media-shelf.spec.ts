@@ -89,7 +89,7 @@ test('film and music drafts stay separate, save correctly, and survive a reload'
   await page.getByRole('button', { name: 'Select My album', exact: true }).click();
   await expect(page.locator('.game-meta')).toContainText('43 min');
   await page.getByRole('button', { name: 'Take off shelf', exact: true }).click();
-  await page.getByRole('button', { name: 'Undo removal', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'My album', exact: true })).toBeVisible();
   await units.getByRole('button', { name: /^Films/ }).click();
   await expect(page.getByRole('button', { name: 'Select My film', exact: true })).toBeVisible();

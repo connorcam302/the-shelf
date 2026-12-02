@@ -8,6 +8,7 @@ import { revealShownKey, useClub } from './club-provider';
 import RoomWorld from './room-world';
 import AccountControl from './account-control';
 import IntroTour from './intro-tour';
+import NoticeToast from './notice-toast';
 import { PANEL_CONTENT, PanelLink } from './room-panels';
 import { MEDIA_TYPES, MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
@@ -48,7 +49,7 @@ function GateOverRoom({ children }: { children: ReactNode }) {
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwner, roomOwnerId, myRoomHref, editingDesign, introDone, ready, myRoom } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, setMessage, user, draft, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwner, roomOwnerId, myRoomHref, editingDesign, introDone, ready, myRoom } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
@@ -155,9 +156,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
         <Overlay />
       </section>}
 
-      {removedNominations.length > 0 && <div className="removal-recovery"><p><strong>{removedNominations.at(-1)!.game.title}</strong> was taken off your shelf.</p><button id="undo-removal-button" className="button secondary" disabled={busy} onClick={async () => { if (await undoRemoval()) requestAnimationFrame(() => document.querySelector<HTMLElement>('.game-case[tabindex="0"], #add-game-button')?.focus({ preventScroll: true })); }}>Undo removal</button></div>}
-
-      <div className={`notification ${message ? 'visible' : ''}`} role="status" aria-live="polite">{message && <><span>{message}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setMessage('')}><X size={17} /></button></>}</div>
+      <NoticeToast />
     </main>
     {tourOpen && ready && !solo && <IntroTour onClose={() => setTourOpen(false)} />}
     <footer className="site-footer"><span>The Shelf · Games, films & music</span></footer>

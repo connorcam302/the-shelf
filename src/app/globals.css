@@ -251,8 +251,12 @@ input.join-code-input { min-height: 44px; width: 100%; max-width: 12em; padding:
 .join-code-field { display: grid; gap: 6px; }
 .join-code-field label { font-weight: 600; }
 .notification { max-width: 75ch; }
-.notification.visible { display: flex; align-items: center; gap: 16px; margin-block: 24px; padding-block: 12px; border-top: 1px solid var(--line); color: var(--ink); font-size: 13px; }
-.notification > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification.visible { margin-block: 24px; padding-block: 12px; border-top: 1px solid var(--line); color: var(--ink); font-size: 13px; }
+.notification-body { display: flex; align-items: center; gap: 12px; }
+.notification-body > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification .notification-action { padding-inline: 12px; border-radius: 4px; font-size: 13px; font-weight: 600; }
+.notification .notification-action:hover:not(:disabled) { background: var(--sage); text-decoration: none; }
+.notification .icon-button { margin-right: -8px; color: var(--muted); }
 .notification .icon-button:hover { color: var(--green); }
 .sr-only, .skip-link:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .skip-link:focus { position: fixed; top: 10px; left: 10px; z-index: 20; background: var(--green); color: var(--paper); padding: 12px; border-radius: 4px; }
@@ -383,8 +387,6 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .recommendation-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .recommendation-link svg { flex-shrink: 0; }
 #selected-game-details { scroll-margin-top: 24px; }
-.removal-recovery { margin-block: 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-block: 1px solid var(--line); padding-block: 16px; }
-.removal-recovery p { flex: 1; min-width: min(250px, 100%); font-size: 13px; overflow-wrap: anywhere; }
 .draft-cover { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
 .draft-cover .text-button { display: block; }
 .discard-draft { align-self: flex-start; }
@@ -519,9 +521,10 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .room-shell .site-footer { position: absolute; bottom: 18px; left: 28px; z-index: 4; padding: 0; border: 0; color: var(--on-backdrop); pointer-events: none; }
 .room-shell .demo-banner { position: absolute; right: 28px; bottom: 12px; z-index: 4; max-width: min(490px, 55%); padding: 8px 12px; margin: 0; background: var(--paper); color: var(--muted); border-radius: 6px; pointer-events: auto; font-size: 10px; }
 .room-shell .draw-state { position: absolute; left: 28px; top: 156px; width: 330px; max-width: calc(100% - 56px); padding: 12px 16px; margin: 0; background: var(--paper); border-radius: 7px; pointer-events: auto; font-size: 11px; }
-.room-shell .notification.visible, .room-shell .removal-recovery { position: absolute; left: 50%; bottom: 140px; z-index: 12; width: max-content; max-width: min(560px, calc(100% - 40px)); transform: translateX(-50%); margin: 0; padding: 14px 18px; background: var(--paper); border: 0; border-radius: 8px; box-shadow: 0 8px 24px oklch(25% .025 70 / .15); pointer-events: auto; }
-.room-shell .notification.visible:has(+ *) { bottom: 210px; }
-.room-shell .removal-recovery { bottom: 205px; }
+.room-shell .notification.visible { position: absolute; left: 50%; bottom: 140px; z-index: 12; width: max-content; max-width: min(520px, calc(100% - 40px)); transform: translateX(-50%); margin: 0; padding: 6px 10px 6px 18px; background: var(--paper); border: 0; border-radius: 8px; box-shadow: 0 8px 24px oklch(25% .025 70 / .15); pointer-events: auto; }
+.room-shell .notification-body { animation: notice-in .2s ease-out; }
+@keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .room-shell .notification-body { animation: none; } }
 .room-shell .room-panel.draws-panel.is-revealing { left: 28px; right: auto; width: 360px; }
 .room-shell .monthly-reveal .draw-room { display: none; }
 /* While the cases are being pulled out, the panel steps aside so the whole shelf shows; only
@@ -579,7 +582,6 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
   .room-shell.has-room-panel .draw-state { display: none; }
   .room-shell .inspection-actions { bottom: 80px; }
   .room-shell .notification.visible { bottom: 142px; }
-  .room-shell .removal-recovery { bottom: 206px; }
   .world-login .login-shell { padding-inline: 12px; }
   .world-login .login-main { padding: 24px; }
 }
