@@ -8,7 +8,7 @@ import type { GameSearchResult } from '@/lib/igdb-types';
 import type { CatalogItem } from './catalog-search';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type ShelfItemInput } from '@/lib/club-api';
+import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
 import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, MEDIA_SHELF_NAMES, addShelf, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
@@ -78,7 +78,7 @@ function sampleDraw(type: MediaType, collection: Game[], participantIds: string[
 const sampleDraws = (collection: Game[], joined: Partial<Record<MediaType, boolean>> = {}) => byType(type =>
   sampleDraw(type, collection, demoMembers.filter(member => member.id !== PREVIEW_ID || joined[type]).map(member => member.id)));
 
-/** /room is the actor's room, /room/<id> a member's; everywhere else shows the communal shelves. */
+/** /room/<id> is someone's room (/room, briefly, while it redirects to yours); everywhere else shows the communal shelves. */
 function roomOwnerFor(pathname: string, meId: string): string | null {
   if (pathname === '/room') return meId || null;
   const match = /^\/room\/([^/]+)$/.exec(pathname);
@@ -124,6 +124,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   /** In a member's room, whether the camera has gone up to a shelf; rooms open on the whole room. */
   const [atShelf, setAtShelf] = useState(false);
   const [message, setMessage] = useState('');
+  /** Rooms of people outside the club (or anyone's, signed out), from their shareable links' pages. */
+  const [visits, setVisits] = useState<Record<string, PublicRoom>>({});
+  const addVisit = useCallback((room: PublicRoom) => setVisits(previous => previous[room.owner.id] === room ? previous : { ...previous, [room.owner.id]: room }), []);
   const draft = drafts[mediaType] ?? emptyDraft(mediaType);
   const setDraft = (update: React.SetStateAction<RecommendationDraft>) => setDrafts(previous => ({ ...previous, [mediaType]: typeof update === 'function' ? update(previous[mediaType] ?? emptyDraft(mediaType)) : update }));
   const [removedNominations, setRemovedNominations] = useState<RemovedNomination[]>([]);
@@ -165,15 +168,21 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const communal = useMemo(() => MEDIA_TYPES.flatMap(type => draws[type].picks), [draws]);
   const roomOwnerId = roomOwnerFor(pathname, meId);
   const ownRoom = !!meId && roomOwnerId === meId;
+  /** Your own room's shareable address. */
+  const myRoomHref = meId ? `/room/${encodeURIComponent(meId)}` : '/room';
+  /** Someone's room seen from its public link: they aren't in your club (or you're signed out). */
+  const visit = roomOwnerId && !ownRoom && !members.some(member => member.id === roomOwnerId) ? visits[roomOwnerId] : undefined;
+  const roomOwner: Member | undefined = members.find(member => member.id === roomOwnerId) ?? visit?.owner;
   /** What the room is showing: an owner's own shelves, or the communal shelves of the current draws. */
-  const collection = useMemo(() => roomOwnerId ? shelves.filter(item => item.contributorId === roomOwnerId) : communal, [roomOwnerId, shelves, communal]);
+  const collection = useMemo(() => visit ? visit.shelves : roomOwnerId ? shelves.filter(item => item.contributorId === roomOwnerId) : communal, [visit, roomOwnerId, shelves, communal]);
   const rooms: Record<string, unknown> = localMode ? (localDesign ? { [PREVIEW_ID]: localDesign } : {}) : snapshot?.rooms ?? {};
   // Someone not in a club yet has no communal room: everywhere but their own room shows an empty one.
   // Parsed once per saved room, not on every render: the 3D room re-renders whenever the design's identity changes.
-  const ownerRoom = roomOwnerId ? rooms[roomOwnerId] : undefined;
+  const ownerRoom = visit ? visit.design ?? undefined : roomOwnerId ? rooms[roomOwnerId] : undefined;
   /** The media types a member has something of: their shelves stand in their room until they save a design of their own. */
   const filledFor = useCallback((memberId: string) => MEDIA_TYPES.filter(type => shelves.some(item => item.contributorId === memberId && mediaTypeOf(item) === type)), [shelves]);
-  const ownerFilled = useMemo(() => roomOwnerId ? filledFor(roomOwnerId) : [], [roomOwnerId, filledFor]);
+  const ownerFilled = useMemo(() => visit ? MEDIA_TYPES.filter(type => visit.shelves.some(item => mediaTypeOf(item) === type))
+    : roomOwnerId ? filledFor(roomOwnerId) : [], [visit, roomOwnerId, filledFor]);
   const myFilled = useMemo(() => filledFor(meId), [meId, filledFor]);
   const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom, ownerFilled) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN, [roomOwnerId, ownerRoom, ownerFilled, solo]);
   const roomDesign = editingDesign ?? savedDesign;
@@ -193,9 +202,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const progress = current.assignment?.progress ?? 'Not started';
   const notes = current.assignment?.notes ?? [];
   const nominationLimit = SHELF_CAPACITY;
-  const ownerName = members.find(member => member.id === roomOwnerId)?.name;
+  const ownerName = roomOwner?.name;
   const place = !roomOwnerId ? 'On the communal shelf' : ownRoom ? 'On your shelf' : `On ${ownerName ?? 'a friend'}’s shelf`;
-  const labels = useMemo<ShelfLabels>(() => ({ meId, place, names: Object.fromEntries(members.map(member => [member.id, member.name])) }), [meId, place, members]);
+  const labels = useMemo<ShelfLabels>(() => ({ meId, place, names: Object.fromEntries([...members, ...visit ? [visit.owner] : []].map(member => [member.id, member.name])) }), [meId, place, members, visit]);
 
   useEffect(() => {
     if (!selectedId || !collection.some(item => item.id === selectedId)) setSelectedId(collection.find(item => mediaTypeOf(item) === mediaType)?.id ?? '');
@@ -542,7 +551,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
     resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, message, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
     // Personal rooms and per-type draws.
-    shelves, draws, roomOwnerId, ownRoom, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
+    shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };
 }
 

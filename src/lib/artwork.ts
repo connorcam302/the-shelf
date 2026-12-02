@@ -77,6 +77,8 @@ export type ArtworkHandlerDeps = {
   siteOrigin: () => string | null;
   /** Optional per-image check for serving, e.g. that the reader's club recorded it; defaults to any member. */
   canRead?: (key: string) => Promise<boolean>;
+  /** Optional check that an image is on someone's shelf, whose room anyone may visit by link, signed in or not. */
+  isPublic?: (key: string) => Promise<boolean>;
   /** Optional asset record (e.g. recordArtworkAsset); its id is returned as `assetId`. */
   recordAsset?: (stored: StoredArtwork) => Promise<string>;
 };
@@ -117,10 +119,16 @@ export async function handleArtworkUpload(request: Request, deps: ArtworkHandler
 /** GET /api/artwork/[key]/[variant].webp */
 export async function handleArtworkRequest(request: Request, params: { key: string; variant: string }, deps: ArtworkHandlerDeps): Promise<Response> {
   const access = await deps.access();
-  if (access !== 'member') return json({ error: ACCESS_DENIED[access].view }, ACCESS_DENIED[access].status);
   const variant = params.variant.replace(/\.webp$/, '') as ArtworkVariant;
-  if (!isArtworkKey(params.key) || !params.variant.endsWith('.webp') || !ARTWORK_VARIANTS.includes(variant)) return json({ error: 'Not found.' }, 404);
-  if (deps.canRead && !await deps.canRead(params.key)) return json({ error: 'Not found.' }, 404);
+  const validKey = isArtworkKey(params.key) && params.variant.endsWith('.webp') && ARTWORK_VARIANTS.includes(variant);
+  // Art on someone's shelf goes wherever their room's link does; anything else is for members only.
+  const isPublic = async () => !!deps.isPublic && validKey && await deps.isPublic(params.key);
+  if (access !== 'member') {
+    if (access === 'unavailable' || !await isPublic()) return json({ error: ACCESS_DENIED[access].view }, ACCESS_DENIED[access].status);
+  } else {
+    if (!validKey) return json({ error: 'Not found.' }, 404);
+    if (deps.canRead && !await deps.canRead(params.key) && !await isPublic()) return json({ error: 'Not found.' }, 404);
+  }
   const store = deps.getStore();
   if (!store) return json({ error: 'Not found.' }, 404);
   // Content-addressed files never change, so browsers may keep them; `private`

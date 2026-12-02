@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -361,13 +362,87 @@ export function furnitureModel(corner: Kind, colours?: Partial<Record<string, st
   });
 }
 
-function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>> }) {
+/** Where a media cabinet stands, relative to its unit's x, so furniture in front of it can step aside. */
+const CABINET_BOX = { halfWidth: 3.34, bottom: 0.1, top: 3.8, back: -0.44, front: 0.8 } as const;
+/** How see-through a piece gets while it stands between the camera and the shelf being viewed. */
+const FADED_OPACITY = 0.16;
+const FADE_RATE = 10;
+
+const boxCorners = (box: THREE.Box3) => [0, 1, 2, 3, 4, 5, 6, 7].map(index => new THREE.Vector3(
+  index & 1 ? box.max.x : box.min.x, index & 2 ? box.max.y : box.min.y, index & 4 ? box.max.z : box.min.z));
+
+/** The box's outline on screen, in normalised device coordinates. */
+function screenRect(corners: THREE.Vector3[], camera: THREE.Camera, scratch: THREE.Vector3) {
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const corner of corners) {
+    scratch.copy(corner).project(camera);
+    left = Math.min(left, scratch.x); right = Math.max(right, scratch.x);
+    bottom = Math.min(bottom, scratch.y); top = Math.max(top, scratch.y);
+  }
+  return { left, right, bottom, top };
+}
+
+/** How far along the view a point lies; smaller is nearer the camera. */
+function viewDepth(point: THREE.Vector3, camera: THREE.Camera, scratch: THREE.Vector3) {
+  return -scratch.copy(point).applyMatrix4(camera.matrixWorldInverse).z;
+}
+
+/**
+ * Fades the meshes of `group` while the piece hides part of the cabinet at `focus` (its unit's x),
+ * so a member can put furniture anywhere in front of a shelf and still see the shelf.
+ */
+function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null | undefined, rebuild: unknown) {
+  const { camera, invalidate } = useThree();
+  const opacity = useRef(1);
+  const bounds = useRef<{ key: unknown; corners: THREE.Vector3[]; centre: THREE.Vector3 } | null>(null);
+  const scratch = useMemo(() => new THREE.Vector3(), []);
+  useEffect(() => { invalidate(); }, [focus, invalidate]);
+  useFrame((_, delta) => {
+    const root = group.current;
+    if (!root) return;
+    let hiding = false;
+    if (focus !== null && focus !== undefined) {
+      let measured = bounds.current;
+      if (!measured || measured.key !== rebuild) {
+        root.updateWorldMatrix(true, true);
+        const box = new THREE.Box3().setFromObject(root);
+        measured = bounds.current = { key: rebuild, corners: boxCorners(box), centre: box.getCenter(new THREE.Vector3()) };
+      }
+      const { corners, centre } = measured;
+      const cabinet = new THREE.Box3(new THREE.Vector3(focus - CABINET_BOX.halfWidth, CABINET_BOX.bottom, CABINET_BOX.back),
+        new THREE.Vector3(focus + CABINET_BOX.halfWidth, CABINET_BOX.top, CABINET_BOX.front));
+      const piece = screenRect(corners, camera, scratch);
+      const shelf = screenRect(boxCorners(cabinet), camera, scratch);
+      const overlaps = piece.left < shelf.right && piece.right > shelf.left && piece.bottom < shelf.top && piece.top > shelf.bottom;
+      const front = new THREE.Vector3(focus, (CABINET_BOX.bottom + CABINET_BOX.top) / 2, CABINET_BOX.front);
+      hiding = overlaps && viewDepth(centre, camera, scratch) < viewDepth(front, camera, scratch);
+    }
+    const goal = hiding ? FADED_OPACITY : 1;
+    if (opacity.current === goal) return;
+    opacity.current = THREE.MathUtils.lerp(opacity.current, goal, 1 - Math.exp(-Math.min(delta, 0.05) * FADE_RATE));
+    if (Math.abs(opacity.current - goal) < 0.01) opacity.current = goal;
+    const seeThrough = opacity.current < 1;
+    root.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const material = object.material as THREE.MeshStandardMaterial;
+      if (material.transparent !== seeThrough) { material.transparent = seeThrough; material.needsUpdate = true; }
+      material.opacity = opacity.current;
+    });
+    // Keep drawing until the fade settles; this frame's change also needs drawing once it has.
+    invalidate();
+  });
+}
+
+function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours, focus }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>>; focus?: number | null }) {
   const colourKey = JSON.stringify(colours ?? {});
   // colourKey stands for `colours`, so a new object with the same colours doesn't rebuild the model.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const parts = useMemo(() => furnitureModel(kind, colours), [kind, colourKey]);
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
-  return <group position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
+  const group = useRef<THREE.Group>(null);
+  const placement = useMemo(() => ({ parts, x, z, turn, scale }), [parts, x, z, turn, scale]);
+  useStepAside(group, focus, placement);
+  return <group ref={group} position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
       side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? glow : 0} />
   </mesh>)}</group>;
@@ -420,8 +495,11 @@ const CONTACTS: Partial<Record<Kind, { offset: [number, number]; scale?: number;
 /** Each lamp adds a real light; more than two would cost every frame, so the rest only glow. */
 const LIT_LAMPS = 2;
 
-/** `shelves` are the media shelves standing in the room; only they leave a shadow on the floor. */
-export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES }: { design?: RoomDesign; shelves?: readonly MediaType[] }) {
+/**
+ * `shelves` are the media shelves standing in the room; only they leave a shadow on the floor.
+ * `focus` is the x of the cabinet being viewed, if any: furniture standing in front of it turns see-through.
+ */
+export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES, focus = null }: { design?: RoomDesign; shelves?: readonly MediaType[]; focus?: number | null }) {
   const daylight = useDaylight();
   const door = openingsFor(design.openings).DOOR;
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
@@ -434,7 +512,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
   return <group name="furnished-room">
     <RoomArchitecture daylight={daylight} design={design} />
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
-    {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours}
+    {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})} />)}
     <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.flatMap(type => design.shelves[type] ?? [])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
       wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}

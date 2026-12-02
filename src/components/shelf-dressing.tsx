@@ -1,6 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { clockHandAngles } from '@/lib/shelf-details';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -9,11 +8,6 @@ type Vector = [number, number, number];
 type Finish = 'matte' | 'plastic' | 'metal';
 type Part = 'still' | 'topBook' | 'controller' | 'foliage';
 type HoveredProp = 'books' | 'controller' | 'plant' | null;
-// A 30 cm wall clock hung above the cabinet's right end, beside the print.
-const CLOCK_X = 2.2;
-const CLOCK_Y = 7.6;
-const CLOCK_SCALE = 3.3;
-const CLOCK_FACE_Z = -0.402;
 const PIVOTS: Record<Part, Vector> = {
   still: [0, 0, 0], topBook: [2.64, 2.364, 0.2],
   controller: [2.63, 2.364, 0.22], foliage: [2.70, 0.627, 0.23],
@@ -191,16 +185,7 @@ function makeDressing() {
   cylinder(0.105, 0.105, 0.012, '#2a2d2b', [2.429, top + 0.19, 0.276], 'matte', [Math.PI / 2, 0, 0.12]);
   cylinder(0.04, 0.04, 0.012, '#9b8f73', [2.429, top + 0.37, 0.276], 'metal', [Math.PI / 2, 0, 0.12]);
 
-  // The dial remains static; only the two lightweight hands update each minute.
-  // (The shelf's random print is framed by WallPrint, above the cabinet.)
-  const k = CLOCK_SCALE;
-  add(new THREE.CylinderGeometry(0.39 * k, 0.39 * k, 0.23, 48), '#556656', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z - 0.118], [Math.PI / 2, 0, 0]);
-  add(new THREE.CircleGeometry(0.343 * k, 48), '#e1dac5', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z]);
-  for (let i = 0; i < 12; i++) {
-    const angle = i * Math.PI / 6;
-    box([0.012 * k, (i % 3 === 0 ? 0.05 : 0.032) * k, 0.004], '#7a826d', [CLOCK_X + Math.sin(angle) * 0.295 * k, CLOCK_Y + Math.cos(angle) * 0.295 * k, CLOCK_FACE_Z + 0.004], [0, 0, -angle]);
-  }
-  cylinder(0.022 * k, 0.022 * k, 0.012, '#b29a6b', [CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.035], 'metal', [Math.PI / 2, 0, 0]);
+  // The wall above the cabinet is left free: a clock is wall decor (see WallClock).
 
   const materials: Record<Finish, THREE.MeshStandardMaterial> = {
     matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
@@ -235,49 +220,6 @@ function makeDressing() {
     group.traverse(child => { if (child instanceof THREE.Mesh) child.geometry.dispose(); });
     Object.values(materials).forEach(material => material.dispose());
   } };
-}
-
-function ClockHands() {
-  const hour = useRef<THREE.Group>(null);
-  const minute = useRef<THREE.Group>(null);
-  const { gl, invalidate } = useThree();
-  const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#435a4e', roughness: 0.88 }), []);
-  useEffect(() => () => material.dispose(), [material]);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let visible = true;
-    const update = () => {
-      clearTimeout(timer);
-      if (document.hidden || !visible) return;
-      const now = new Date();
-      const angles = clockHandAngles(now);
-      if (hour.current) hour.current.rotation.z = angles.hour;
-      if (minute.current) minute.current.rotation.z = angles.minute;
-      gl.domElement.dataset.clockTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      invalidate();
-      // Re-read local time at the boundary: no accumulated interval drift,
-      // background work, or perpetual frame loop for a two-handed clock.
-      timer = setTimeout(update, 60_000 - (Date.now() % 60_000) + 5);
-    };
-    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); });
-    observer.observe(gl.domElement);
-    document.addEventListener('visibilitychange', update);
-    update();
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', update);
-      delete gl.domElement.dataset.clockTime;
-    };
-  }, [gl, invalidate]);
-  return <>
-    <group ref={hour} position={[CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.012]}>
-      <mesh position={[0, 0.092 * CLOCK_SCALE, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.023 * CLOCK_SCALE, 0.20 * CLOCK_SCALE, 0.009]} /></mesh>
-    </group>
-    <group ref={minute} position={[CLOCK_X, CLOCK_Y, CLOCK_FACE_Z + 0.025]}>
-      <mesh position={[0, 0.126 * CLOCK_SCALE, 0]} material={material} raycast={() => {}}><boxGeometry args={[0.014 * CLOCK_SCALE, 0.27 * CLOCK_SCALE, 0.009]} /></mesh>
-    </group>
-  </>;
 }
 
 export default memo(function ShelfDressing({ interactive = true }: { interactive?: boolean }) {
@@ -351,7 +293,6 @@ export default memo(function ShelfDressing({ interactive = true }: { interactive
 
   return <>
     <primitive object={dressing.group} dispose={null} />
-    <ClockHands />
     {proxy('controller', [2.63, 2.635, 0.23], [0.90, 0.54, 0.48])}
     {proxy('books', [2.64, 2.18, 0.26], [0.92, 0.34, 0.56])}
     {proxy('plant', [2.70, 0.79, 0.23], [0.55, 1.07, 0.53])}
