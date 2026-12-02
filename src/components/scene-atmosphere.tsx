@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { currentHours, daylightAt, type Daylight } from '@/lib/daylight';
+import { Landing } from './room-intro';
 
 type Vector = [number, number, number];
 const noRaycast = () => {};
@@ -211,20 +212,21 @@ export function RoomAtmosphere({ cabinets, floorY, lamps, contacts, wallSpans, s
       <planeGeometry args={[right - left, 2.4]} />
       <meshBasicMaterial map={textures.base} color="#3a2a1a" transparent opacity={0.14} depthWrite={false} toneMapped={false} />
     </mesh>)}
-    {cabinets.map(x => <mesh key={x} position={[x, floorY + 0.004, 0.15]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
+    {/* Each shadow and glow below waits for its piece to land when the room first drops in. */}
+    {cabinets.map(x => <Landing key={x} x={x}><mesh position={[x, floorY + 0.004, 0.15]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
       <planeGeometry args={[7.3, 1.7]} />{shadow(0.5)}
-    </mesh>)}
-    {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0, turn = 0 }, index) => <mesh key={index} position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, turn]} raycast={noRaycast}>
+    </mesh></Landing>)}
+    {contacts.map(({ position: [x, z], size, opacity = 0.42, lift = 0, turn = 0 }, index) => <Landing key={index} x={x}><mesh position={[x, floorY + 0.004 + lift, z]} rotation={[-Math.PI / 2, 0, turn]} raycast={noRaycast}>
       <planeGeometry args={size} />{shadow(opacity)}
-    </mesh>)}
+    </mesh></Landing>)}
     {/* Daylight on the floor stretches further into the room as the sun gets low. */}
     {sun && daylight.sun.opacity > 0.005 && <SunPatch sun={sun} floorY={floorY} daylight={daylight} map={textures.patch} />}
     {/* The lit shade throws a warm pool up the wall and down onto the floor. */}
-    {lamps.map((lamp, index) => <group key={index}>
+    {lamps.map((lamp, index) => <Landing key={index} x={lamp[0]}>
       {/* Only a lamp near the back wall lights it. */}
       {lamp[2] < 4 && <mesh position={[lamp[0], lamp[1], -0.626]} raycast={noRaycast}><planeGeometry args={[9.5, 11]} />{glow(Math.min(1, 0.4 * lampGlow))}</mesh>}
       <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(Math.min(1, 0.14 * lampGlow))}</mesh>
-    </group>)}
+    </Landing>)}
   </group>;
 }
 

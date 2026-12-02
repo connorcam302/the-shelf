@@ -12,6 +12,7 @@ import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
 import ShelfDressing from "./shelf-dressing";
 import WallClock from "./wall-clock";
+import { DropIn, RoomIntro } from "./room-intro";
 import type { Game } from "@/lib/club";
 import { demoMembers } from "@/lib/club";
 
@@ -1027,16 +1028,16 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     {props.activeMediaType && <>
       <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]} />
       <ShadowRefresh design={design} />
-      {roomArtwork(props.games, design).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} />)}
-      {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <FloatingShelf key={piece.id} piece={piece} />)}
+      {roomArtwork(props.games, design).map(frame => <DropIn key={frame.id} x={frame.position[0]}><WallPrint id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} /></DropIn>)}
+      {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <DropIn key={piece.id} x={wallPoint(piece.wall, piece.u, piece.v, 0).position[0]}><FloatingShelf piece={piece} /></DropIn>)}
       {design.decor.filter(piece => piece.kind === 'clock').map(piece => { const { position, rotationY } = wallPoint(piece.wall, piece.u, piece.v, 0);
-        return <WallClock key={piece.id} position={position} rotationY={rotationY} colour={decorColour(piece)} />; })}
+        return <DropIn key={piece.id} x={position[0]}><WallClock position={position} rotationY={rotationY} colour={decorColour(piece)} /></DropIn>; })}
     </>}
     {/* The furnished room has its own walls; a single unit needs a shadow catcher. */}
     {!props.activeMediaType && <mesh position={[0, 1.85, -0.58]} receiveShadow><planeGeometry args={[14, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>}
-    {standing.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}>
+    {standing.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}><DropIn x={props.activeMediaType ? units[type] : 0}>
       <ShelfUnit {...props} games={props.activeMediaType ? props.games.filter(item => mediaTypeOf(item) === type) : props.games} type={type} interactive={props.interactive !== false && type === active && !travelling} inspectedId={type === active && !travelling ? props.inspectedId : null} />
-    </group>)}
+    </DropIn></group>)}
   </>;
 }
 
@@ -1103,7 +1104,10 @@ function ShelfScene(props: ShelfProps) {
   return <div ref={sceneElement} data-active-unit={props.activeMediaType ?? 'game'} data-unit-count={props.activeMediaType ? 3 : 1} data-shelf-layout="spines" data-tease-id={props.teasedId ?? ''} aria-busy={loading} style={{ width: '100%', height: '100%', position: 'relative' }}>
     <div ref={portal} className={loading ? 'scene-loading-content' : undefined} aria-hidden={loading || undefined} inert={loading} style={{ width: '100%', height: '100%', visibility: loading ? 'hidden' : 'visible' }}><Canvas orthographic camera={{ position: SHELF_CAMERA_POSITION, zoom: 90, near: -1000, far: 150 }} shadows="percentage" frameloop="demand" dpr={[1, 1.5]}
     gl={{ antialias: true, alpha: true, powerPreference: "low-power" }} style={{ width: "100%", height: "100%" }}>
-    <Room {...props} onCameraState={cameraState} portal={portal} onAssetReady={onAssetReady} />
+    {/* The first time the furnished room is uncovered, its furniture drops in, left to right. */}
+    <RoomIntro enabled={!!props.activeMediaType} begin={!loading}>
+      <Room {...props} onCameraState={cameraState} portal={portal} onAssetReady={onAssetReady} />
+    </RoomIntro>
     <SceneReady ready={assetsReady && loading} onReady={onSceneReady} />
   </Canvas></div>
     {loading && <div className="scene-loading-overlay"><SceneLoading progress={progress} /></div>}
