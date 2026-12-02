@@ -11,6 +11,7 @@ import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortM
 import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
+import { commonRoomForThisVisit } from '@/lib/common-room';
 import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, MEDIA_SHELF_NAMES, addShelf, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
 
 export type RecommendationDraft = { title: string; creator: string; catalogGame: GameSearchResult | null;
@@ -194,7 +195,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const ownerFilled = useMemo(() => visit ? MEDIA_TYPES.filter(type => visit.shelves.some(item => mediaTypeOf(item) === type))
     : roomOwnerId ? filledFor(roomOwnerId) : [], [visit, roomOwnerId, filledFor]);
   const myFilled = useMemo(() => filledFor(meId), [meId, filledFor]);
-  const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom, ownerFilled) : solo ? EMPTY_ROOM_DESIGN : DEFAULT_ROOM_DESIGN, [roomOwnerId, ownerRoom, ownerFilled, solo]);
+  const savedDesign = useMemo(() => roomOwnerId ? roomDesignOrDefault(ownerRoom, ownerFilled) : solo ? EMPTY_ROOM_DESIGN : commonRoomForThisVisit(), [roomOwnerId, ownerRoom, ownerFilled, solo]);
   const roomDesign = editingDesign ?? savedDesign;
   /** Your own saved room, and which of your shelves stand in it. */
   const myRoom = useMemo(() => roomDesignOrDefault(rooms[meId], myFilled), [rooms, meId, myFilled]);
