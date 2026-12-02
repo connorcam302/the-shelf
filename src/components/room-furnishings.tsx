@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
-import RoomArchitecture, { openingsFor } from './room-architecture';
+import RoomArchitecture, { Curtains, openingsFor, useCurtains } from './room-architecture';
 import { MEDIA_TYPES, type MediaType } from '@/lib/media';
 import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
 import { DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, fireLit, partColour, type FurnitureKind, type FurniturePiece, type RoomDesign } from '@/lib/room-design';
@@ -686,6 +686,8 @@ const LIT_LAMPS = 2;
  */
 export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES, focus = null }: { design?: RoomDesign; shelves?: readonly MediaType[]; focus?: number | null }) {
   const daylight = useDaylight();
+  const curtains = useCurtains();
+  const drawn = useRef(curtains.closed ? 1 : 0);
   const door = openingsFor(design.openings).DOOR;
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
   const standing = design.furniture.filter(piece => piece.kind !== 'rug');
@@ -701,6 +703,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
   });
   return <group name="furnished-room">
     <RoomArchitecture daylight={daylight} design={design} />
+    <Curtains colour={design.palette.curtain} windowAt={design.openings.window} closed={curtains.closed} onToggle={curtains.toggle} drawn={drawn} />
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
     {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})}
@@ -711,7 +714,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
     })}
     <RoomAtmosphere floorY={FLOOR_Y} cabinets={shelves.flatMap(type => design.shelves[type] ?? [])} lamps={lamps.map(lamp => [lamp.x, lampY, lamp.z])} daylight={daylight}
       wallSpans={[[ROOM.left, door.left], [door.right, ROOM.right]]}
-      sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10] }}
+      sun={{ position: [ROOM.left + 4.2, design.openings.window + 1.5], size: [8.5, 10], shade: drawn }}
       contacts={contacts} />
     {lamps.slice(0, LIT_LAMPS).map(lamp => <pointLight key={lamp.id} position={[lamp.x, FLOOR_Y + (2.52 + LAMP_RISE) * FURNITURE_SCALE, lamp.z + 0.3]} color="#ffcf8d" intensity={daylight.lamp.light} distance={9} decay={2} />)}
   </group>;

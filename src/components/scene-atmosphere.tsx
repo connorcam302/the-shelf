@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { currentHours, daylightAt, type Daylight } from '@/lib/daylight';
@@ -190,8 +190,8 @@ export function RoomAtmosphere({ cabinets, floorY, lamps, contacts, wallSpans, s
   contacts: { position: [number, number]; size: [number, number]; opacity?: number; lift?: number; turn?: number }[];
   /** Stretches of back wall (x ranges) that meet the floor; the doorway is left out. */
   wallSpans: [number, number][];
-  /** Where daylight from the window falls on the floor. */
-  sun?: { position: [number, number]; size: [number, number] };
+  /** Where daylight from the window falls on the floor; `shade` (0–1) is how far the curtains are drawn. */
+  sun?: { position: [number, number]; size: [number, number]; shade?: RefObject<number> };
   daylight: Daylight;
 }) {
   const textures = useMemo(() => ({
@@ -218,10 +218,7 @@ export function RoomAtmosphere({ cabinets, floorY, lamps, contacts, wallSpans, s
       <planeGeometry args={size} />{shadow(opacity)}
     </mesh>)}
     {/* Daylight on the floor stretches further into the room as the sun gets low. */}
-    {sun && daylight.sun.opacity > 0.005 && <mesh position={[sun.position[0] + sun.size[0] * (daylight.sun.reach - 1) / 2, floorY + 0.006, sun.position[1]]} rotation={[-Math.PI / 2, 0, -0.35]} raycast={noRaycast}>
-      <planeGeometry args={[sun.size[0] * daylight.sun.reach, sun.size[1]]} />
-      <meshBasicMaterial map={textures.patch} color={daylight.sun.color} transparent opacity={daylight.sun.opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-    </mesh>}
+    {sun && daylight.sun.opacity > 0.005 && <SunPatch sun={sun} floorY={floorY} daylight={daylight} map={textures.patch} />}
     {/* The lit shade throws a warm pool up the wall and down onto the floor. */}
     {lamps.map((lamp, index) => <group key={index}>
       {/* Only a lamp near the back wall lights it. */}
@@ -229,6 +226,18 @@ export function RoomAtmosphere({ cabinets, floorY, lamps, contacts, wallSpans, s
       <mesh position={[lamp[0], floorY + 0.03, lamp[2] + 1.8]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}><planeGeometry args={[8, 5.5]} />{glow(Math.min(1, 0.14 * lampGlow))}</mesh>
     </group>)}
   </group>;
+}
+
+/** The patch of window light on the floor, fading as the curtains are drawn. */
+function SunPatch({ sun, floorY, daylight, map }: { sun: NonNullable<Parameters<typeof RoomAtmosphere>[0]['sun']>; floorY: number; daylight: Daylight; map: THREE.Texture }) {
+  const material = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(() => {
+    if (material.current) material.current.opacity = daylight.sun.opacity * (1 - (sun.shade?.current ?? 0));
+  });
+  return <mesh position={[sun.position[0] + sun.size[0] * (daylight.sun.reach - 1) / 2, floorY + 0.006, sun.position[1]]} rotation={[-Math.PI / 2, 0, -0.35]} raycast={noRaycast}>
+    <planeGeometry args={[sun.size[0] * daylight.sun.reach, sun.size[1]]} />
+    <meshBasicMaterial ref={material} map={map} color={daylight.sun.color} transparent opacity={daylight.sun.opacity * (1 - (sun.shade?.current ?? 0))} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+  </mesh>;
 }
 
 /** Near-white plaster tile; multiplied by the wall colour. */
