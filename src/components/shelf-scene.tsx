@@ -1028,7 +1028,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     {/* Lit for every cabinet's place, so a shelf arriving doesn't move the light or shadows. */}
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} room={!!props.activeMediaType} />
     {props.activeMediaType && <>
-      <RoomFurnishings design={design} shelves={standing} />
+      <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]} />
       <ShadowRefresh design={design} />
       {roomArtwork(props.games, design).map(frame => <WallPrint key={frame.id} id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} />)}
       {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <FloatingShelf key={piece.id} piece={piece} />)}
