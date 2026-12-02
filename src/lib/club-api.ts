@@ -50,6 +50,12 @@ export type ClubAssignment = {
   canSwap: boolean;
 };
 
+/**
+ * One person's room as anyone with its /room/<id> link sees it, signed in or not (020):
+ * who they are, their saved design (null for none yet) and their shelves.
+ */
+export type PublicRoom = { owner: Member; design: unknown; shelves: Game[] };
+
 export type ClubSnapshot = {
   /** minShelfItems: what a member's shelf needs before they can join its draw. */
   club: { id: string; name: string; minShelfItems: number };

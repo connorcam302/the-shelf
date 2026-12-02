@@ -1,10 +1,10 @@
 import 'server-only';
 import { cache } from 'react';
-import type { ClubSnapshot } from '@/lib/club-api';
+import type { ClubSnapshot, PublicRoom } from '@/lib/club-api';
 import { isAuthRequired } from '@/lib/auth/config';
 import { getVerifiedSession } from '@/lib/auth/server';
 import type { AuthUser } from '@/lib/auth/user';
-import { getClubSnapshot, getPersonalSnapshot, resolveSessionMember, resolveSessionPerson } from './club-membership';
+import { getClubSnapshot, getPersonalSnapshot, getPublicRoom, resolveSessionMember, resolveSessionPerson } from './club-membership';
 import { isAdminSession } from './admin-repository';
 
 export type ClubAccess =
@@ -42,6 +42,13 @@ export const loadClubSnapshot = cache(async (memberId: string): Promise<ClubSnap
 export const loadPersonalSnapshot = cache(async (personId: string): Promise<ClubSnapshot | null> => {
   try { return await getPersonalSnapshot(personId); }
   catch (error) { console.error('Personal snapshot failed:', (error as { code?: string }).code || 'unavailable'); return null; }
+});
+
+/** Anyone's room for its shareable link, signed in or not (020). Null when missing or unavailable; errors are logged by code only. */
+export const loadPublicRoom = cache(async (ownerId: string): Promise<PublicRoom | null> => {
+  if (!isAuthRequired()) return null;
+  try { return await getPublicRoom(ownerId); }
+  catch (error) { console.error('Public room failed:', (error as { code?: string }).code || 'unavailable'); return null; }
 });
 
 /**

@@ -12,7 +12,7 @@ import { PANEL_CONTENT, PanelLink } from './room-panels';
 import { MEDIA_TYPES, MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
-/** Places in the room are routes; panels pop over whichever place is showing (see room-panels). */
+/** Places in the room are routes; panels pop over whichever place is showing (see room-panels). '/room' stands for your own room's address. */
 const navigation: ({ href: string; label: string } | { panel: RoomPanelId })[] = [
   { href: '/collection', label: 'Common room' },
   { href: '/room', label: 'Your room' },
@@ -47,17 +47,17 @@ function GateOverRoom({ children }: { children: ReactNode }) {
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwnerId, members, editingDesign, introDone, ready, myRoom } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, message, setMessage, user, draft, removedNominations, undoRemoval, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwner, roomOwnerId, myRoomHref, editingDesign, introDone, ready, myRoom } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
   const drawName = `the ${unit.label.toLowerCase()} draw`;
   const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${unit.singular}`;
-  const roomOwner = members.find(member => member.id === roomOwnerId);
   const routePanel = panelForPath(pathname);
   const pageTitle = routePanel ? ROOM_PANELS[routePanel].title : roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The common room';
 
   const home = pathname === '/';
+  const guest = mode === 'guest';
   const immersive = view === '3d';
   // In the room, panels pop over whatever scene is showing rather than navigating away from it.
   const overlay = immersive && panel && panel !== routePanel ? panel : null;
@@ -101,9 +101,10 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
   // Sign-in, invitations, joining and the not-a-member gate render their own page, with no club data.
   if (pathname === '/invite' || pathname === '/join' || pathname === '/admin' || mode === 'closed') return <>{children}</>;
-  // Someone not in a club yet has only their own room, at /room; everywhere else is the gate,
-  // shown over a blank room like the sign-in page.
-  if (solo && pathname !== '/room') return immersive ? <GateOverRoom>{children}</GateOverRoom> : <>{children}</>;
+  // Someone not in a club yet has only their own room (and anyone's they have a link to); everywhere
+  // else is the gate, shown over a blank room like the sign-in page.
+  const roomRoute = pathname === '/room' || pathname.startsWith('/room/');
+  if (solo && !roomRoute) return immersive ? <GateOverRoom>{children}</GateOverRoom> : <>{children}</>;
   if (mode === 'guest' && pathname === '/') return <div className={`guest-world ${immersive ? 'room-shell' : ''}`}>{immersive && <RoomWorld />}{children}</div>;
   if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
 
@@ -113,16 +114,18 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     <header className="site-header">
       <Link className="brand" onClick={() => setShowForm(false)} href="/" aria-label="The Shelf home"><span>the shelf<span className="brand-dot">.</span></span></Link>
       <nav aria-label="Main navigation">
-        {(solo ? navigation.filter(item => 'href' in item && item.href === '/room') : navigation).map(item => {
+        {/* Signed-out visitors only see the room they were linked to. */}
+        {(guest ? [] : solo ? navigation.filter(item => 'href' in item && item.href === '/room') : navigation).map(item => {
           if ('panel' in item) {
             const active = shownPanel === item.panel;
             return <PanelLink key={item.panel} panel={item.panel} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>{ROOM_PANELS[item.panel].title}</PanelLink>;
           }
           const active = !overlay && (item.href === '/room' ? ownRoom : pathname === item.href);
-          return <Link key={item.href} href={item.href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
+          const href = item.href === '/room' ? myRoomHref : item.href;
+          return <Link key={item.href} href={href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} onClick={() => { setShowForm(false); setPanel(null); }}>{item.label}</Link>;
         })}
       </nav>
-      <div className="header-profile">{!solo && <button type="button" className="text-button intro-tour-replay" aria-label="Take the intro tour" onClick={() => setTourOpen(true)}><Compass size={15} aria-hidden="true" /><span>Tour</span></button>}<span className="private-club">{preview ? 'Club preview' : solo ? 'Not in a club yet' : snapshot?.club.name}</span><AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
+      <div className="header-profile">{!solo && !guest && <button type="button" className="text-button intro-tour-replay" aria-label="Take the intro tour" onClick={() => setTourOpen(true)}><Compass size={15} aria-hidden="true" /><span>Tour</span></button>}{!guest && <span className="private-club">{preview ? 'Club preview' : solo ? 'Not in a club yet' : snapshot?.club.name}</span>}<AccountControl user={user} pathname={pathname} isAdmin={isAdmin} /></div>
     </header>
 
     <main id="main">
@@ -133,7 +136,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
             link in the header already covers browsing the draws, so the draw button appears only
             when there is something to do (join an open draw, or see the one you were given). */}
         <div className="welcome-actions">{ownRoom && !panelOpen && myRoom.shelves[mediaType] !== undefined && <button id="add-game-button" className="button secondary" onClick={() => setShowForm(true)}>{draft.title || draft.note || draft.coverFile ? 'Continue recommendation' : addLabel}</button>}
-          {solo || shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
+          {solo || guest || shownPanel === 'draws' ? null : isLocked ? myAssignment && <PanelLink className="button primary" panel="draws">See your {unit.singular}</PanelLink> : <button className={`button primary ${joined ? 'joined' : ''}`} disabled={isLocked || busy} onClick={async () => { const next = !joined; if (await setJoined(next)) setMessage(next ? `You’re in ${drawName}. The communal shelf has been reshuffled.` : `You’ve left ${drawName}. Your shelf is unchanged.`); }}>
             {joined ? `You’re in for ${unit.label.toLowerCase()}` : `Join the ${unit.label.toLowerCase()} draw`}</button>}</div>
       </section>}
 

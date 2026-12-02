@@ -57,7 +57,7 @@ export default function RoomWorld() {
     update(); screen.addEventListener('change', update);
     return () => screen.removeEventListener('change', update);
   }, []);
-  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, members, atShelf } = useClub();
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, roomOwner, atShelf } = useClub();
   const shelfRoute = pathname === '/collection' || pathname === '/room' || pathname.startsWith('/room/');
   const dismiss = useCallback(() => {
     setInspectedId(null);
@@ -95,7 +95,7 @@ export default function RoomWorld() {
     ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };
   const { passage, scene, onLoadingChange } = useRoomPassage(roomOwnerId ?? 'communal', live);
-  const destination = !roomOwnerId ? 'The common room' : ownRoom ? 'Your room' : `${members.find(member => member.id === roomOwnerId)?.name ?? 'A friend'}’s room`;
+  const destination = !roomOwnerId ? 'The common room' : ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`;
 
   return <div className="room-world" data-passage={passage} aria-label={shelfRoute && pathname !== '/collection' ? 'A member’s room' : 'The communal room'}>
     <div className="scene-wrap">

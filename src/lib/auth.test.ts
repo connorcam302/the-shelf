@@ -9,8 +9,8 @@ const saved = { ...process.env };
 afterEach(() => { process.env = { ...saved }; });
 
 test('OAuth return paths stay on club pages', () => {
-  for (const path of ['/', '/collection', '/collection?media=film', '/month', '/members', '/people', '/invite', '/join', '/join#K7QM-3XPD', '/month?view=draw#notes']) assert.equal(safeReturnPath(path), path);
-  for (const path of [null, 'https://evil.example', '//evil.example', '/\\evil.example', '/login', '/auth/callback', '/api/games', '/%2f%2fevil.example', '/month\n', ['/month']]) assert.equal(safeReturnPath(path), '/');
+  for (const path of ['/', '/collection', '/collection?media=film', '/month', '/members', '/people', '/invite', '/join', '/join#K7QM-3XPD', '/month?view=draw#notes', '/room', '/room/00000000-0000-4000-8000-000000000101']) assert.equal(safeReturnPath(path), path);
+  for (const path of [null, 'https://evil.example', '//evil.example', '/\\evil.example', '/login', '/auth/callback', '/api/games', '/%2f%2fevil.example', '/month\n', ['/month'], '/room/not-a-room', '/room/a/b']) assert.equal(safeReturnPath(path), '/');
 });
 
 test('authentication is required with credentials and always in production', () => {

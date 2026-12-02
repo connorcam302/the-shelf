@@ -34,16 +34,19 @@ export type FurniturePiece = {
   lit?: false;
 };
 
-export type DecorKind = 'print' | 'square' | 'poster' | 'shelf';
+export type DecorKind = 'print' | 'square' | 'poster' | 'shelf' | 'clock';
+/** Decor that shows a cover from its owner's shelves. */
+export type PictureKind = Exclude<DecorKind, 'shelf' | 'clock'>;
+export const hasPicture = (kind: DecorKind): kind is PictureKind => kind !== 'shelf' && kind !== 'clock';
 export type DecorPiece = {
   id: string; kind: DecorKind; wall: WallId;
   /** Centre along the wall (u) and height of the centre above the floor (v). */
   u: number; v: number;
-  /** Frame or shelf colour; the catalogue default when absent. */
+  /** Frame, shelf or clock rim colour; the catalogue default when absent. */
   colour?: string;
   /**
    * The shelf item whose cover is shown, chosen by the room's owner. Absent, or no longer on
-   * their shelves, and a cover is chosen automatically. Floating shelves have no picture.
+   * their shelves, and a cover is chosen automatically. Floating shelves and clocks have no picture.
    */
   art?: string;
 };
@@ -133,6 +136,7 @@ export const DECOR_CATALOGUE: Record<DecorKind, { label: string; size: [number, 
   square: { label: 'Square frame', size: [3.8, 3.8], part: 'Frame', colour: '#65584a' },
   poster: { label: 'Poster', size: [4.2, 6], part: 'Clips', colour: '#2f2a24' },
   shelf: { label: 'Floating shelf', size: [5.2, 2.4], part: 'Shelf', colour: '#8a6a4a' },
+  clock: { label: 'Wall clock', size: [2.6, 2.6], part: 'Rim', colour: '#556656' },
 };
 export const DECOR_KINDS = Object.keys(DECOR_CATALOGUE) as DecorKind[];
 export const MAX_DECOR = 20;
@@ -147,8 +151,8 @@ export const WINDOW_CURTAIN = 2.95;
 /** Half a shelving unit's width, and its depth from the back wall. */
 export const SHELF_HALF_WIDTH = 3.5;
 export const SHELF_FRONT = 1.45;
-/** How high each unit and what stands on it reach up the wall: the games unit's clock hangs above it. */
-export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 9.2, film: 5.6, music: 5.6 };
+/** How high each unit and what stands on it reach up the wall. */
+export const SHELF_DRESSING_TOP: Record<MediaType, number> = { game: 5.6, film: 5.6, music: 5.6 };
 /** The hall behind the doorway extends this far either side of the door's centre. */
 const HALL_REACH = 6.5;
 /** How each unit is named in messages. */
@@ -177,6 +181,8 @@ export const DEFAULT_ROOM_DESIGN: RoomDesign & { shelves: Record<MediaType, numb
     { id: 'print-1', kind: 'print', wall: 'back', u: 6.0, v: 11.4 },
     { id: 'print-2', kind: 'print', wall: 'back', u: 9.6, v: 11.9 },
     { id: 'square-1', kind: 'square', wall: 'back', u: -5.4, v: 11.2 },
+    // The clock that used to come with the games unit, above its right end.
+    { id: 'clock-1', kind: 'clock', wall: 'back', u: MEDIA_UNITS.game.x + 2.2, v: 7.6 },
   ],
   furniture: [
     { id: 'rug', kind: 'rug', x: ARMCHAIR.x + 0.4, z: 6.4, turn: 0 },
@@ -619,7 +625,7 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each thing on the walls needs its own ID.';
     if (typeof kind !== 'string' || !(kind in DECOR_CATALOGUE) || !(WALL_IDS as unknown[]).includes(wall) || !finite(u, v)) return 'That wall decor isn’t valid.';
     if (colour !== undefined && !hex(colour)) return 'Choose a valid frame colour.';
-    if (art !== undefined && (typeof art !== 'string' || !ART_ID.test(art) || kind === 'shelf')) return 'That picture isn’t available.';
+    if (art !== undefined && (typeof art !== 'string' || !ART_ID.test(art) || !hasPicture(kind as DecorKind))) return 'That picture isn’t available.';
     const piece: DecorPiece = { id, kind: kind as DecorKind, wall: wall as WallId, u: u as number, v: v as number,
       ...(colour ? { colour: lower(colour) } : {}), ...(art ? { art } : {}) };
     const problem = decorProblem(design, piece);

@@ -3,8 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
 import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, rooms,
   shelfItems, users } from '@/db/schema';
-import type { Member } from '@/lib/club';
-import type { ClubAssignment, ClubDraw, ClubSnapshot } from '@/lib/club-api';
+import type { Game, Member } from '@/lib/club';
+import type { ClubAssignment, ClubDraw, ClubSnapshot, PublicRoom } from '@/lib/club-api';
 import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
@@ -172,6 +172,33 @@ export async function getPersonalSnapshot(actorId: string): Promise<ClubSnapshot
     return {
       club: { id: '', name: '', minShelfItems: MIN_SHELF_ITEMS }, me: { id: actorId, role: 'member', introDone: true }, members: [me],
       shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], joinCode: null,
+    };
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type PublicRoomRow = { id: string; name: string; initials: string; design: unknown;
+  shelves: (Omit<Game, 'contributorId' | 'igdbId' | 'tmdbId' | 'musicbrainzId'> & { igdbId: number | null; tmdbId: number | null; musicbrainzId: string | null })[] };
+
+/**
+ * Anyone's room by its owner's id, for its shareable link: no actor is needed, and PostgreSQL
+ * returns only that one person's name, room and shelves (020). Null when there is no such person.
+ */
+export async function getPublicRoom(ownerId: string): Promise<PublicRoom | null> {
+  if (!UUID.test(ownerId)) return null;
+  return sessionQuery(async transaction => {
+    await assertRuntimeRole(transaction);
+    const { rows } = await transaction.execute<{ room: PublicRoomRow | null }>(sql`SELECT game_shelf_private.public_room(${ownerId}::uuid) AS room`);
+    const room = rows[0]?.room;
+    if (!room) return null;
+    return {
+      owner: { id: room.id, name: room.name, initials: room.initials, platforms: [] },
+      design: room.design,
+      shelves: room.shelves.map(({ igdbId, tmdbId, musicbrainzId, creator, ...item }): Game => ({
+        ...item, hours: Number(item.hours), contributorId: room.id,
+        ...(item.mediaType !== 'game' ? { creator } : {}),
+        ...(igdbId ? { igdbId: Number(igdbId) } : {}), ...(tmdbId ? { tmdbId: Number(tmdbId) } : {}), ...(musicbrainzId ? { musicbrainzId } : {}),
+      })),
     };
   });
 }
