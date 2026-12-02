@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomAtmosphere, useDaylight } from './scene-atmosphere';
+import { DropIn, introSettled, useRoomIntro } from './room-intro';
 import RoomArchitecture, { Curtains, openingsFor, useCurtains } from './room-architecture';
 import { MEDIA_TYPES, type MediaType } from '@/lib/media';
 import { FLOOR_Y, FURNITURE_SCALE, LAMP_RISE, ROOM } from '@/lib/room-layout';
@@ -491,10 +492,12 @@ function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null
   const opacity = useRef(1);
   const bounds = useRef<{ key: unknown; corners: THREE.Vector3[]; centre: THREE.Vector3 } | null>(null);
   const scratch = useMemo(() => new THREE.Vector3(), []);
+  const intro = useRoomIntro();
   useEffect(() => { invalidate(); }, [focus, invalidate]);
   useFrame((_, delta) => {
     const root = group.current;
-    if (!root) return;
+    // Measured only once the piece has landed: its bounds are cached, and mid-fall they'd be wrong.
+    if (!root || !introSettled(intro)) return;
     let hiding = false;
     if (focus !== null && focus !== undefined) {
       let measured = bounds.current;
@@ -704,10 +707,10 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
   return <group name="furnished-room">
     <RoomArchitecture daylight={daylight} design={design} />
     <Curtains colour={design.palette.curtain} windowAt={design.openings.window} closed={curtains.closed} onToggle={curtains.toggle} drawn={drawn} />
-    {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <Rug key={piece.id} piece={piece} />)}
-    {standing.map(piece => <Corner key={piece.id} kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
+    {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <DropIn key={piece.id} x={piece.x}><Rug piece={piece} /></DropIn>)}
+    {standing.map(piece => <DropIn key={piece.id} x={piece.x}><Corner kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})}
-      {...(piece.kind === 'fireplace' ? { lit: isLit(piece), onToggle: () => setFires(current => ({ ...current, [fireKey(piece)]: !isLit(piece) })) } : {})} />)}
+      {...(piece.kind === 'fireplace' ? { lit: isLit(piece), onToggle: () => setFires(current => ({ ...current, [fireKey(piece)]: !isLit(piece) })) } : {})} /></DropIn>)}
     {fireplaces.slice(0, FIRELIT).map(piece => {
       const [x, z] = roomPoint(piece, 0, 1.1);
       return <Firelight key={piece.id} position={[x, FLOOR_Y + 0.6 * FURNITURE_SCALE, z]} lit={isLit(piece)} />;
