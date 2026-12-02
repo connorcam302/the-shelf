@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, FURNITURE_KINDS, addShelf, placedShelves, removeShelf, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
-  stepTurn, turnDegrees, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
+  stepTurn, turnDegrees, fireLit, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
 
 test('each part of a piece has its own colour; unset parts keep the original', () => {
   const chair = DEFAULT_ROOM_DESIGN.furniture.find(piece => piece.kind === 'armchair')!;
@@ -266,4 +266,18 @@ test('every piece in the catalogue can be added to the default room and saved', 
     assert.ok(typeof placed !== 'string', `${kind}: ${placed}`);
     assert.ok(typeof parseRoomDesign(placed) !== 'string', kind);
   }
+});
+
+test('a fireplace can be left unlit; only fireplaces take the setting', () => {
+  const fire = { id: 'fire', kind: 'fireplace', x: 20, z: 12, turn: 0 };
+  const lit = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: true }] });
+  assert.ok(typeof lit !== 'string', String(lit));
+  assert.equal(lit.furniture[0].lit, undefined, 'lit is the default, so it isn’t stored');
+  assert.equal(fireLit(lit.furniture[0]), true);
+  const out = parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: false }] });
+  assert.ok(typeof out !== 'string', String(out));
+  assert.equal(out.furniture[0].lit, false);
+  assert.equal(fireLit(out.furniture[0]), false);
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ ...fire, lit: 'yes' }] }), 'string');
+  assert.equal(typeof parseRoomDesign({ ...DEFAULT_ROOM_DESIGN, furniture: [{ id: 'bed', kind: 'bed', x: 20, z: 2, turn: 0, lit: false }] }), 'string');
 });

@@ -20,7 +20,8 @@ export const PATTERN_LABELS: Record<WallPattern, string> = { plain: 'Plain paint
 export type WallFinish = { paint: string; pattern: WallPattern };
 
 export type FurnitureKind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar' | 'rug'
-  | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard';
+  | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard'
+  | 'bed' | 'fireplace' | 'tv-stand' | 'beanbag';
 export type FurniturePiece = {
   id: string; kind: FurnitureKind;
   /** Floor position of the piece's origin. */
@@ -29,6 +30,8 @@ export type FurniturePiece = {
   turn: number;
   /** A colour for each of its parts (by part ID, see FURNITURE_CATALOGUE); the catalogue default for any not set. */
   colours?: Partial<Record<string, string>>;
+  /** Fireplaces only: false when the owner leaves the fire out. Absent means it's lit. */
+  lit?: false;
 };
 
 export type DecorKind = 'print' | 'square' | 'poster' | 'shelf' | 'clock';
@@ -111,7 +114,19 @@ export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
   sideboard: { label: 'Sideboard and record player', footprint: { x: [-5.95, 5.95], z: [0, 4.0] }, parts: [
     { id: 'wood', label: 'Sideboard', colour: '#8a5f3f' }, { id: 'turntable', label: 'Record player', colour: '#d8c9ad' },
     { id: 'speakers', label: 'Speakers', colour: '#3b3a37' }, { id: 'records', label: 'Records', colour: '#b27a6a' }] },
+  bed: { label: 'Double bed', footprint: { x: [-7.0, 7.0], z: [0, 20.2] }, parts: [
+    { id: 'bedding', label: 'Duvet', colour: '#d9cdb6' }, { id: 'frame', label: 'Headboard and frame', colour: '#5f7285' },
+    { id: 'pillows', label: 'Pillows', colour: '#efe8da' }, { id: 'throw', label: 'Throw', colour: '#a76f57' }] },
+  fireplace: { label: 'Fireplace', footprint: { x: [-7.35, 7.35], z: [0, 5.6] }, parts: [
+    { id: 'surround', label: 'Surround', colour: '#e3d9c6' }, { id: 'mantel', label: 'Mantel', colour: '#7d5d45' },
+    { id: 'hearth', label: 'Hearth', colour: '#5b5b58' }, { id: 'candles', label: 'Candles', colour: '#efe3c4' }] },
+  'tv-stand': { label: 'TV and console', footprint: { x: [-7.0, 7.0], z: [0, 3.5] }, parts: [
+    { id: 'wood', label: 'Cabinet', colour: '#9c7652' }, { id: 'tv', label: 'Television', colour: '#2b2d30' }, { id: 'console', label: 'Games console', colour: '#e8e4dc' }] },
+  beanbag: { label: 'Beanbag', radius: 3.9, footprint: { x: [-4.1, 4.1], z: [-4.1, 4.1] }, parts: [
+    { id: 'fabric', label: 'Fabric', colour: '#c39a3e' }, { id: 'seam', label: 'Seams', colour: '#a5802f' }] },
 };
+/** Whether a fireplace has its fire going, unless someone in the room has turned it on or off. */
+export const fireLit = (piece: Pick<FurniturePiece, 'kind' | 'lit'>) => piece.kind === 'fireplace' && piece.lit !== false;
 export const FURNITURE_KINDS = Object.keys(FURNITURE_CATALOGUE) as FurnitureKind[];
 export const MAX_FURNITURE = 30;
 
@@ -619,10 +634,11 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
   }
   for (const item of furniture) {
     if (!isRecord(item)) return 'That furniture isn’t valid.';
-    const { id, kind, x, z, turn, colour, colours } = item;
+    const { id, kind, x, z, turn, colour, colours, lit } = item;
     if (typeof id !== 'string' || !ID.test(id) || ids.has(id)) return 'Each piece of furniture needs its own ID.';
     if (typeof kind !== 'string' || !(kind in FURNITURE_CATALOGUE)) return 'That furniture isn’t available.';
     if (!finite(x, z, turn)) return 'That furniture position isn’t valid.';
+    if (lit !== undefined && (typeof lit !== 'boolean' || kind !== 'fireplace')) return 'That furniture isn’t valid.';
     const parts = FURNITURE_CATALOGUE[kind as FurnitureKind].parts;
     // Before parts, a piece had one colour, for what is now its main part.
     const given: Record<string, unknown> = { ...(colour !== undefined ? { [parts[0].id]: colour } : {}), ...(isRecord(colours) ? colours : {}) };
@@ -633,7 +649,8 @@ export function parseRoomDesign(value: unknown): RoomDesign | string {
       const tone = lower(value), original = parts.find(entry => entry.id === part)!.colour;
       if (tone !== original) chosen[part] = tone;
     }
-    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number), ...(Object.keys(chosen).length ? { colours: chosen } : {}) };
+    const piece: FurniturePiece = { id, kind: kind as FurnitureKind, x: x as number, z: z as number, turn: snapTurn(turn as number),
+      ...(Object.keys(chosen).length ? { colours: chosen } : {}), ...(lit === false ? { lit: false as const } : {}) };
     const problem = placementProblem(piece, design);
     if (problem) return `${FURNITURE_CATALOGUE[piece.kind].label}: ${problem}`;
     ids.add(id); design = { ...design, furniture: [...design.furniture, piece] };

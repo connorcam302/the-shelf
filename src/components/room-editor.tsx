@@ -22,6 +22,7 @@ const metres = (value: number) => `${(value * METRES_PER_UNIT).toFixed(2)} m`;
 const SHORT: Record<FurnitureKind, string> = {
   armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug',
   sofa: 'Sofa', 'coffee-table': 'Coffee table', bookcase: 'Books', desk: 'Desk', pouffe: 'Pouffe', sideboard: 'Records',
+  bed: 'Bed', fireplace: 'Fire', 'tv-stand': 'TV', beanbag: 'Beanbag',
 };
 const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf', clock: 'Clock' };
 const PALETTE_PARTS: { key: keyof RoomPalette; label: string }[] = [{ key: 'trim', label: 'Woodwork' }, { key: 'floor', label: 'Floor' }, { key: 'curtain', label: 'Curtains' }];
@@ -322,6 +323,10 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
         <button className="piece-tool danger" aria-label="Take out" title="Take out (Delete)" onClick={() => remove(selectedPiece)}><Trash2 size={18} aria-hidden="true" /></button>
       </div>
       {turnProblem && <p className="room-editor-hint piece-tools-problem" aria-hidden="true">{turnProblem}</p>}
+      {selectedPiece.kind === 'fireplace' && <><label className="snap-toggle"><input type="checkbox" checked={selectedPiece.lit !== false}
+        onChange={event => { const { lit: _lit, ...rest } = selectedPiece; if (movePiece(event.target.checked ? rest : { ...rest, lit: false }, false)) setAnnouncement(event.target.checked ? 'The fire is lit.' : 'The fire is out.'); }} />
+        Fire lit when people visit</label>
+        <p className="room-editor-hint">Anyone looking at your room can click the fire to light it or put it out.</p></>}
       <div className="part-colours">
         {FURNITURE_CATALOGUE[selectedPiece.kind].parts.map(part => {
           const chosen = selectedPiece.colours?.[part.id];
