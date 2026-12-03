@@ -49,20 +49,19 @@ function GateOverRoom({ children }: { children: ReactNode }) {
 export default function ClubShell({ children, isAdmin = false }: { children: ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, webgl, reducedMotion, joined, setJoined, isLocked, setShowForm, setMessage, user, draft, myAssignment, mediaType, view, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwner, roomOwnerId, myRoomHref, editingDesign, introDone, ready, myRoom } = useClub();
+  const { mode, preview, solo, snapshot, busy, draws, changeMediaType, openPanel, takePendingPanel, joined, setJoined, isLocked, setShowForm, setMessage, user, draft, myAssignment, mediaType, inspectedId, panel, setPanel, scenePresentation, ownRoom, roomOwner, roomOwnerId, myRoomHref, editingDesign, introDone, ready, myRoom } = useClub();
   // A new member is greeted by the intro walkthrough; anyone can take it again from Tour.
   const [tourOpen, setTourOpen] = useState(!introDone);
   const unit = MEDIA_UNITS[mediaType];
   const drawName = `the ${unit.label.toLowerCase()} draw`;
   const addLabel = mediaType === 'music' ? 'Add an album' : `Add a ${unit.singular}`;
   const routePanel = panelForPath(pathname);
-  const pageTitle = routePanel ? ROOM_PANELS[routePanel].title : roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The common room';
+  const pageTitle = roomOwnerId ? (ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`) : 'The common room';
 
   const home = pathname === '/';
   const guest = mode === 'guest';
-  const immersive = view === '3d';
   // In the room, panels pop over whatever scene is showing rather than navigating away from it.
-  const overlay = immersive && panel && panel !== routePanel ? panel : null;
+  const overlay = panel && panel !== routePanel ? panel : null;
   /** The panel being shown, whether it came from the route or was popped over the room. */
   const shownPanel = overlay ?? routePanel;
   const panelOpen = !!shownPanel;
@@ -71,10 +70,8 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   // A started draw is revealed on each member's next visit: the Draws panel opens on it once per device.
   const unopened = MEDIA_TYPES.find(type => draws[type].assignment && !draws[type].unwrapped);
   const unopenedId = unopened ? draws[unopened].assignment!.id : null;
-  // Wait until the view has settled, so the panel pops over the room rather than navigating in 3D.
-  const viewSettled = view === (webgl && !reducedMotion ? '3d' : '2d');
   useEffect(() => {
-    if (mode !== 'club' || !ready || !viewSettled || tourOpen || !unopened || !unopenedId || pathname === '/invite' || pathname === '/join' || pathname === '/admin') return;
+    if (mode !== 'club' || !ready || tourOpen || !unopened || !unopenedId || pathname === '/invite' || pathname === '/join' || pathname === '/admin') return;
     try {
       if (localStorage.getItem(revealShownKey(unopenedId))) return;
       localStorage.setItem(revealShownKey(unopenedId), '1');
@@ -83,11 +80,11 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     openPanel('draws');
     // Only a newly visible assignment opens the panel; navigation and media changes don't.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, ready, viewSettled, tourOpen, unopenedId]);
+  }, [mode, ready, tourOpen, unopenedId]);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (panelOpen) panelHeading.current?.focus({ preventScroll: true }); }, [pathname, panelOpen, overlay]);
   useEffect(() => {
-    if (!panelOpen || !immersive) return;
+    if (!panelOpen) return;
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || scenePresentation?.inspectedId) return;
       if (overlay) setPanel(null);
@@ -95,7 +92,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [panelOpen, overlay, setPanel, immersive, router, scenePresentation?.inspectedId]);
+  }, [panelOpen, overlay, setPanel, router, scenePresentation?.inspectedId]);
 
   // A panel may present a case in the room (the month's reveal); the panel then makes room for it.
   const panelClass = (id: RoomPanelId) => `room-panel ${ROOM_PANELS[id].className} ${scenePresentation ? 'is-revealing' : ''} ${scenePresentation?.inspectedId || scenePresentation?.teasedId ? 'is-presenting-case' : ''} ${scenePresentation?.inspectedId && scenePresentation.face === 'back' ? 'is-reading-back' : ''}`;
@@ -106,12 +103,12 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
   // Someone not in a club yet has only their own room (and anyone's they have a link to); everywhere
   // else is the gate, shown over a blank room like the sign-in page.
   const roomRoute = pathname === '/room' || pathname.startsWith('/room/');
-  if (solo && !roomRoute) return immersive ? <GateOverRoom>{children}</GateOverRoom> : <>{children}</>;
-  if (mode === 'guest' && pathname === '/') return <div className={`guest-world ${immersive ? 'room-shell' : ''}`}>{immersive && <RoomWorld />}{children}</div>;
-  if (pathname === '/login') return <div className={immersive ? 'room-shell world-login' : undefined}>{immersive && <RoomWorld />}{children}</div>;
+  if (solo && !roomRoute) return <GateOverRoom>{children}</GateOverRoom>;
+  if (mode === 'guest' && pathname === '/') return <div className="guest-world room-shell"><RoomWorld />{children}</div>;
+  if (pathname === '/login') return <div className="room-shell world-login"><RoomWorld />{children}</div>;
 
-  return <div className={`app-shell ${home ? 'home-shell' : ''} ${immersive ? 'room-shell' : ''} ${panelOpen ? 'has-room-panel' : ''} ${inspectedId || scenePresentation?.inspectedId ? 'has-inspection' : ''}`}>
-    {immersive && <RoomWorld />}
+  return <div className={`app-shell ${home ? 'home-shell' : ''} room-shell ${panelOpen ? 'has-room-panel' : ''} ${inspectedId || scenePresentation?.inspectedId ? 'has-inspection' : ''}`}>
+    <RoomWorld />
     <a href="#main" className="skip-link">Skip to content</a>
     <header className="site-header">
       <Link className="brand" onClick={() => setShowForm(false)} href="/" aria-label="The Shelf home"><span>the shelf<span className="brand-dot">.</span></span></Link>
@@ -131,9 +128,9 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     </header>
 
     <main id="main">
-      {immersive && !panelOpen && !home && <h1 className="sr-only">The shelf</h1>}
+      {/* The room is the page, so its heading is for screen readers: which place this is. */}
+      {!panelOpen && !home && <h1 className="sr-only">{pageTitle}</h1>}
       {!home && !editingDesign && <section className="welcome">
-        {!immersive && <div><h1>{pageTitle}</h1></div>}
         {/* Only actions that belong to this place: adding is for your own shelves, and the Draws
             link in the header already covers browsing the draws, so the draw button appears only
             when there is something to do (join an open draw, or see the one you were given). */}
@@ -144,7 +141,7 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
 
-      {routePanel && immersive ? <section hidden={!!overlay} className={panelClass(routePanel)} aria-labelledby={overlay ? undefined : 'room-panel-title'}>
+      {routePanel ? <section hidden={!!overlay} className={panelClass(routePanel)} aria-labelledby={overlay ? undefined : 'room-panel-title'}>
         <div className="room-panel-heading"><h1 id={overlay ? undefined : 'room-panel-title'} ref={overlay ? undefined : panelHeading} tabIndex={-1}>{ROOM_PANELS[routePanel].title}</h1><Link href="/collection" className="icon-button" aria-label="Close panel and return to the shelf"><X size={20} /></Link></div>
         {children}
       </section> : children}

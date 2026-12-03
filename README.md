@@ -15,13 +15,12 @@ Open http://localhost:3000. The room overview lives at `/`, the shelves at `/col
 
 ## Try it locally
 
-1. Browse the 64 preloaded games, eight films and six albums. Use Games, Films, Music or the previous/next buttons to move between units. All three units share a single 3D scene; the camera zooms out, pans across and zooms in. Browse the active unit and select a cover or game title. In Simple view, scroll either shelf row to see more covers. In 3D, the case moves forward and spins to show its details on the back. Use Show cover to flip it, or Return to shelf / Escape to put it back.
-2. Toggle between 3D and Simple view. Reduced motion and phone screens start in Simple view.
-3. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two sample nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
-4. Join October's draw.
-5. Open Draws, join the games draw and start it, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Simple view and reduced motion reveal directly.
-6. Save progress and playthrough notes. Reload to check persistence.
-7. Start a new draw from Draws to try another assignment (local preview only).
+1. Browse the 64 preloaded games, eight films and six albums. Use Games, Films, Music or the previous/next buttons to move between units. All three units share a single 3D scene; the camera zooms out, pans across and zooms in. Browse the active unit and select a cover or game title. The case moves forward and spins to show its details on the back. Use Show cover to flip it, or Return to shelf / Escape to put it back.
+2. Add a game, film or album to its own unit, with optional JPG, PNG, or WebP artwork up to 2 MB. Connor already has two sample nominations; each member may nominate three of each media type. Films have a director and runtime; albums have an artist and length. Each unit retains its own draft.
+3. Join October's draw.
+4. Open Draws, join the games draw and start it, then choose Unwrap your game. In 3D, a few spine-out cases pull forward and return before your assigned case comes out and turns to its cover. Skip animation reveals the same saved result immediately. Reduced motion reveals directly.
+5. Save progress and playthrough notes. Reload to check persistence.
+6. Start a new draw from Draws to try another assignment (local preview only).
 
 ## Implemented
 

@@ -3,8 +3,8 @@
  *
  * In the room a panel pops over whatever scene is showing (Members over a friend's
  * room, Draws over the overview), so opening one never navigates or reloads the
- * scene behind it. Each panel still has its own route for direct links, new tabs and
- * the 2D view. Open them with `PanelLink` or `openPanel` from the club, never with a
+ * scene behind it. Each panel still has its own route for direct links and new tabs.
+ * Open them with `PanelLink` or `openPanel` from the club, never with a
  * plain `<Link href>` or `router.push` to the panel's route.
  */
 export const ROOM_PANELS = {

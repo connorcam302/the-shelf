@@ -16,7 +16,7 @@ test('each panel route maps back to its panel, and other routes to none', () => 
   for (const path of ['/', '/collection', '/room', '/room/abc', '/login']) assert.equal(panelForPath(path), null);
 });
 
-test('each panel still has a working route for direct links and the 2D view', () => {
+test('each panel still has a working route for direct links and new tabs', () => {
   const proxy = readFileSync(join(root, 'src/proxy.ts'), 'utf8');
   for (const { href } of Object.values(ROOM_PANELS)) {
     assert.ok(existsSync(join(root, 'src/app', href, 'page.tsx')), `src/app${href}/page.tsx is missing`);

@@ -7,15 +7,15 @@ import DrawsPage from './draws-page';
 import MembersPage from './members-page';
 import { ROOM_PANELS, isPlainClick, type RoomPanelId } from '@/lib/room-panels';
 
-/** What each panel shows; the shell renders it in the room and its route renders it otherwise. */
+/** What each panel shows; the shell pops it over the room, and its route shows it for direct links. */
 export const PANEL_CONTENT: Record<RoomPanelId, ComponentType> = { draws: DrawsPage, members: MembersPage };
 
-/** A link to a panel: pops it over the room in 3D, and is an ordinary link to its route otherwise. */
+/** A link to a panel: pops it over the room; modified clicks (new tab) follow its route. */
 export function PanelLink({ panel, onClick, ...props }: { panel: RoomPanelId } & Omit<ComponentProps<typeof Link>, 'href'>) {
-  const { view, openPanel } = useClub();
+  const { openPanel } = useClub();
   return <Link {...props} href={ROOM_PANELS[panel].href} onClick={event => {
     onClick?.(event);
-    if (event.defaultPrevented || view !== '3d' || !isPlainClick(event)) return;
+    if (event.defaultPrevented || !isPlainClick(event)) return;
     event.preventDefault();
     openPanel(panel);
   }} />;

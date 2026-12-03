@@ -136,7 +136,7 @@ test('only your own room can be customised', async ({ page }) => {
 test('joining a draw reshuffles the communal shelf to include your share', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
-  const titles = () => page.locator('.game-case .case-title').allInnerTexts();
+  const titles = () => page.locator('.box-back.media-game h2').allTextContents();
   await expect.poll(async () => (await titles()).length).toBe(9);
   expect(await titles()).not.toContain('Outer Wilds');
   await page.getByRole('button', { name: 'Join the games draw', exact: true }).click();
@@ -147,7 +147,6 @@ test('joining a draw reshuffles the communal shelf to include your share', async
 
 test('customising frames the room beside the panel, with furniture pictures and zoom and pan', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  // The 3D room (reduced motion opens the flat view instead).
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/room');
   await page.getByRole('button', { name: 'Customise your room', exact: true }).click();

@@ -48,7 +48,7 @@ function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: s
 
 /** The member's item from the latest started draw: unwrapped here, then tracked with progress and notes. */
 function YourItem({ draw }: { draw: DrawView }) {
-  const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, view, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
+  const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -58,7 +58,7 @@ function YourItem({ draw }: { draw: DrawView }) {
   const picks = draw.started?.picks ?? [];
   const item = picks.find(pick => pick.id === draw.assignment?.gameId);
   const contributor = members.find(member => member.id === item?.contributorId)?.name ?? 'a friend';
-  const canAnimate = view === '3d' && webgl && !reducedMotion;
+  const canAnimate = webgl && !reducedMotion;
   // The draw's cases live on the communal shelf, so that's where they're pulled out. Over a
   // member's room the panel shows the plain card, and unwrapping walks to the communal shelf.
   const animated = canAnimate && !roomOwnerId;

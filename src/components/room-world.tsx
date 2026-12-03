@@ -47,6 +47,8 @@ function useRoomPassage(place: string, live: ShelfProps) {
   return { passage, scene, onLoadingChange: setAssembling };
 }
 
+const UNSUPPORTED = 'This browser can’t show the room. Open The Shelf in an up-to-date Chrome, Safari, Firefox or Edge, and check hardware acceleration is turned on.';
+
 /** The room belongs to the shared shell, so navigation never replaces its Canvas. */
 export default function RoomWorld() {
   const pathname = usePathname();
@@ -57,7 +59,7 @@ export default function RoomWorld() {
     update(); screen.addEventListener('change', update);
     return () => screen.removeEventListener('change', update);
   }, []);
-  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, changeView, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, roomOwner, atShelf } = useClub();
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, roomOwner, atShelf, ready, webgl } = useClub();
   const shelfRoute = pathname === '/collection' || pathname === '/room' || pathname.startsWith('/room/');
   const dismiss = useCallback(() => {
     setInspectedId(null);
@@ -99,9 +101,11 @@ export default function RoomWorld() {
 
   return <div className="room-world" data-passage={passage} aria-label={shelfRoute && pathname !== '/collection' ? 'A member’s room' : 'The communal room'}>
     <div className="scene-wrap">
-      <SceneBoundary onError={() => changeView('2d')} fallback={<p className="scene-fallback-message">The room couldn’t load. Your recommendations are still available in the accessible shelf.</p>}>
-        <ShelfScene {...scene} onLoadingChange={onLoadingChange} />
-      </SceneBoundary>
+      {/* The room is the app: without WebGL2 there is nothing to fall back to, so say how to get it. */}
+      {ready && !webgl ? <p className="scene-fallback-message" role="alert">{UNSUPPORTED}</p>
+        : <SceneBoundary fallback={<p className="scene-fallback-message" role="alert">The room couldn’t load. Reload the page to try again.</p>}>
+          <ShelfScene {...scene} onLoadingChange={onLoadingChange} />
+        </SceneBoundary>}
     </div>
     <div className="room-passage" aria-hidden="true"><span>{destination}</span></div>
   </div>;
