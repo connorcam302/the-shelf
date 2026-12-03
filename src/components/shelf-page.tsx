@@ -72,14 +72,33 @@ export default function ShelfPage() {
     if (showForm) setInspectedId(null);
   }, [showForm]);
 
+  // While a case is held up, step to its neighbours on the shelf, in shelf order, wrapping at the ends.
+  const inspectedIndex = games.findIndex(game => game.id === inspectedId);
+  const neighbour = (step: -1 | 1) => inspectedIndex < 0 ? null : games[(inspectedIndex + step + games.length) % games.length];
+  const previousItem = games.length > 1 ? neighbour(-1) : null;
+  const nextItem = games.length > 1 ? neighbour(1) : null;
+  function stepInspected(step: -1 | 1) {
+    const target = games.length > 1 ? neighbour(step) : null;
+    if (!target || travelling) return;
+    setSelectedId(target.id);
+    setSelectionNotice(`${target.title}. ${mediaDuration(target)}, from ${people.find(member => member.id === target.contributorId)?.name || 'a friend'}’s shelf.`);
+    setInspectedId(target.id); setBoxFace('back');
+  }
+
   useEffect(() => {
     if (!inspectedId) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); returnToShelf(); }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); returnToShelf(); return; }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], [role="toolbar"], [role="separator"]')) return;
+      event.preventDefault();
+      stepInspected(event.key === 'ArrowLeft' ? -1 : 1);
     };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [inspectedId]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   async function addGame(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,12 +137,14 @@ export default function ShelfPage() {
     finally { setSaving(false); }
   }
 
+  const announce = (id: string) => {
+    const game = games.find(item => item.id === id);
+    if (game) setSelectionNotice(`${game.title} selected. ${mediaDuration(game)}, from ${people.find(member => member.id === game.contributorId)?.name || 'a friend'}’s shelf.`);
+  };
   const selectGame = useCallback((id: string) => {
     if (travelling) return;
     selectionOrigin.current = document.activeElement instanceof HTMLButtonElement && document.activeElement.dataset.gameId ? document.activeElement : null;
-    setSelectedId(id); setShowForm(false);
-    const game = games.find(item => item.id === id);
-    if (game) setSelectionNotice(`${game.title} selected. ${mediaDuration(game)}, from ${people.find(member => member.id === game.contributorId)?.name || 'a friend'}’s shelf.`);
+    setSelectedId(id); setShowForm(false); announce(id);
     setInspectedId(id); setBoxFace('back'); setSearchOpen(false);
   }, [games, people, travelling]);
   const returnToShelf = useCallback(() => {
@@ -142,7 +163,7 @@ export default function ShelfPage() {
     event.preventDefault();
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
     // Arrows only move through the list; Enter or a click brings the case forward (and closes the list).
-    buttons[next].focus(); setSelectedId(items[next].id);
+    buttons[next].focus(); setSelectedId(items[next].id); announce(items[next].id);
   }
 
   return <div className={`shelf-page ${inspectedId ? 'is-inspecting' : ''} ${showForm ? 'is-submitting' : ''}`}>
@@ -165,12 +186,16 @@ export default function ShelfPage() {
         <div className={`shelf-layout ${showForm ? '' : 'spatial-layout'}`}>
           <section className={`shelf-room media-${mediaType} spatial-room`} aria-label={`${shelfTitle}: ${unit.label.toLowerCase()}`}>
             <nav className="scene-navigation" aria-label="Shelving units">
-              <button className="scene-arrow previous" aria-label={`Go to ${MEDIA_UNITS[previousUnit].label}`} title={`Previous: ${MEDIA_UNITS[previousUnit].label}`} disabled={travelling} onClick={() => moveToUnit(previousUnit)}><ArrowLeft size={22} /></button>
+              {inspectedId
+                ? <button className="scene-arrow previous" aria-label={previousItem ? `Previous: ${previousItem.title}` : `No other ${unit.countLabel}`} title={previousItem ? `Previous: ${previousItem.title}` : undefined} disabled={travelling || !previousItem} onClick={() => stepInspected(-1)}><ArrowLeft size={22} /></button>
+                : <button className="scene-arrow previous" aria-label={`Go to ${MEDIA_UNITS[previousUnit].label}`} title={`Previous: ${MEDIA_UNITS[previousUnit].label}`} disabled={travelling} onClick={() => moveToUnit(previousUnit)}><ArrowLeft size={22} /></button>}
               <div className="unit-choices">{MEDIA_TYPES.map(type => {
                 const Icon = type === 'game' ? Gamepad2 : type === 'film' ? Film : Disc3;
                 return <button key={type} aria-pressed={mediaType === type} disabled={travelling} onClick={() => moveToUnit(type)}><Icon size={16} /><span>{MEDIA_UNITS[type].label}</span><span className="unit-count">{collection.filter(item => mediaTypeOf(item) === type).length}</span></button>;
               })}</div>
-              <button className="scene-arrow next" aria-label={`Next: ${MEDIA_UNITS[nextUnit].label}`} title={`Next: ${MEDIA_UNITS[nextUnit].label}`} disabled={travelling} onClick={() => moveToUnit(nextUnit)}><ArrowRight size={22} /></button>
+              {inspectedId
+                ? <button className="scene-arrow next" aria-label={nextItem ? `Next: ${nextItem.title}` : `No other ${unit.countLabel}`} title={nextItem ? `Next: ${nextItem.title}` : undefined} disabled={travelling || !nextItem} onClick={() => stepInspected(1)}><ArrowRight size={22} /></button>
+                : <button className="scene-arrow next" aria-label={`Next: ${MEDIA_UNITS[nextUnit].label}`} title={`Next: ${MEDIA_UNITS[nextUnit].label}`} disabled={travelling} onClick={() => moveToUnit(nextUnit)}><ArrowRight size={22} /></button>}
             </nav>
             {inspectedId && <div className="inspection-actions"><button className="button secondary" onClick={() => setBoxFace(previous => previous === 'back' ? 'front' : 'back')}>{boxFace === 'back' ? 'Show cover' : 'Show back'}</button><button className="button primary" onClick={returnToShelf}>Return to shelf</button></div>}
             <div className="room-footer"><span className="sr-only">{travelling ? 'Moving between shelving units…' : 'Pick a spine to take a closer look'}</span></div>
