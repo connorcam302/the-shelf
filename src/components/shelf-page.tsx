@@ -10,6 +10,7 @@ import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, mediaDuration, type MediaType } 
 import GameSearch from './game-search';
 import CatalogSearch from './catalog-search';
 import { useClub } from './club-provider';
+import { useOutsideDismiss } from './use-outside-dismiss';
 
 export default function ShelfPage() {
   const { preview, members, meId, busy, nominationLimit, collection, addRecommendation, mediaType, changeMediaType, selectedId, setSelectedId, showForm, setShowForm, setMessage, draft, setDraft, clearDraft, inspectedId, setInspectedId, boxFace, setBoxFace, travelling, roomOwnerId, roomOwner, ownRoom } = useClub();
@@ -54,6 +55,13 @@ export default function ShelfPage() {
     setInspectedId(null);
     changeMediaType(next);
   }
+
+  // Clicking outside Find a title or the add form closes it, like its close button. Their own
+  // buttons toggle them, so pressing those is left to the button.
+  const searchPanel = useRef<HTMLElement>(null);
+  const formPanel = useRef<HTMLElement>(null);
+  useOutsideDismiss(searchPanel, () => setSearchOpen(false), { enabled: searchOpen, ignore: '.collection-toggle' });
+  useOutsideDismiss(formPanel, () => closeForm(), { enabled: showForm, ignore: '#add-game-button' });
 
   useEffect(() => { if (showForm) formHeading.current?.focus(); }, [showForm]);
 
@@ -175,7 +183,7 @@ export default function ShelfPage() {
             <button className="button secondary collection-toggle" aria-expanded={searchOpen} aria-controls="collection-search-panel" onClick={() => setSearchOpen(previous => !previous)}><Search size={16} />Find a title</button></div>
         </div>
         <p className="sr-only" role="status">{travelling ? `Moving to ${unit.label.toLowerCase()}` : `Viewing ${unit.label.toLowerCase()}`}</p>
-        <section id="collection-search-panel" className="collection-browse" hidden={!searchOpen} aria-label={`Find ${unit.singular} in the collection`}>
+        <section ref={searchPanel} id="collection-search-panel" className="collection-browse" hidden={!searchOpen} aria-label={`Find ${unit.singular} in the collection`}>
           <div className="search-panel-heading"><h2>Find a recommendation</h2><button className="icon-button" aria-label="Close collection search" onClick={() => setSearchOpen(false)}><X size={18} /></button></div>
           <div className="collection-search"><label>Find {mediaType === 'game' ? 'a game' : mediaType === 'film' ? 'a film' : 'an album'}<input type="search" value={query} onChange={event => { setQuery(event.target.value); setBrowseOpen(true); }} placeholder="Search the collection…" /></label><label>Recommended by<select value={contributor} onChange={event => { setContributor(event.target.value); setBrowseOpen(true); }}><option value="">Everyone</option>{members.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === meId ? ' (you)' : ''}</option>)}</select></label>{(query || contributor) && <button className="text-button" onClick={() => { setQuery(''); setContributor(''); }}>Clear filters</button>}</div>
           <details open={browseOpen} onToggle={event => setBrowseOpen(event.currentTarget.open)}><summary>Browse {mediaType === 'music' ? 'album' : unit.singular} titles ({filteredGames.length})</summary>
@@ -201,7 +209,7 @@ export default function ShelfPage() {
             <div className="room-footer"><span className="sr-only">{travelling ? 'Moving between shelving units…' : 'Pick a spine to take a closer look'}</span></div>
           </section>
 
-          {showForm && <aside className="details-panel" aria-label="Add your recommendation">
+          {showForm && <aside ref={formPanel} className="details-panel" aria-label="Add your recommendation">
             <div className="panel-top"><button className="icon-button" aria-label="Close submission form" onClick={closeForm}><X size={18} /></button></div>
               <h2 ref={formHeading} tabIndex={-1}>Add {mediaType === 'music' ? 'an album' : `a ${unit.singular}`}</h2><p className="form-intro">It goes on your own {unit.label.toLowerCase()} shelf. When you join a {unit.label.toLowerCase()} draw, some of your shelf is picked at random for the communal shelf. Your draft is kept while you browse, until you reload the page.</p>
               <form onSubmit={addGame} className="submission-form">

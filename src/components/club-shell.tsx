@@ -10,6 +10,7 @@ import AccountControl from './account-control';
 import IntroTour from './intro-tour';
 import NoticeToast from './notice-toast';
 import { PANEL_CONTENT, PanelLink } from './room-panels';
+import { useOutsideDismiss } from './use-outside-dismiss';
 import { MEDIA_TYPES, MEDIA_UNITS } from '@/lib/media';
 import { ROOM_PANELS, panelForPath, type RoomPanelId } from '@/lib/room-panels';
 
@@ -94,6 +95,12 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
     return () => window.removeEventListener('keydown', close);
   }, [panelOpen, overlay, setPanel, router, scenePresentation?.inspectedId]);
 
+  // Clicking the room beside a panel closes it, like its close button. While the panel is staging
+  // the draw's reveal in the room, the room is part of the panel, so clicks there stay with it.
+  const panelBox = useRef<HTMLElement>(null);
+  useOutsideDismiss(panelBox, () => { if (overlay) setPanel(null); else router.push('/collection'); },
+    { enabled: panelOpen && !scenePresentation, ignore: '.site-header nav [aria-current="page"]' });
+
   // A panel may present a case in the room (the month's reveal); the panel then makes room for it.
   const panelClass = (id: RoomPanelId) => `room-panel ${ROOM_PANELS[id].className} ${scenePresentation ? 'is-revealing' : ''} ${scenePresentation?.inspectedId || scenePresentation?.teasedId ? 'is-presenting-case' : ''} ${scenePresentation?.inspectedId && scenePresentation.face === 'back' ? 'is-reading-back' : ''}`;
   const Overlay = overlay ? PANEL_CONTENT[overlay] : null;
@@ -141,12 +148,12 @@ export default function ClubShell({ children, isAdmin = false }: { children: Rea
 
       {preview && <div className="demo-banner"><span>{home ? 'Local preview · Sample collection · Saved on this device' : 'Local preview. Members and recommendations are sample data. Changes are saved on this device.'}</span></div>}
 
-      {routePanel ? <section hidden={!!overlay} className={panelClass(routePanel)} aria-labelledby={overlay ? undefined : 'room-panel-title'}>
+      {routePanel ? <section ref={overlay ? undefined : panelBox} hidden={!!overlay} className={panelClass(routePanel)} aria-labelledby={overlay ? undefined : 'room-panel-title'}>
         <div className="room-panel-heading"><h1 id={overlay ? undefined : 'room-panel-title'} ref={overlay ? undefined : panelHeading} tabIndex={-1}>{ROOM_PANELS[routePanel].title}</h1><Link href="/collection" className="icon-button" aria-label="Close panel and return to the shelf"><X size={20} /></Link></div>
         {children}
       </section> : children}
 
-      {overlay && Overlay && <section className={panelClass(overlay)} aria-labelledby="room-panel-title"
+      {overlay && Overlay && <section ref={panelBox} className={panelClass(overlay)} aria-labelledby="room-panel-title"
         // Following a link out of a popped-over panel closes it, even when the link leads to the route already showing.
         onClickCapture={event => { if ((event.target as Element).closest('a[href^="/"]')) setPanel(null); }}>
         <div className="room-panel-heading"><h1 id="room-panel-title" ref={panelHeading} tabIndex={-1}>{ROOM_PANELS[overlay].title}</h1><button type="button" className="icon-button" aria-label="Close panel" onClick={() => setPanel(null)}><X size={20} /></button></div>
