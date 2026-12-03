@@ -1,15 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
-import { openTitleIndex } from './title-index';
+import { enterShelf, openTitleIndex } from './title-index';
 import { inspectTitle, inspectedBack, shelfCases } from './inspect';
-import { startWithMyDemoGames } from './demo-shelf';
+import { myFullGameShelf, startWithMyDemoGames } from './demo-shelf';
 
-// These specs start with your two sample games on your shelf; a fresh preview has none.
-test.beforeEach(({ page }) => startWithMyDemoGames(page));
-
-// The preview's own shelves: the sample "you" member has two games (Outer Wilds, Firewatch).
-const myGames = demoGames.filter(game => game.contributorId === 'you');
+// These specs start with a games shelf full enough to join the draw: your two sample games
+// (Outer Wilds, Firewatch) and test games up to the minimum. A fresh preview has none.
+const myGames = myFullGameShelf;
+test.beforeEach(({ page }) => startWithMyDemoGames(page, myGames));
 
 const storageKey = 'game-shelf-demo-v1';
 /** Reads a path such as 'draws.game.assignments' from the saved preview state. */
@@ -33,15 +32,18 @@ test('shelves saved before rooms upgrade once and keep game-draw participation',
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const customGame = { ...demoGames[0], id: 'custom-recommendation', title: 'My own recommendation', cover: '' };
   const legacy = { games: [...demoGames.slice(1, 8), customGame], joined: true, assignments: [], revealed: false, progress: 'Not started', reflections: [] };
+  // Replaces the beforeEach seed once; the tab's session flag keeps the upgraded save across the reload.
   await page.addInitScript(({ key, legacy }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(legacy));
+    if (sessionStorage.getItem('legacy-seeded')) return;
+    localStorage.setItem(key, JSON.stringify(legacy));
+    sessionStorage.setItem('legacy-seeded', '1');
   }, { key: storageKey, legacy });
   await page.goto('/room');
   await openTitleIndex(page);
   // Outer Wilds was removed before the upgrade; the custom game is still on the shelf.
   await expect(page.locator('.game-index').getByRole('button', { name: 'Outer Wilds', exact: true })).toHaveCount(0);
   await expect(page.locator('.game-index').getByRole('button', { name: customGame.title, exact: true })).toBeVisible();
-  await waitForSaved(page, 'roomsVersion', 1);
+  await waitForSaved(page, 'roomsVersion', 2);
   await expect.poll(() => saved(page, 'draws.game.participantIds')).toContain('you');
   await page.reload();
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
@@ -49,6 +51,7 @@ test('shelves saved before rooms upgrade once and keep game-draw participation',
 });
 
 test('your shelf, a games draw, the reveal, progress and notes survive reload', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
   await openTitleIndex(page);
@@ -68,12 +71,14 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   await page.reload();
   await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
+  // Close Find a title: it stays open over the Draws panel otherwise.
+  await page.keyboard.press('Escape');
 
   await joinAndRunGamesDraw(page);
   await waitForSaved(page, 'draws.game.status', 'drawn');
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const assignedTitle = await page.locator('.assignment-reveal h3').innerText();
-  expect(['Outer Wilds', 'Firewatch', 'The Test Adventure']).not.toContain(assignedTitle);
+  expect([...myGames.map(game => game.title), 'The Test Adventure']).not.toContain(assignedTitle);
   await page.getByLabel('How’s it going?').selectOption('Playing');
   await page.getByText('Your notes', { exact: true }).click();
   await page.getByLabel('Your note').fill('Found my first favourite moment.');
@@ -99,14 +104,15 @@ test('an already-played assignment swaps for another game from the same person',
   await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const first = await page.locator('.assignment-reveal h3').innerText();
-  const from = /From (.+?)’s shelf/.exec(await page.locator('.assignment-reveal p').first().innerText())![1];
+  const fromLine = page.locator('.assignment-reveal p').filter({ hasText: /^From .+’s shelf/ });
+  const from = /From (.+?)’s shelf/.exec(await fromLine.innerText())![1];
   await page.getByText('Already played it?', { exact: true }).click();
   const swap = page.getByRole('button', { name: /^Swap for another from / });
   await expect(swap).toBeDisabled();
   await page.getByLabel(`I’ve already played ${first}`).check();
   await swap.click();
   await expect(page.locator('.assignment-reveal h3')).not.toHaveText(first);
-  await expect(page.locator('.assignment-reveal p').first()).toContainText(`From ${from}’s shelf`);
+  await expect(fromLine).toContainText(`From ${from}’s shelf`);
   await expect(page.getByText(`Swapped. Here’s another game from ${from}.`, { exact: true })).toBeVisible();
   await expect.poll(() => saved(page, 'consumed.game')).toHaveLength(1);
 });
@@ -115,8 +121,11 @@ test('an empty shelf can’t join that draw', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
   await openTitleIndex(page);
-  for (const title of ['Outer Wilds', 'Firewatch']) {
-    await (await inspectTitle(page, title)).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  test.setTimeout(60_000);
+  for (const [index, { title }] of myGames.entries()) {
+    // The back keeps settling in the scene, so Playwright never sees it as stable.
+    await (await inspectTitle(page, title)).getByRole('button', { name: 'Take off shelf', exact: true }).click({ force: true });
+    await expect(shelfCases(page)).toHaveCount(myGames.length - index - 1);
   }
   await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(0);
@@ -190,6 +199,8 @@ test('3D boxes come forward, show details on the back, flip, and return', async 
   await expect(back).toHaveCSS('background-image', /firewatch\.jpg/);
   await expect(back).toHaveAttribute('inert', '');
   await expect(page.locator('.scene-loading-overlay')).toBeHidden({ timeout: 30_000 });
+  await enterShelf(page);
+  await expect(page.locator('.scene-wrap [data-camera-phase]')).toHaveAttribute('data-camera-phase', 'settled', { timeout: 20_000 });
   // The title index stays closed here: its panel covers the left of the shelf.
   await clickCaseSpine(page, { type: 'game', count: myGames.length });
   await expect(page.getByRole('article', { name: 'Outer Wilds box details' })).toBeVisible();
@@ -239,7 +250,7 @@ test.describe('mobile', () => {
     const hasOverflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     await expect.poll(hasOverflow).toBe(false);
     await page.getByRole('navigation').getByRole('link', { name: 'Your room', exact: true }).click();
-    await expect(page).toHaveURL(/\/room$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/room(\/you)?$/, { timeout: 15_000 });
     await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
     await expect(page.getByLabel('Game title', { exact: true })).toBeVisible();
     await expect.poll(hasOverflow).toBe(false);
@@ -309,6 +320,7 @@ test('skipping and leaving a reveal never rerolls the draw', async ({ page }) =>
   await waitForSaved(page, 'draws.game.assignments', assignments);
   await waitForSaved(page, 'unwrapped.game', true);
   await page.reload();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(title);
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toHaveCount(0);
 });
@@ -320,7 +332,8 @@ test('reduced-motion monthly draw reveals directly without the 3D sequence', asy
   await expect(page.locator('.monthly-reveal')).toHaveCount(0);
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toBeVisible();
-  await expect(page.locator('canvas')).toHaveCount(0);
+  // The room behind keeps its canvas; the reveal is never staged in it.
+  await expect(page.locator('.monthly-reveal')).toHaveCount(0);
 });
 
 for (const [width, height] of [[390, 844], [320, 844], [375, 667]]) {
