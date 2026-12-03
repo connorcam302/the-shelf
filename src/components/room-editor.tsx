@@ -61,7 +61,7 @@ function toSvg(svg: SVGSVGElement | null, event: React.PointerEvent): [number, n
  * Walls tab is a front-on view of one wall at a time, for the door or window, things hung on
  * it, and its paint and wallpaper. Everything is a focusable button that can be dragged or
  * moved with the arrow keys. Snapping lines pieces up as they are dragged. Changes show in the
- * 3D room straight away; nothing is saved until Save.
+ * 3D room straight away; nothing is saved until Save, or until the panel is closed with its X.
  */
 export default function RoomEditor({ value, onChange, onSave, onDiscard, saving, dirty, frameControls, pictures = [] }: Props) {
   const [tab, setTab] = useState<'floor' | 'walls'>('floor');
@@ -84,6 +84,13 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
     return true;
   }
 
+  /** Closing keeps your changes: it saves them first, and stays open if they can't be saved. */
+  function close() {
+    if (!dirty) { onDiscard(); return; }
+    if (overlap) { setAnnouncement(`Can’t save yet. The ${FURNITURE_CATALOGUE[overlap[0].kind].label.toLowerCase()} and the ${FURNITURE_CATALOGUE[overlap[1].kind].label.toLowerCase()} overlap. Move one of them, or discard your changes.`); return; }
+    onSave();
+  }
+
   const tabs = <div className="room-editor-tabs" role="tablist" aria-label="What to customise">
     {(['floor', 'walls'] as const).map(id => <button key={id} role="tab" id={`room-tab-${id}`} aria-selected={tab === id} aria-controls={`room-panel-${id}`} tabIndex={tab === id ? 0 : -1}
       onClick={() => setTab(id)} onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); const next = id === 'floor' ? 'walls' : 'floor'; setTab(next); document.getElementById(`room-tab-${next}`)?.focus(); } }}>
@@ -93,7 +100,7 @@ export default function RoomEditor({ value, onChange, onSave, onDiscard, saving,
   return <section className="room-editor" aria-labelledby="room-editor-title">
     <div className="room-editor-heading">
       <h2 id="room-editor-title" ref={heading} tabIndex={-1}>Customise your room</h2>
-      <div className="room-editor-heading-controls">{frameControls}<button className="icon-button" aria-label="Close without saving" onClick={onDiscard}><X size={18} /></button></div>
+      <div className="room-editor-heading-controls">{frameControls}<button className="icon-button" aria-label={dirty ? 'Save and close' : 'Close'} title={dirty ? 'Save and close' : 'Close'} disabled={saving} onClick={close}><X size={18} /></button></div>
     </div>
     {tabs}
     <div className="room-editor-options">

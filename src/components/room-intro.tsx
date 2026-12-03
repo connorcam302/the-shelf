@@ -20,8 +20,9 @@ const STAGGER = 1.1;
 /** A beat after the loader clears, so the empty room registers before the first piece lands. */
 const LEAD_IN = 0.2;
 
+/** `start` is when the drop began, in seconds; -1 until its first frame is drawn. */
 type IntroState = { phase: "waiting" | "playing" | "off"; start: number };
-const IntroContext = createContext<IntroState>({ phase: "off", start: 0 });
+const IntroContext = createContext<IntroState>({ phase: "off", start: -1 });
 
 const now = () => performance.now() / 1000;
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -44,9 +45,16 @@ function remaining(t: number) {
   return 0.035 * 4 * hop * (1 - hop);
 }
 
+/** How far `x`'s piece is through its drop: 0 still waiting above the room, 1 landed. */
+function progressAt(intro: IntroState, x: number, at = now()) {
+  if (intro.phase === "off") return 1;
+  if (intro.phase === "waiting" || intro.start < 0) return 0;
+  return (at - intro.start - delayAt(x)) / DROP_TIME;
+}
+
 /** Whether the intro is over (or never ran), so pieces stand where they belong. */
 export function introSettled(intro: IntroState, at = now()) {
-  return intro.phase === "off" || (intro.phase === "playing" && at - intro.start > LEAD_IN + STAGGER + DROP_TIME);
+  return intro.phase === "off" || (intro.phase === "playing" && intro.start >= 0 && at - intro.start > LEAD_IN + STAGGER + DROP_TIME);
 }
 
 export function useRoomIntro() {
@@ -58,21 +66,31 @@ export function useRoomIntro() {
  * `enabled` is false where there's no furnished room to drop into, such as a lone shelf.
  */
 export function RoomIntro({ enabled, begin, children }: { enabled: boolean; begin: boolean; children: ReactNode }) {
-  const [intro] = useState<IntroState>(() => ({ phase: enabled && !reducedMotion() ? "waiting" : "off", start: 0 }));
+  const [intro] = useState<IntroState>(() => ({ phase: enabled && !reducedMotion() ? "waiting" : "off", start: -1 }));
   const { gl, invalidate } = useThree();
+  const finished = useRef(false);
   useEffect(() => {
-    if (!begin || intro.phase !== "waiting") return;
-    // The first scene shown wasn't a furnished room: there's nothing to drop into later either.
-    if (!enabled) { intro.phase = "off"; invalidate(); return; }
-    intro.phase = "playing";
-    intro.start = now();
-    invalidate();
+    if (begin && intro.phase === "waiting") {
+      // The first scene shown wasn't a furnished room: there's nothing to drop into later either.
+      intro.phase = enabled ? "playing" : "off";
+      // The clock starts on the first frame drawn (see below), not now: a tab opened in the
+      // background draws nothing, and the drop would be over before anyone saw it.
+      intro.start = -1;
+      invalidate();
+    } else if (!begin && intro.phase === "playing" && !introSettled(intro)) {
+      // The loader came back before the drop finished (the saved room or collection arrived just
+      // after a quick first load, say): put everything back up and start again once it clears.
+      intro.phase = "waiting";
+      intro.start = -1;
+      finished.current = false;
+      invalidate();
+    }
   }, [begin, enabled, intro, invalidate]);
   // Shadows are drawn on demand; while pieces fall, each frame needs a fresh shadow map.
   // One frame more after the last piece lands, so everything waiting on the intro sees it settled.
-  const finished = useRef(false);
   useFrame(() => {
     if (intro.phase !== "playing" || finished.current) return;
+    if (intro.start < 0) intro.start = now();
     gl.shadowMap.needsUpdate = true;
     if (introSettled(intro)) finished.current = true;
     invalidate();
@@ -84,22 +102,20 @@ export function RoomIntro({ enabled, begin, children }: { enabled: boolean; begi
 export function DropIn({ x, children }: { x: number; children: ReactNode }) {
   const intro = useRoomIntro();
   const group = useRef<THREE.Group>(null);
-  const landed = useRef(false);
   useFrame(() => {
     const root = group.current;
-    if (!root || landed.current) return;
-    if (intro.phase === "off") { root.position.y = 0; landed.current = true; return; }
-    const t = intro.phase === "waiting" ? 0 : (now() - intro.start - delayAt(x)) / DROP_TIME;
+    // Once the whole intro has settled it never rewinds, so a landed piece is left alone.
+    if (!root || (root.position.y === 0 && root.visible && introSettled(intro))) return;
+    const t = progressAt(intro, x);
     root.position.y = remaining(t) * DROP_HEIGHT;
     // Hidden until it starts to fall, so nothing hangs above the room in the overview.
     root.visible = t > 0;
-    if (t >= 1) landed.current = true;
   });
   // Raised and hidden from the very first frame, so the loader never uncovers furniture already
   // in place. Fixed at mount: from then on the frame loop alone moves the group, and a re-render
   // mid-fall must not snap it back.
   const [initial] = useState(() => {
-    const waiting = intro.phase === "waiting";
+    const waiting = progressAt(intro, x) <= 0;
     return { position: [0, waiting ? DROP_HEIGHT : 0, 0] as [number, number, number], visible: !waiting };
   });
   return <group ref={group} position={initial.position} visible={initial.visible}>{children}</group>;
@@ -112,14 +128,11 @@ export function DropIn({ x, children }: { x: number; children: ReactNode }) {
 export function Landing({ x, children }: { x: number; children: ReactNode }) {
   const intro = useRoomIntro();
   const group = useRef<THREE.Group>(null);
-  const shown = useRef(false);
   useFrame(() => {
     const root = group.current;
-    if (!root || shown.current) return;
-    const t = intro.phase === "off" ? 1 : intro.phase === "waiting" ? 0 : (now() - intro.start - delayAt(x)) / DROP_TIME;
-    root.visible = t >= IMPACT;
-    if (root.visible) shown.current = true;
+    if (!root || (root.visible && introSettled(intro))) return;
+    root.visible = progressAt(intro, x) >= IMPACT;
   });
-  const [visible] = useState(() => intro.phase !== "waiting");
+  const [visible] = useState(() => progressAt(intro, x) >= IMPACT);
   return <group ref={group} visible={visible}>{children}</group>;
 }
