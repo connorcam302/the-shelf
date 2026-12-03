@@ -7,6 +7,7 @@ export type AdminAction =
   | { action: 'create-member'; clubId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }
   | { action: 'update-member'; clubId: string; memberId: string; displayName: string; initials: string; platforms: string[]; role: 'organizer' | 'member' }
   | { action: 'link-member'; memberId: string; accountId: string | null }
+  | { action: 'set-discord'; memberId: string; discordId: string | null }
   | { action: 'create-round'; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string; maxNominations: number }
   | { action: 'create-invitation'; clubId: string; role: 'organizer' | 'member'; days: number }
   | { action: 'revoke-invitation'; invitationId: string }
@@ -41,6 +42,14 @@ export function parseAdminAction(value: unknown): AdminAction | string {
       const accountId = body.accountId === null || body.accountId === '' ? null : text(body.accountId, 255);
       if (!memberId || (body.accountId !== null && body.accountId !== '' && !accountId)) return 'Choose a member and a verified account.';
       return { action: 'link-member', memberId, accountId };
+    }
+    case 'set-discord': {
+      const memberId = id(body.memberId);
+      const raw = typeof body.discordId === 'string' ? body.discordId.trim() : body.discordId;
+      const discordId = raw === null || raw === '' ? null : typeof raw === 'string' && /^[0-9]{17,20}$/.test(raw) ? raw : undefined;
+      if (!memberId) return 'Choose a member.';
+      if (discordId === undefined) return 'A Discord user ID is 17 to 20 digits.';
+      return { action: 'set-discord', memberId, discordId };
     }
     case 'create-round': {
       const clubId = id(body.clubId), title = text(body.title, 100);

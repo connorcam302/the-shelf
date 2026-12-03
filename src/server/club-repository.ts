@@ -5,6 +5,7 @@ import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, dra
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { DRAW_SHARE_MINIMUM, drawShare, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
+import type { DrawNotice } from '@/lib/draw-notifications';
 import { mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
 import { withActor, type ActorTransaction } from './database';
 
@@ -184,7 +185,7 @@ export async function setPairingHistoryRounds(actorId: string, clubId: string, h
  * and never gives anyone a title they've already had. The previous started draw of this type is
  * archived, which ends its swaps. Assignments are readable straight away.
  */
-export async function drawType(actorId: string, mediaType: MediaType, drawId?: string): Promise<DrawResult> {
+export async function drawType(actorId: string, mediaType: MediaType, drawId?: string): Promise<DrawResult & { notice: DrawNotice }> {
   return withActor(actorId, async transaction => {
     const { clubId } = await actorClub(transaction, actorId);
     const { draw: current } = await currentDraw(transaction, clubId, mediaType, drawId);
@@ -215,7 +216,9 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
     await transaction.update(draws).set({ status: 'archived' })
       .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), eq(draws.status, 'drawn')));
     await transaction.update(draws).set({ status: 'drawn' }).where(eq(draws.id, draw.id));
-    return result;
+    // Who to tell, read as the organizer in the same transaction; sending waits until it commits.
+    const { rows: [{ notice }] } = await transaction.execute<{ notice: DrawNotice }>(sql`SELECT game_shelf_private.draw_notice(${draw.id}) AS notice`);
+    return { ...result, notice };
   });
 }
 

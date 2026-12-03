@@ -155,7 +155,12 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
     await t.test('draws are independent per media type', async () => {
       await setDrawParticipation(alice, 'film', true);
       await setDrawParticipation(bob, 'film', true);
-      await drawType(alice, 'film');
+      const { notice } = await drawType(alice, 'film');
+      assert.equal(notice.mediaType, 'film');
+      assert.deepEqual(notice.participants.map(person => Object.keys(person).sort()), [['discordId', 'displayName', 'email'], ['discordId', 'displayName', 'email']]);
+      const [filmDraw] = await withActor(alice, tx => tx.select({ id: draws.id }).from(draws).where(and(eq(draws.mediaType, 'film'), eq(draws.status, 'drawn'))));
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`SELECT game_shelf_private.draw_notice(${filmDraw.id})`)), /draw is unavailable/,
+        'only the organizer can read who to notify');
       const snapshot = await getClubSnapshot(bob);
       assert.deepEqual(snapshot.draws.map(draw => [draw.mediaType, draw.status]), [['game', 'open'], ['film', 'drawn'], ['music', 'open']]);
       assert.ok(snapshot.draws.find(draw => draw.mediaType === 'film')!.drawnAt, 'a started draw records when it started');

@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+import { sendDrawNotifications } from '@/server/draw-notifications';
 import { ORGANIZER_ACTIONS, parseClubAction, type ClubAction } from '@/lib/club-api';
 import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
@@ -47,7 +49,7 @@ async function perform(memberId: string, action: ClubAction): Promise<void> {
     case 'join-draw': await setDrawParticipation(memberId, action.mediaType, true); break;
     case 'leave-draw': await setDrawParticipation(memberId, action.mediaType, false); break;
     case 'draw':
-      try { await drawType(memberId, action.mediaType); }
+      try { const { notice } = await drawType(memberId, action.mediaType); after(() => sendDrawNotifications(notice)); }
       catch (error) {
         // The assignment engine's own messages explain an impossible draw; no draw is stored.
         if (error instanceof Error && !(error instanceof ClubDataError) && !('code' in error)) throw new ClubDataError(error.message, 409);

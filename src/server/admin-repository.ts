@@ -10,6 +10,8 @@ export type AdminClub = { id: string; name: string; createdAt: string; memberCou
 export type AdminMember = {
   id: string; clubId: string; displayName: string; initials: string; platforms: string[];
   role: 'organizer' | 'member'; joinedAt: string; accountId: string | null; email: string | null;
+  /** For @mentions when a draw runs (023). */
+  discordId: string | null;
 };
 export type AdminRound = {
   id: string; clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string;
@@ -54,6 +56,10 @@ export async function updateAdminMember(sessionToken: string, input: { clubId: s
 
 export async function linkAdminMember(sessionToken: string, memberId: string, accountId: string | null) {
   await call(sql`SELECT game_shelf_private.admin_link_member(${sessionToken}, ${memberId}::uuid, ${accountId}) AS result`);
+}
+
+export async function setAdminDiscord(sessionToken: string, memberId: string, discordId: string | null) {
+  await call(sql`SELECT game_shelf_private.admin_set_discord(${sessionToken}, ${memberId}::uuid, ${discordId}) AS result`);
 }
 
 export async function createAdminRound(sessionToken: string, input: { clubId: string; month: string; title: string; submissionDeadline: string; revealAt: string; maxNominations: number }) {

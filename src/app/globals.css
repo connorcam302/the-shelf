@@ -871,6 +871,7 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .admin-status.drawn, .admin-status.archived { background: oklch(92% .01 70); color: var(--muted); }
 .admin-member-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; margin: 0 0 17px; background: oklch(97% .01 78); border-radius: 5px; }
 .admin-member-edit form, .admin-form-card form { display: flex; flex-direction: column; gap: 13px; }
+.admin-hint { color: var(--muted); font-size: 11px; line-height: 1.45; }
 .admin-form-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 10px; }
 .admin-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .admin-field > span, .admin-platforms legend { color: var(--muted); font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
