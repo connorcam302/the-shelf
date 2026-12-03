@@ -99,7 +99,7 @@ bun run build
 
 Then, depending on what you touched:
 
-- **UI, scene, navigation, persistence** → `bunx playwright test` (or a single file, e.g. `bunx playwright test tests/media-shelf.spec.ts`). Tests run Chromium with SwiftShader WebGL, so 3D tests work headless but are slower; most tests seed `localStorage` (`game-shelf-demo-v1`, `game-shelf-view`) via `addInitScript` to start from a known state.
+- **UI, scene, navigation, persistence** → `bunx playwright test` (or a single file, e.g. `bunx playwright test tests/media-shelf.spec.ts`). Tests run Chromium with SwiftShader WebGL, so 3D tests work headless but are slower; most tests seed `localStorage` (`game-shelf-demo-v1`) via `addInitScript` to start from a known state.
 - **SQL migrations, repository, RLS** → `bun run test:database`.
 - **Anything under `src/lib/auth`, `src/auth.ts`, login, proxy, or headers** → `bun run test:auth`.
 
@@ -115,9 +115,9 @@ Playwright tests assume the **unauthenticated preview** (level 1 behaviour). If 
 - **New APIs** must check `isAuthRequired() && !await getAuthUser()` → 401, like `/api/games`. Member data APIs get the actor only from `getClubAccess()` (`src/server/club-access.ts`), which resolves it inside PostgreSQL from the verified session token; never accept a member, contributor, club or round ID as the actor. Cookie-authenticated mutations use `sameOriginJson()` from `src/server/member-api.ts`.
 - **Schema changes** = new numbered SQL migration + matching `src/db/schema.ts` update, together. Never edit an applied migration.
 - **Demo data changes** = bump `DEMO_SEED_VERSION` or `COLLECTION_SEED_VERSION` so existing browsers receive additions once (see [ARCHITECTURE.md](ARCHITECTURE.md#client-state-and-persistence)). Record provenance for new cover images in `public/covers/media/sources.json`.
-- **Parity.** Every feature must work in Simple (2D) view, by keyboard, and with reduced motion. 3D is an enhancement; see `PRODUCT.md` and `DESIGN.md`.
+- **Parity.** Every feature must work by keyboard, by touch, with a screen reader and with reduced motion. The 3D room is the only view; see `PRODUCT.md` and `DESIGN.md`.
 - **One canvas.** Drive the existing room via `RoomPresentation` rather than mounting another `<Canvas>`.
-- **Panels pop over the room; places are routes.** Changing the route changes the scene, so only things that *are* a different place in the room (the communal shelf, a member's room, the overview) get their own navigation. Anything that sits on top — a panel, list, dialog or detail view — must open over whatever scene is already showing. Declare a new panel in `src/lib/room-panels.ts` (`ROOM_PANELS`) and `src/components/room-panels.tsx` (`PANEL_CONTENT`), give it a thin route page for direct links and the 2D view, and open it with `<PanelLink panel="…">` or `openPanel(…)` from `useClub()` — never a plain `<Link href>` or `router.push` to its route. `src/lib/room-panels.test.ts` fails on direct links to panel routes and on panels missing their route, proxy matcher or return-path entry. Smaller UI (popovers, menus, toasts) should be component state, not a route.
+- **Panels pop over the room; places are routes.** Changing the route changes the scene, so only things that *are* a different place in the room (the communal shelf, a member's room, the overview) get their own navigation. Anything that sits on top — a panel, list, dialog or detail view — must open over whatever scene is already showing. Declare a new panel in `src/lib/room-panels.ts` (`ROOM_PANELS`) and `src/components/room-panels.tsx` (`PANEL_CONTENT`), give it a thin route page for direct links and new tabs, and open it with `<PanelLink panel="…">` or `openPanel(…)` from `useClub()` — never a plain `<Link href>` or `router.push` to its route. `src/lib/room-panels.test.ts` fails on direct links to panel routes and on panels missing their route, proxy matcher or return-path entry. Smaller UI (popovers, menus, toasts) should be component state, not a route.
 - **External hosts** (images, scripts, APIs) need a CSP update in `next.config.js`.
 - **Compatibility names.** Storage keys (`game-shelf-*`) and Postgres schemas/roles (`game_shelf*`) are intentionally kept from earlier names; don't rename them without a migration plan for saved data and deployments.
 - **Design work** uses the Impeccable skill and the files in `.impeccable/` plus `DESIGN.md`; keep `DESIGN.md` in sync with what ships.
@@ -139,7 +139,7 @@ Deployment is Dokploy Docker Compose (`compose.dokploy.yml`): `database` → one
 | Film or album search says it isn't connected | `TMDB_READ_ACCESS_TOKEN` or `MUSICBRAINZ_CONTACT` missing; restart dev after adding. |
 | Album search says it's busy | MusicBrainz allows one request a second for the whole server; wait a moment. |
 | Cover image from a new source doesn't render | Blocked by CSP `img-src` in `next.config.js`. |
-| Starts in Simple view / 3D button disabled | Reduced motion is on, no WebGL2, or `game-shelf-view` is saved as `'2d'`. Expected. |
+| “This browser can’t show the room” | No WebGL2: hardware acceleration is off, or it's an in-app browser. “The room couldn’t load” means the scene threw; check the console. |
 | Shelf data differs between tabs/URLs | In the preview, `localhost` and `127.0.0.1` have separate `localStorage`. Signed-in members always see the shared database. |
 | Want a clean shelf | Clear site data, or `localStorage.removeItem('game-shelf-demo-v1')` in devtools. |
 | `db:setup` port conflict | Set `DATABASE_LOCAL_PORT` before the first setup. |

@@ -195,7 +195,7 @@ components:
 
 Warm paper, quiet forest green, and walnut shelving create a familiar place for a small group of friends. Real game covers supply the strongest color; the surrounding interface feels calm, personal, and lived in. Small serif headings give the collection a literary warmth while readable sans controls keep joining, recommending, and revealing straightforward.
 
-Physical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The ordinary Simple view uses cream surfaces and fine dividers. The complete semantic 2D shelf is an equal way to use the product; reduced motion selects it and removes transitions. In the local development preview, sample friends and device-local state are labeled in the interface.
+Physical depth belongs to the shared room, its walnut furniture, and its boxes. In 3D, the room fills the viewport across the collection, monthly draw, people, and login routes. Warm-paper controls and readable task panels sit above it with modest corners and restrained separation shadows. The 3D room is the only view; a browser that cannot show it (no WebGL2) gets a short paper note saying how to open it. Reduced motion keeps the room and removes its camera movement and transitions. In the local development preview, sample friends and device-local state are labeled in the interface.
 
 The admin surface translates the same materials into a quieter operations desk: a deep forest rail frames warm paper, walnut dividers give dense records structure, and serif headings preserve the product voice without decorative eyebrow kickers. Access and round readiness stay explicit in compact rows, badges, counts, and plain-language labels.
 
@@ -205,7 +205,7 @@ The admin surface translates the same materials into a quieter operations desk: 
 - Real cover art surrounded by quiet, readable UI.
 - Tactile walnut shelves and modest box selection motion.
 - Small serif headings paired with practical sans labels.
-- Complete 2D, keyboard, touch, and reduced-motion paths.
+- Complete keyboard, touch, screen-reader and reduced-motion paths through the room.
 - A forest admin rail, warm operational ground, and compact text-labeled status rows.
 
 ## Colors
@@ -226,8 +226,7 @@ The palette is low-chroma and warm, with muted green marking actions and partici
 - **Forest ink** (`ink`): primary reading text.
 - **Warm muted ink** (`muted`): supporting copy, metadata, unselected controls.
 - **Paper divider** (`line`): quiet borders and separators.
-- **Chalk wall** (`room-wall`): room-shell background and Simple view shelf room.
-- **Walnut** (`walnut`) and **lit wood edge** (`wood-edge`): 2D shelf planks and their top edge.
+- **Chalk wall** (`room-wall`): room-shell background.
 - **Admin operational ground** (`admin-ground`): the slightly deeper warm paper beneath the back-office cards.
 - **Admin rail** (`admin-rail`), **active rail** (`admin-rail-active`), and **rail text** (`admin-rail-text`): the persistent desktop navigation and its selected state; on narrow screens the same material becomes the top strip.
 - **Admin walnut** (`admin-walnut`) and **soft admin walnut** (`admin-walnut-soft`): structural section rules and softened row dividers.
@@ -265,19 +264,19 @@ Spine printing uses self-hosted DM Sans 600 as a separate SDF text mesh at 0.15 
 
 ## Layout
 
-In Simple view, the shell is centered at a maximum width of 1600px, with 5% horizontal padding. Its header is 98px tall, followed by 46px of main top padding. Spacing is a practical observed vocabulary rather than a strict mathematical scale; reuse the frontmatter steps before introducing new ones.
+Spacing is a practical observed vocabulary rather than a strict mathematical scale; reuse the frontmatter steps before introducing new ones.
 
-DVD cases remain stored spine-out in small groups; inspection reveals the recommendation on the physical back. In Simple view, the 2D shelf and the submission form pair a flexible room with a 302px details panel across a 22px gap. At 1120px and below, shell padding becomes 4%, the panel becomes 270px, and the gap becomes 16px. At 800px and below, shelf and monthly content become one column, with 2D details following the room and the game index expanding to full width. The header shrinks to 80px and main top padding to 32px.
+DVD cases remain stored spine-out in small groups; inspection reveals the recommendation on the physical back.
 
-At 540px and below, shell padding is 20px, the header wraps navigation into its own 46px row within a 118px header, and welcome actions sit side by side. The shelf room is 420px tall; 2D case rows scroll horizontally with 62px cases, preserving recognizable covers. The toolbar stacks, footer stacks, and assignment artwork moves above its text. From 1450px, the room grows to 600px and details artwork to 245px high.
+At 540px and below, shell padding is 20px, the header wraps navigation into its own 46px row within a 118px header, and welcome actions sit side by side. The toolbar stacks, footer stacks, and assignment artwork moves above its text.
 
 In 3D, the shell fills `100dvh` with a 520px minimum height, clips overflow, and owns one persistent Canvas. The header sits 20px from the top and 28px from the sides, with a 64px height and 20px horizontal inset. Search/display controls sit at top 104px on the left; participation actions sit on the right. The central room remains pointer-accessible through noninteractive layout wrappers. Unit choices sit at bottom 68px; preview disclosure remains at the lower edge. The collection route retains a visually hidden semantic heading directly inside main, so it remains available to assistive technology while the shelf leads visually.
 
 Search expands into a paper overlay at top 162px, left 28px, with a 480px maximum width. Submission opens on the right at the same top edge with a 370px maximum width and bottom 68px. Month and people use internally scrolling route panels above the same room; the month panel reaches 920px, the people panel 650px. Below 1000px, month content becomes one column and its panel reaches 620px. Panel scrolling contains overscroll. Close links return to the shelf; opening a route panel focuses its heading, and Escape closes it when no case is being inspected.
 
-At 700px and below, the room header sits 12px from the edges and becomes 104px high with its own navigation row. Participation actions move to top 128px and search/display controls to 184px. Search and route/submission panels begin at 240px, with 12px side insets; route panels end 76px above the bottom. Unit choices move to bottom 80px and the arrows become bottom-edge controls. At 360px and below, navigation and unit spacing tighten. The room initially prefers 3D at every supported width when reduced motion is off and no saved Simple view choice exists. WebGL failure or reduced motion selects the complete semantic Simple view.
+At 700px and below, the room header sits 12px from the edges and becomes 104px high with its own navigation row. Participation actions move to top 128px and search/display controls to 184px. Search and route/submission panels begin at 240px, with 12px side insets; route panels end 76px above the bottom. Unit choices move to bottom 80px and the arrows become bottom-edge controls. At 360px and below, navigation and unit spacing tighten. The room is 3D at every width, with or without reduced motion.
 
-Case inspection fits within the remaining reading rectangle rather than the entire canvas. Insets are top/right/bottom/left: desktop `162/28/148/28px`, or `162/28/148/416px` during monthly presentation; phones use `128/12/148/12px`, or `128/12/330/12px` during monthly presentation. The camera-aligned case centers inside that rectangle and uses at most 94% of its width or height. Phone inspection hides the welcome actions and shelf toolbar; navigation and return controls remain reachable. During monthly case presentation, the phone panel docks near the bottom with a 220px maximum height and omits secondary headings/status/sidebar so the winner remains visible. The external Simple view control is hidden during phone inspection; a 44px-minimum-height Simple view button appears within the panel heading beside its title and close link, preserving the exit from 3D without covering the case.
+Case inspection fits within the remaining reading rectangle rather than the entire canvas. Insets are top/right/bottom/left: desktop `162/28/148/28px`, or `162/28/148/416px` during monthly presentation; phones use `128/12/148/12px`, or `128/12/330/12px` during monthly presentation. The camera-aligned case centers inside that rectangle and uses at most 94% of its width or height. Phone inspection hides the welcome actions and shelf toolbar; navigation and return controls remain reachable. During monthly case presentation, the phone panel docks near the bottom with a 220px maximum height and omits secondary headings/status/sidebar so the winner remains visible.
 
 Login keeps the room setting behind a paper reading form up to 490px wide, with 30px inset (24px on phones) and internal overflow. No new raster imagery is required by these overlays.
 
@@ -285,23 +284,21 @@ The operations desk uses a 236px sticky rail beside a fluid work area. The main 
 
 ## Elevation & Depth
 
-Depth is a hybrid: physically lit wood and cases in the room, flat cream reading surfaces in Simple view, and opaque paper overlays above the full-screen Canvas. Small shadows lift the selected view segment and tactile paper objects. Room overlays use a shared soft separation shadow so text remains legible over physical scenery; ordinary cream reading panels retain their flat treatment.
+Depth is a hybrid: physically lit wood and cases in the room, flat cream reading surfaces in the submission form, and opaque paper overlays above the full-screen Canvas. Small shadows lift the selected view segment and tactile paper objects. Room overlays use a shared soft separation shadow so text remains legible over physical scenery; ordinary cream reading panels retain their flat treatment.
 
 ### Shadow Vocabulary
 
 - **Selected view:** `0 2px 6px oklch(25% .02 60 / .07)`.
 - **Pinned paper note:** `0 4px 10px oklch(35% .03 60 / .09)`.
 - **Details cover:** `3px 5px 12px oklch(25% .025 70 / .16)`.
-- **2D case:** `4px 4px 10px oklch(23% .035 55 / .3)`.
 - **Shelf plank:** `0 9px 15px oklch(26% .04 60 / .16)`.
 - **Mystery box:** `5px 9px 20px oklch(30% .03 60 / .12)`.
 - **Revealed cover:** `4px 7px 20px oklch(25% .03 70 / .15)`.
-- **Status message (Simple view):** `0 6px 25px oklch(25% .03 155 / .18)`.
 - **Room overlay:** `0 12px 32px oklch(25% .025 70 / .15)` for search, submission, and route panels.
 - **Room feedback:** `0 8px 24px oklch(25% .025 70 / .15)` for notification and removal recovery.
 - **Admin card:** `0 10px 28px oklch(40% .025 70 / .035)` gives operational cards only a trace of separation from the warm ground.
 
-**The Material Depth Rule.** Use shadows to ground physical objects, temporary feedback, and paper overlays above the room; keep ordinary Simple view reading panels flat.
+**The Material Depth Rule.** Use shadows to ground physical objects, temporary feedback, and paper overlays above the room; keep the cream submission panel flat.
 
 The furnished room extends its chalk wall across a 64 × 64 scene-unit plane and its procedural wooden floor across 256 × 400.6 units, with a continuous skirting board. These oversized surfaces keep the background complete through the full-room home overview, viewport changes and cabinet travel. The floor stays rough and receives contact shadows.
 
@@ -309,11 +306,11 @@ The 3D room's warm directional light and shadow coverage stay fixed across all t
 
 ## Shapes
 
-Containers are gently curved, with 12px Simple view room and reading-panel corners; the full-screen Canvas itself is edge-to-edge. The paper room header and search overlay use 10px corners. Controls are tighter at 7px, fields at 6px, notes and status messages at 8px, and the monthly strip at 9px. Small 4px corners serve icon controls and participation badges. Avatars and status dots are circular.
+Containers are gently curved, with 12px reading-panel corners; the full-screen Canvas itself is edge-to-edge. The paper room header and search overlay use 10px corners. Controls are tighter at 7px, fields at 6px, notes and status messages at 8px, and the monthly strip at 9px. Small 4px corners serve icon controls and participation badges. Avatars and status dots are circular.
 
 Admin cards reuse the 6px field radius, while rail items, inline edit surfaces, date tiles, and access notes use compact 5px corners. Status labels are short capsules and identity marks remain circular. Walnut rules, not extra containers, divide headings and rows.
 
-The 3D cases use the tall 135:190 proportion of DVD/PS2-style packaging, with a slim black plastic shell, tight corners, a molded hinge, a two-part closure seam, and a clear cover sleeve. The printed insert wraps around to a titled spine and an artwork-backed recommendation layout; there is no invented console branding. Game cases keep an asymmetric physical silhouette in 2D: 2px on left corners and 4px on right corners, with a dark right edge. Details artwork uses a slightly larger 5px right edge. The taped room note has square paper corners and a small rotation; the 2D plank has a thin highlighted top edge.
+The 3D cases use the tall 135:190 proportion of DVD/PS2-style packaging, with a slim black plastic shell, tight corners, a molded hinge, a two-part closure seam, and a clear cover sleeve. The printed insert wraps around to a titled spine and an artwork-backed recommendation layout; there is no invented console branding. The taped room note has square paper corners and a small rotation.
 
 ## Components
 
@@ -333,11 +330,11 @@ The three destinations are text buttons. Active navigation combines green text, 
 
 ### View Switch
 
-A compact segmented group with 7px outer corners, fine border, 3px padding, and 4px inner corners. The selected segment receives cream fill and the selected-view shadow. Both choices use `aria-pressed`; the 3D option is disabled when WebGL is unavailable or reduced motion is active.
+A compact segmented group with 7px outer corners, fine border, 3px padding, and 4px inner corners. The selected segment receives cream fill and the selected-view shadow. Both choices use `aria-pressed`; the 3D option is disabled when WebGL is unavailable.
 
 ### Panels and Participation
 
-In Simple view, the details panel is a flat cream surface with 12px corners and 20px × 23px padding. It presents cover, title, facts, contributor, and personal recommendation as one reading sequence; the same panel hosts the submission form. Monthly main content uses the same material with a 30px inset. Participation uses a compact 4px-corner sage badge with green text and 4px × 8px padding; explicit words accompany the color.
+The submission form sits in a flat cream panel with 12px corners and 20px × 23px padding. Monthly main content uses the same material with a 30px inset. Participation uses a compact 4px-corner sage badge with green text and 4px × 8px padding; explicit words accompany the color.
 
 ### Room Overlays
 
@@ -349,21 +346,21 @@ A centered forest-green loading bar appears while the 3D scene downloads. It bec
 
 ### Signature Shelf
 
-The preview starts with 64 distinct games, 64 films and 64 albums with local cover artwork. Simple view keeps two cover rows with horizontal scrolling at every screen width, so the larger collection stays inside the room without shrinking covers. Safe centering preserves the small-collection layout and keeps the first and last covers reachable when a row overflows.
+The preview starts with 64 distinct games, 64 films and 64 albums with local cover artwork.
 
-The two-tier walnut shelf contains real cover art, small books, a plant, and a controller. The rightmost three upper-row cases and two lower-row cases lean left against their neighbours at roughly 9° and 11°. Their contact spacing and rotated height keep them resting on the plank; they straighten during inspection and settle back into the lean on return. When a case is pulled out for viewing, its immediate right-hand neighbour in the same row eases left into the gap around its lower corner. The extra lean fits within the vacant slot, adds to any existing end-case lean, and eases away when the viewed case returns or selection changes. The last case in a row never affects the other row. Smaller collections use a single leaning end case when a row has at least three games. The orthographic camera starts centered on the cabinet. The resting view uses a stronger fixed angle from above and to the right. Mouse movement across the page gently pans the view horizontally, translating the camera and its target together so its angle never changes. There is no mouse-driven yaw, pitch, or roll. The pan eases back to center when the pointer leaves the page or the window loses focus. Actual mouse events enable movement without relying on hover or fine-pointer media queries. Camera motion pauses during case inspection and the monthly reveal, respects reduced motion, and stays inactive for touch input. Rendering stops once the motion settles. Selecting a 3D case moves it toward the camera, centres it, scales it to fit the viewport, and spins it through a half-turn to its back. Each back is mounted before selection, attached to the case throughout the turn, and physically occluded when facing away; there is no delayed text reveal. A cropped section of the existing game cover supplies its artwork. A charcoal scrim protects cream-colored title, platforms, playtime, contributor, recommendation, nomination status, and applicable removal action. The semantic HTML remains inert and hidden from assistive technology outside the active back view. The shelf dims behind the focused case. Show cover flips it again; Return to shelf, Escape, or clicking the backdrop returns it. The 3D room has no separate details panel. Damped interpolation stops when the case settles, and the scene renders on demand. In 2D, hover and selection straighten a lightly angled cover and raise it 9px over 240ms.
+The two-tier walnut shelf contains real cover art, small books, a plant, and a controller. The rightmost three upper-row cases and two lower-row cases lean left against their neighbours at roughly 9° and 11°. Their contact spacing and rotated height keep them resting on the plank; they straighten during inspection and settle back into the lean on return. When a case is pulled out for viewing, its immediate right-hand neighbour in the same row eases left into the gap around its lower corner. The extra lean fits within the vacant slot, adds to any existing end-case lean, and eases away when the viewed case returns or selection changes. The last case in a row never affects the other row. Smaller collections use a single leaning end case when a row has at least three games. The orthographic camera starts centered on the cabinet. The resting view uses a stronger fixed angle from above and to the right. Mouse movement across the page gently pans the view horizontally, translating the camera and its target together so its angle never changes. There is no mouse-driven yaw, pitch, or roll. The pan eases back to center when the pointer leaves the page or the window loses focus. Actual mouse events enable movement without relying on hover or fine-pointer media queries. Camera motion pauses during case inspection and the monthly reveal, respects reduced motion, and stays inactive for touch input. Rendering stops once the motion settles. Selecting a 3D case moves it toward the camera, centres it, scales it to fit the viewport, and spins it through a half-turn to its back. Each back is mounted before selection, attached to the case throughout the turn, and physically occluded when facing away; there is no delayed text reveal. A cropped section of the existing game cover supplies its artwork. A charcoal scrim protects cream-colored title, platforms, playtime, contributor, recommendation, nomination status, and applicable removal action. The semantic HTML remains inert and hidden from assistive technology outside the active back view. The shelf dims behind the focused case. Show cover flips it again; Return to shelf, Escape, or clicking the backdrop returns it. The 3D room has no separate details panel. Damped interpolation stops when the case settles, and the scene renders on demand.
 
-The UI transition easing is `cubic-bezier(.22, 1, .36, 1)`: buttons use 180ms, cases 240ms, and the assignment entrance 400ms. Moving between places in 3D (the communal shelf, your room, a friend's room) walks through the door rather than cutting: the room you're leaving keeps showing as it pushes in 5% and dims to the wall colour over 320ms (ease-in), the next room is swapped in behind that veil with its name set in Fraunces, and once its cases are ready it settles from 97.5% as the veil lifts over 620ms. Overview ↔ shelf remains the camera's swing; the header and panels stay put throughout. A member's room (yours or a friend's) opens on the whole room, not a shelf close-up: the Games, Films and Music labels sit on the floor in front of each cabinet as on the home overview, choosing one swings the camera up to that shelf, and See the whole room pulls back out. Adding to a shelf goes straight to it. Reduced motion disables CSS transitions, animations, and case transforms, uses ordinary scrolling, and switches to the full 2D workflow even when the preference changes during a session.
+The UI transition easing is `cubic-bezier(.22, 1, .36, 1)`: buttons use 180ms, cases 240ms, and the assignment entrance 400ms. Moving between places in 3D (the communal shelf, your room, a friend's room) walks through the door rather than cutting: the room you're leaving keeps showing as it pushes in 5% and dims to the wall colour over 320ms (ease-in), the next room is swapped in behind that veil with its name set in Fraunces, and once its cases are ready it settles from 97.5% as the veil lifts over 620ms. Overview ↔ shelf remains the camera's swing; the header and panels stay put throughout. A member's room (yours or a friend's) opens on the whole room, not a shelf close-up: the Games, Films and Music labels sit on the floor in front of each cabinet as on the home overview, choosing one swings the camera up to that shelf, and See the whole room pulls back out. Adding to a shelf goes straight to it. Reduced motion disables CSS transitions, animations, and case transforms, and uses ordinary scrolling; the room stays in 3D, with camera moves jumping straight to their end.
 
 ### Monthly Shelf Reveal
 
 The monthly draw saves every assignment before the reveal begins. Unwrap your game starts a bounded sequence on the same spine-out shelf: up to four distinct, playable nominations from friends ease partway out and back, 650ms apart, then the already-assigned case comes forward and turns to its cover. The winning entrance lasts 1000ms; the whole sequence is at most 3.72 seconds. No new assignment is selected by the animation. Skip animation reveals that same result, and leaving the page cancels the sequence without changing the draw. Hidden tabs finish without continuing animation work.
 
-Draw feedback is inline so no notification covers Unwrap or Skip. Once revealed, cover/back controls, Return to shelf, and Escape remain available; the playtime, recommendation, progress, and notes follow below. The monthly route drives the existing room through `RoomPresentation`, retaining all three media cabinets and a single Canvas. Its inline scene container is hidden in immersive mode. The monthly paper panel narrows to 360px on the left while presentation is active; phone case presentation uses the compact bottom panel described in Layout. Simple view, reduced motion, and missing WebGL use a direct semantic reveal without anticipation. The scene continues to render on demand and occlusion tests only each case's own shell.
+Draw feedback is inline so no notification covers Unwrap or Skip. Once revealed, cover/back controls, Return to shelf, and Escape remain available; the playtime, recommendation, progress, and notes follow below. The monthly route drives the existing room through `RoomPresentation`, retaining all three media cabinets and a single Canvas. Its inline scene container is hidden in immersive mode. The monthly paper panel narrows to 360px on the left while presentation is active; phone case presentation uses the compact bottom panel described in Layout. Reduced motion uses a direct reveal without anticipation. The scene continues to render on demand and occlusion tests only each case's own shell.
 
 ### Feedback
 
-In Simple view, device-local actions announce a fixed green status message near the bottom center, with 8px corners, 12px × 16px padding, and a dismiss button. Its maximum width respects the viewport. In the full-screen room, status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. In the local development preview only, keep the preview banner and contextual preview wording so sample data is never mistaken for a real club.
+Status and undo feedback use warm paper with ink text, a soft separation shadow, and a bottom-center position above the room controls. In the local development preview only, keep the preview banner and contextual preview wording so sample data is never mistaken for a real club.
 
 ### Admin Operations Desk
 
@@ -380,7 +377,7 @@ Readiness always names the measured condition and states the count in words alon
 - **Do** reuse the canonical warm-paper, forest-green, and sage roles.
 - **Do** let recognizable cover art be the collection's primary visual color.
 - **Do** pair serif ritual headings with readable sans controls and metadata.
-- **Do** keep the complete semantic 2D shelf and visible keyboard focus available.
+- **Do** keep the Find a title search, keyboard browsing and visible keyboard focus available in the room.
 - **Do** show state with words or shapes as well as color.
 - **Do** preserve honest sample-data and device-local preview labels.
 - **Do** keep admin access rows compact and directly actionable, with identity, link state, role, and action visible together.
@@ -392,7 +389,6 @@ Readiness always names the measured condition and states the count in words alon
 - **Don't** turn the shelf into an exaggerated cartoon or glossy storefront.
 - **Don't** replace the personal shelf with a generic SaaS dashboard.
 - **Don't** sacrifice clarity or access for 3D spectacle or camera motion.
-- **Don't** add room-overlay separation shadows to ordinary Simple view cream panels.
 - **Don't** add eyebrow kickers above admin section headings or shrink operational/supporting admin text below 12px.
 - **Don't** collapse the mobile admin navigation into an undiscoverable menu; preserve the visible top strip and its three destinations.
 
@@ -401,7 +397,7 @@ Readiness always names the measured condition and states the count in words alon
 
 The completed draw explains that recommendations and participation are locked and offers “See your game” when the member has an assignment. The physical shelf stays intact; title search, a contributor filter, and a collapsed title index provide a compact alternative. Both the cover toolbar and disclosed index use one Tab entry point with Left/Right, Home, and End selection. Index and view controls have a 44px minimum touch target.
 
-Simple view keeps a visible selection cue and a “Read [game]’s recommendation” link that scrolls and focuses the selected title. A polite live region announces selection. The recommendation draft—including an uploaded File—lives in the shared client provider across closing, browsing, and route changes; it clears only after successful submission or explicit discard. This draft is session memory and does not survive a page reload. Escape closes the form and returns focus to its opener.
+A polite live region announces selection. The recommendation draft—including an uploaded File—lives in the shared client provider across closing, browsing, and route changes; it clears only after successful submission or explicit discard. This draft is session memory and does not survive a page reload. Escape closes the form and returns focus to its opener.
 
 Removed nominations retain their original position and full content in the existing device-local preview storage. A persistent Undo action restores the latest removal, supports multiple removals, and respects the three-slot limit and draw lock. General notifications use an information icon rather than a success check for validation problems.
 

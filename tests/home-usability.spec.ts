@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { openTitleIndex } from './title-index';
+import { inspectTitle, shelfCases } from './inspect';
 import { startWithMyDemoGames } from './demo-shelf';
 
 // These specs start with your two sample games on your shelf; a fresh preview has none.
@@ -13,15 +14,15 @@ const mayasGames = demoGames.filter(game => game.contributorId === 'maya');
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
-  await expect(page.locator('.game-case')).toHaveCount(myGames.length);
+  await expect(shelfCases(page)).toHaveCount(myGames.length, { timeout: 30_000 });
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
 });
 
 test('collection search and contributor filter narrow a collapsed keyboard index', async ({ page }) => {
   await page.goto('/room/maya');
-  await expect(page.locator('.game-case')).toHaveCount(mayasGames.length);
+  await expect(shelfCases(page)).toHaveCount(mayasGames.length, { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Find a title', exact: true }).click();
   await expect(page.locator('.collection-browse details')).not.toHaveAttribute('open');
-  await expect(page.locator('.game-case[tabindex="0"]')).toHaveCount(1);
   await page.getByLabel('Find a game', { exact: true }).fill('hike');
   await expect(page.locator('.game-index button')).toHaveCount(1);
   await page.getByLabel('Recommended by').selectOption('sam');
@@ -73,18 +74,17 @@ test('retained uploaded artwork is submitted after the form is closed and reopen
 });
 
 test('Undo in the notice restores a full nomination, and the notice goes by itself', async ({ page }) => {
-  const details = page.getByRole('complementary', { name: 'Selected game details' });
-  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
-  await expect(page.locator('.game-case')).toHaveCount(myGames.length - 1);
+  await (await inspectTitle(page, 'Outer Wilds')).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await expect(shelfCases(page)).toHaveCount(myGames.length - 1);
   await expect(page.getByRole('status').filter({ hasText: 'Outer Wilds was taken off your shelf.' })).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Outer Wilds', exact: true })).toBeVisible();
+  await expect(shelfCases(page)).toHaveCount(myGames.length);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').games?.find((g: { id: string }) => g.id === 'outer-wilds'), key)).toEqual(demoGames[0]);
   // Only the latest removal can be undone, and only while its notice shows.
-  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
-  await details.getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await (await inspectTitle(page, 'Outer Wilds')).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await (await inspectTitle(page, 'Firewatch')).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.locator('.game-case')).toHaveCount(myGames.length - 1);
+  await expect(shelfCases(page)).toHaveCount(myGames.length - 1);
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
   await expect(page.locator('.notification-body')).toHaveCount(0, { timeout: 15000 });
 });
@@ -101,12 +101,11 @@ test('a completed draw locks joining, keeps your shelf editable and links to the
   await expect(page.getByRole('button', { name: 'Unwrap your game', exact: true })).toBeVisible();
 });
 
-test('phone recommendation link directs focus to details and controls meet touch size', async ({ page }) => {
+test('on a phone a chosen title shows its recommendation and controls meet touch size', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Select Firewatch', exact: true }).click();
-  await expect(page.getByText('Tap a cover to choose a title')).toBeVisible();
-  await page.getByRole('link', { name: 'Read Firewatch’s recommendation', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Firewatch', exact: true })).toBeFocused();
+  const back = await inspectTitle(page, 'Firewatch');
+  await expect(back).toContainText('A long walk in the woods');
+  await page.keyboard.press('Escape');
   await openTitleIndex(page);
   const dimensions = await page.locator('.game-index button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
   expect(dimensions.every(height => height >= 44)).toBeTruthy();
@@ -114,7 +113,7 @@ test('phone recommendation link directs focus to details and controls meet touch
 });
 
 test('Undo goes once something else is put on the shelf, so it cannot create a duplicate', async ({ page }) => {
-  await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  await (await inspectTitle(page, 'Outer Wilds')).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   await page.getByRole('button', { name: 'Add a game', exact: true }).click();
   await page.getByLabel('Game title', { exact: true }).fill('Outer Wilds');
   await page.getByLabel('Why you love it').fill('A replacement recommendation.');

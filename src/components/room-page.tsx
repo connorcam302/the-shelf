@@ -54,13 +54,13 @@ function RoomViewControls() {
  * `visit` is the room's public record, for someone outside your club or when signed out.
  */
 export default function RoomPage({ visit }: { visit?: PublicRoom }) {
-  const { mode, solo, roomOwner, addVisit, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, view, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
+  const { mode, solo, roomOwner, addVisit, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   useEffect(() => { if (visit) addVisit(visit); }, [visit, addVisit]);
   const resize = useRef<{ pointer: number; x: number; width: number } | null>(null);
   const layout = useRef<HTMLDivElement>(null);
-  const customising = ownRoom && !!editingDesign && view === '3d';
+  const customising = ownRoom && !!editingDesign;
 
   // Tell the room which part of the screen the panel covers, so it's framed in the space beside it.
   useEffect(() => {
@@ -85,15 +85,14 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
 
   if (ownRoom && editingDesign) {
     const saved = myRoom;
-    const overScene = view === '3d';
     const expanded = width >= maxWidth() - 4;
-    const frameControls = overScene && <button className="icon-button room-editor-expand" aria-label={expanded || tall ? 'Make the panel smaller' : 'Make the panel bigger'}
+    const frameControls = <button className="icon-button room-editor-expand" aria-label={expanded || tall ? 'Make the panel smaller' : 'Make the panel bigger'}
       aria-pressed={expanded || tall} onClick={() => {
         if (window.innerWidth <= 700) setTall(previous => !previous);
         else setWidth(expanded ? DEFAULT_WIDTH : maxWidth());
       }}>{expanded || tall ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>;
-    return <>{overScene && <RoomViewControls />}<div ref={layout} className={`room-editor-layout ${overScene ? 'over-scene' : ''} ${tall ? 'tall' : ''}`} style={overScene ? { width } : undefined}>
-      {overScene && <div className="room-editor-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Resize the customisation panel"
+    return <><RoomViewControls /><div ref={layout} className={`room-editor-layout over-scene ${tall ? 'tall' : ''}`} style={{ width }}>
+      <div className="room-editor-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Resize the customisation panel"
         aria-valuemin={MIN_WIDTH} aria-valuemax={maxWidth()} aria-valuenow={width}
         onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); resize.current = { pointer: event.pointerId, x: event.clientX, width }; }}
         onPointerMove={event => { if (resize.current?.pointer === event.pointerId) setWidth(resize.current.width + resize.current.x - event.clientX); }}
@@ -103,7 +102,7 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
           else if (event.key === 'ArrowRight') { event.preventDefault(); setWidth(width - 40); }
           else if (event.key === 'Home') { event.preventDefault(); setWidth(MIN_WIDTH); }
           else if (event.key === 'End') { event.preventDefault(); setWidth(maxWidth()); }
-        }} />}
+        }} />
       <RoomEditor value={editingDesign} onChange={setEditingDesign} saving={busy} dirty={JSON.stringify(editingDesign) !== JSON.stringify(saved)} frameControls={frameControls}
         pictures={shelves.filter(item => item.contributorId === meId && item.cover)}
         onDiscard={() => { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); }}
@@ -113,8 +112,8 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
     </div></>;
   }
 
-  // In 3D a room opens on the whole room; the shelves' floor labels take you up to one.
-  const wholeRoom = view === '3d' && !atShelf;
+  // A room opens on the whole room; the shelves' floor labels take you up to one.
+  const wholeRoom = !atShelf;
   const sizes = Object.fromEntries(MEDIA_TYPES.map(type => [type, collection.filter(item => mediaTypeOf(item) === type).length])) as Record<MediaType, number>;
   // Shelves stand in a room only once its owner has added them; in someone else's room, only once they hold something.
   const placed = placedShelves(roomDesign);
@@ -139,10 +138,9 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
   return <>
     <div className="room-bar">
       <p>{intro}</p>
-      {view === '3d' && atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
+      {atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
       {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(myRoom)}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
-      {/* In 2D (reduced motion, no WebGL) there's no whole-room view, so they're always offered there. */}
-      {(wholeRoom || view !== '3d') && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
+      {wholeRoom && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
         {unplaced.map(type => <button key={type} type="button" className="button secondary" disabled={busy} onClick={() => void addUnit(type)}>
           <Plus size={16} aria-hidden="true" />{ADD_SHELF[type]}</button>)}
       </div>}

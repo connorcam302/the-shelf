@@ -10,7 +10,7 @@ test('a fresh preview starts you with an empty room, and you add the shelves you
   await expect(addGames).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Add a film shelf', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a music shelf', exact: true })).toBeVisible();
-  await expect(page.locator('.game-case')).toHaveCount(0);
+  await expect(page.locator('.box-back')).toHaveCount(0);
 
   // Adding one stands it in the room, saves the room and opens the form to fill it.
   await addGames.click();

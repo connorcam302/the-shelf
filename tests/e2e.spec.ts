@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { openTitleIndex } from './title-index';
+import { inspectTitle, inspectedBack, shelfCases } from './inspect';
 import { startWithMyDemoGames } from './demo-shelf';
 
 // These specs start with your two sample games on your shelf; a fresh preview has none.
@@ -53,8 +54,8 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   await openTitleIndex(page);
   await expect(page.getByRole('heading', { name: 'Your room' })).toBeVisible();
   await expect(page.locator('.game-index button')).toHaveCount(myGames.length);
-  await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'Firewatch', exact: true })).toBeVisible();
+  await inspectTitle(page, 'Firewatch');
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: /^(Add a game|Continue recommendation)$/ }).click();
   await page.getByLabel('Game title', { exact: true }).fill('The Test Adventure');
@@ -63,7 +64,7 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   await page.getByLabel('Why you love it').fill('An evening adventure with lovely little discoveries.');
   await page.getByRole('button', { name: 'Put it on the shelf', exact: true }).click();
   await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'The Test Adventure' })).toBeVisible();
+  await expect(shelfCases(page)).toHaveCount(myGames.length + 1);
   await page.reload();
   await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(myGames.length + 1);
@@ -115,9 +116,9 @@ test('an empty shelf can’t join that draw', async ({ page }) => {
   await page.goto('/room');
   await openTitleIndex(page);
   for (const title of ['Outer Wilds', 'Firewatch']) {
-    await page.locator('.game-index').getByRole('button', { name: title, exact: true }).click();
-    await page.getByRole('complementary', { name: 'Selected game details' }).getByRole('button', { name: 'Take off shelf', exact: true }).click();
+    await (await inspectTitle(page, title)).getByRole('button', { name: 'Take off shelf', exact: true }).click();
   }
+  await openTitleIndex(page);
   await expect(page.locator('.game-index button')).toHaveCount(0);
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Join the draw', exact: true })).toBeDisabled();
@@ -136,30 +137,44 @@ test('game index supports keyboard selection and wrapping', async ({ page }) => 
   await page.keyboard.press('ArrowRight');
   await expect(second).toBeFocused();
   await expect(second).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: mayas[1].title, exact: true })).toBeVisible();
   await page.keyboard.press('End');
   await expect(last).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(first).toBeFocused();
   await expect(first).toHaveAttribute('aria-pressed', 'true');
+  // Enter brings the chosen case forward to read.
+  await page.keyboard.press('Enter');
+  await expect(inspectedBack(page).getByRole('heading', { name: mayas[0].title, exact: true })).toBeVisible({ timeout: 15_000 });
   // A friend's room is for browsing: nothing can be taken off it.
   await expect(page.getByRole('button', { name: 'Take off shelf', exact: true })).toHaveCount(0);
 });
 
-test('reduced motion automatically uses the accessible shelf', async ({ page }) => {
+test('reduced motion keeps the 3D room', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collection');
-  await openTitleIndex(page);
-  await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '3D shelf', exact: true })).toHaveCount(0);
-  await expect(page.locator('.simple-shelf')).toBeVisible();
-  await expect(page.locator('.scene-wrap')).toHaveCount(0);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
+  await openTitleIndex(page);
+  // Turning the preference on or off mid-visit never swaps the room out.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('.scene-wrap canvas')).toBeVisible();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.getByRole('button', { name: 'Simple view', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '3D shelf', exact: true })).toHaveCount(0);
-  await expect(page.locator('.scene-wrap')).toHaveCount(0);
+  await expect(page.locator('.scene-wrap canvas')).toBeVisible();
+  await expect(page.locator('.scene-fallback-message')).toHaveCount(0);
+});
+
+test('a browser without WebGL2 is told how to open the room', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return /webgl/.test(type) ? null : (getContext as (...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof getContext;
+  });
+  await page.goto('/collection');
+  await expect(page.getByRole('alert').filter({ hasText: 'This browser can’t show the room.' })).toBeVisible();
+  await expect(page.locator('.scene-wrap canvas')).toHaveCount(0);
+  // Panels still open over it.
+  await page.getByRole('navigation').getByRole('link', { name: 'Members', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
 });
 
 test('3D boxes come forward, show details on the back, flip, and return', async ({ page }) => {

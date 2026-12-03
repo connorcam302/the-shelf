@@ -10,7 +10,7 @@ import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
 import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
-import { ROOM_PANELS, type RoomPanelId } from '@/lib/room-panels';
+import type { RoomPanelId } from '@/lib/room-panels';
 import { commonRoomForThisVisit } from '@/lib/common-room';
 import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, MEDIA_SHELF_NAMES, addShelf, roomDesignOrDefault, type RoomDesign } from '@/lib/room-design';
 
@@ -113,7 +113,6 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [travelling, setTravelling] = useState(false);
   const [scenePresentation, setScenePresentation] = useState<ShelfProps | null>(null);
   const [selectedId, setSelectedId] = useState('');
-  const [view, setView] = useState<'3d' | '2d'>('2d');
   const [unwrapped, setUnwrapped] = useState<Record<string, boolean>>({});
   const [showForm, setShowForm] = useState(false);
   /** A panel popped over the room without changing the route, so the scene behind it stays put. */
@@ -254,21 +253,17 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       setWebgl(supported);
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       setReducedMotion(reduced);
-      setView(supported && !reduced ? '3d' : '2d');
     } catch { if (preview) setMessage('Browser storage is unavailable. You can still explore this session.'); }
     setReady(true);
   }, [storageKey, preview]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => {
-      setReducedMotion(media.matches);
-      setView(webgl && !media.matches ? '3d' : '2d');
-    };
+    const update = () => setReducedMotion(media.matches);
     update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, [webgl]);
+  }, []);
 
   useEffect(() => {
     if (!ready || !preview) return;
@@ -527,13 +522,12 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   }
 
   /**
-   * Opens a panel: over the current scene in the room, or by navigating to its route in 2D.
+   * Opens a panel over the current scene in the room.
    * With `atCommunalShelf`, from a member's room it first walks to the communal shelf (a
    * different place, so a real navigation) and pops the panel over it on arrival.
    */
   function openPanel(id: RoomPanelId, options?: { atCommunalShelf?: boolean }) {
     setShowForm(false);
-    if (view !== '3d') { router.push(ROOM_PANELS[id].href); return; }
     setInspectedId(null);
     if (options?.atCommunalShelf && roomOwnerId) { pendingPanel.current = id; router.push('/collection'); return; }
     setPanel(id);
@@ -550,15 +544,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     await send({ action: 'finish-intro' });
   }
 
-  function changeView(next: '3d' | '2d') {
-    setView(next);
-  }
-
   return { mode, preview, solo, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
-    view, joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
-    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked, changeView,
+    joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
+    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

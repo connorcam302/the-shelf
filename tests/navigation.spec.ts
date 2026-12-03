@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openTitleIndex } from './title-index';
 
 const routes = [
   { path: '/collection', label: 'Common room', heading: 'The common room', title: 'The common room | The Shelf' },
@@ -42,7 +43,7 @@ test('navigation updates history and shares club activity between pages', async 
   await page.getByRole('link', { name: 'Maya: visit their room', exact: true }).click();
   await expect(page).toHaveURL('/room/maya');
   await expect(page.getByRole('heading', { name: 'Maya’s room', exact: true })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: 'A Short Hike', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Maya’s shelves' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a game', exact: true })).toHaveCount(0);
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await expect(page).toHaveURL('/draws');
@@ -52,7 +53,9 @@ test('navigation updates history and shares club activity between pages', async 
   const game = await page.locator('.assignment-reveal h3').innerText();
   await page.getByRole('link', { name: 'Take a closer look', exact: true }).click();
   await expect(page).toHaveURL('/collection');
-  await expect(page.getByRole('complementary', { name: 'Selected game details' }).getByRole('heading', { name: game, exact: true })).toBeVisible();
+  // It lands on the communal shelf with that title chosen in Find a title.
+  await openTitleIndex(page);
+  await expect(page.locator('.game-index').getByRole('button', { name: game, exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the old Our people address lands on Members', async ({ page }) => {

@@ -36,8 +36,8 @@ Avoid neon RGB gaming aesthetics, cyberpunk interfaces, arcade styling, pixel-ar
 2. Turn the monthly draw into a ritual: anticipation, reveal, and discussion should each have a distinct but restrained moment.
 3. Preserve the marks of friendship: names, recommendations, history, and small personal details should make the shelf feel owned by this group.
 4. Keep essential actions obvious: joining, submitting, drawing, and viewing an assignment must remain simpler than exploring the scene.
-5. Offer equal paths through the experience: the 2D, keyboard, touch, and reduced-motion versions must provide the full workflow.
+5. Offer equal paths through the room: keyboard, touch, screen-reader and reduced-motion use must provide the full workflow.
 
 ## Accessibility & Inclusion
 
-Target WCAG 2.2 AA for the standard interface. Provide a complete 2D shelf with semantic HTML, keyboard navigation, visible focus states, screen-reader labels, adequate contrast, and touch-friendly controls. Respect `prefers-reduced-motion`, avoid camera movement in reduced-motion mode, allow users to disable 3D manually, and never encode state through color or spatial position alone.
+Target WCAG 2.2 AA for the standard interface. The 3D room is the only view, so its HTML controls (Find a title, unit buttons, panels) must give semantic structure, keyboard navigation, visible focus states, screen-reader labels, adequate contrast, and touch-friendly controls. Respect `prefers-reduced-motion`, avoid camera movement in reduced-motion mode, tell browsers without WebGL2 how to open the room, and never encode state through color or spatial position alone.
