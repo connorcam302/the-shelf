@@ -23,15 +23,15 @@ test('the home room shows every shelf, enters the selected unit and keeps one ca
   await expect(page.getByRole('button', { name: 'Leave the draw' })).toBeVisible();
 });
 
-test('reduced motion retains the whole collection and swap on a narrow phone', async ({ page }) => {
+test('reduced motion keeps the room, its shelves and the swap on a narrow phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await expect(page.locator('.home-mini-shelf')).toHaveCount(3);
-  await expect(page.locator('canvas')).toHaveCount(0);
+  await expect(page.locator('.scene-wrap canvas')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Join the game swap' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('navigation', { name: 'Explore the shelves' }).getByRole('link', { name: 'Films' }).click();
+  await page.getByRole('button', { name: 'Find a title', exact: true }).click();
   await expect(page.getByLabel('Find a film', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a film', exact: true })).toHaveCount(0);
 });

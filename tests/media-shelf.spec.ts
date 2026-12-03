@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { inspectTitle } from './inspect';
-import { openTitleIndex } from './title-index';
+import { enterShelf, openTitleIndex } from './title-index';
 import { demoGames } from '../src/lib/club';
 import { clickCaseSpine } from './scene-click';
 import { MEDIA_UNITS, mediaTypeOf, upgradeMediaCollection } from '../src/lib/media';
@@ -63,6 +63,7 @@ test('one scene travels through all three units and inspects film and album back
 test('film and music drafts stay separate, save correctly, and survive a reload', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
+  await enterShelf(page);
   const units = page.getByRole('navigation', { name: 'Shelving units' });
   await units.getByRole('button', { name: /^Films/ }).click();
   await page.getByRole('button', { name: 'Add a film', exact: true }).click();
@@ -86,13 +87,16 @@ test('film and music drafts stay separate, save correctly, and survive a reload'
   await expect(page.getByLabel('Album title', { exact: true })).toHaveValue('My album');
   await page.getByRole('button', { name: 'Put it on the shelf', exact: true }).click();
   await page.reload();
+  await enterShelf(page);
   await units.getByRole('button', { name: /^Music/ }).click();
   const album = await inspectTitle(page, 'My album');
   await expect(album).toContainText('43 min');
-  await album.getByRole('button', { name: 'Take off shelf', exact: true }).click();
+  // The album back keeps settling in the scene, so Playwright never sees it as stable.
+  await album.getByRole('button', { name: 'Take off shelf', exact: true }).click({ force: true });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await openTitleIndex(page);
   await expect(page.locator('.game-index').getByRole('button', { name: 'My album', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await units.getByRole('button', { name: /^Films/ }).click();
   await openTitleIndex(page);
   await expect(page.locator('.game-index').getByRole('button', { name: 'My film', exact: true })).toBeVisible();

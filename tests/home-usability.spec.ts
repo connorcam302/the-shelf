@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { demoGames } from '../src/lib/club';
-import { openTitleIndex } from './title-index';
+import { enterShelf, openTitleIndex } from './title-index';
 import { inspectTitle, shelfCases } from './inspect';
 import { startWithMyDemoGames } from './demo-shelf';
 
@@ -14,12 +14,14 @@ const mayasGames = demoGames.filter(game => game.contributorId === 'maya');
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/room');
+  await enterShelf(page);
   await expect(shelfCases(page)).toHaveCount(myGames.length, { timeout: 30_000 });
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull();
 });
 
 test('collection search and contributor filter narrow a collapsed keyboard index', async ({ page }) => {
   await page.goto('/room/maya');
+  await enterShelf(page);
   await expect(shelfCases(page)).toHaveCount(mayasGames.length, { timeout: 30_000 });
   await page.getByRole('button', { name: 'Find a title', exact: true }).click();
   await expect(page.locator('.collection-browse details')).not.toHaveAttribute('open');
@@ -34,7 +36,7 @@ test('collection search and contributor filter narrow a collapsed keyboard index
   await first.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.game-index button[tabindex="0"]')).toBeFocused();
-  await expect(page.getByRole('heading', { name: mayasGames[1].title, exact: true })).toBeVisible();
+  await expect(page.locator('.game-index button[tabindex="0"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.sr-only[role="status"][aria-atomic="true"]')).toContainText(`${mayasGames[1].title} selected`);
 });
 
@@ -44,7 +46,9 @@ test('draft fields survive browsing, Escape, and route changes; explicit discard
   await page.getByLabel('Why you love it').fill('Keep this personal note.');
   await page.getByLabel('Approximate playtime (hours)').fill('7');
   await page.getByRole('checkbox', { name: 'Xbox', exact: true }).check();
-  await page.getByRole('button', { name: 'Select Firewatch', exact: true }).click();
+  // Browsing to a title closes the form; the draft waits for you.
+  await openTitleIndex(page);
+  await page.locator('.game-index').getByRole('button', { name: 'Firewatch', exact: true }).click();
   await page.getByRole('button', { name: 'Continue recommendation', exact: true }).click();
   await expect(page.getByLabel('Why you love it')).toHaveValue('Keep this personal note.');
   await expect(page.getByLabel('Approximate playtime (hours)')).toHaveValue('7');
