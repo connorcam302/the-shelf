@@ -1,9 +1,9 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
-  recentPairings, rooms, shelfItems, users } from '@/db/schema';
+  recentPairings, reviews, rooms, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
-import { DRAW_SHARE_MINIMUM, drawShare, type ShelfItemInput } from '@/lib/club-api';
+import { DRAW_SHARE_MINIMUM, REVIEWABLE_PROGRESS, drawShare, type Progress, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
 import type { DrawNotice } from '@/lib/draw-notifications';
 import { mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
@@ -238,6 +238,30 @@ export async function addPlaythroughNote(actorId: string, assignmentId: string, 
     const [note] = await transaction.insert(playthroughNotes).values({ assignmentId, clubId: assignment.clubId, authorId: actorId,
       pickId: assignment.pickId, body: body.trim(), spoiler }).returning({ id: playthroughNotes.id });
     return note.id;
+  });
+}
+
+/**
+ * Rates and reviews (or re-rates) the actor's finished or stopped assignment, for the whole club
+ * to see. `rating` is 1–5 in half stars; the database checks the assignment again (migration 024).
+ */
+export async function saveReview(actorId: string, assignmentId: string, review: ReviewInput): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const [assignment] = await transaction.select({ clubId: assignments.clubId, drawId: assignments.drawId, pickId: assignments.pickId, progress: assignments.progress })
+      .from(assignments).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId),
+        sql`game_shelf_private.draw_revealed(${assignments.drawId})`));
+    if (!assignment) throw new ClubDataError('That assignment is unavailable.', 403);
+    if (!REVIEWABLE_PROGRESS.includes(assignment.progress as Progress)) throw new ClubDataError('Mark it finished or stopped before reviewing it.', 409);
+    const values = { halfStars: Math.round(review.rating * 2), body: review.body.trim(), spoiler: review.spoiler };
+    await transaction.insert(reviews).values({ assignmentId, clubId: assignment.clubId, authorId: actorId, drawId: assignment.drawId, pickId: assignment.pickId, ...values })
+      .onConflictDoUpdate({ target: reviews.assignmentId, set: values });
+  });
+}
+
+/** Takes the actor's review of an assignment down. */
+export async function removeReview(actorId: string, assignmentId: string): Promise<void> {
+  await withActor(actorId, async transaction => {
+    await transaction.delete(reviews).where(and(eq(reviews.assignmentId, assignmentId), eq(reviews.authorId, actorId)));
   });
 }
 

@@ -1,10 +1,10 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
-import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, rooms,
+import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, reviews, rooms,
   shelfItems, users } from '@/db/schema';
 import type { Game, Member } from '@/lib/club';
-import type { ClubAssignment, ClubDraw, ClubSnapshot, PublicRoom } from '@/lib/club-api';
+import type { ClubAssignment, ClubDraw, ClubReview, ClubSnapshot, PublicRoom } from '@/lib/club-api';
 import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
@@ -110,7 +110,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role, introDone: !!membership.introCompletedAt }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
-      draws: [], assignments: [], joinCode: null,
+      draws: [], assignments: [], reviews: [], joinCode: null,
     };
     // Per media type: the open draw members can join, and the latest started draw (their assignment).
     const drawRows = (await transaction.select().from(draws)
@@ -147,6 +147,13 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
           // Notes about an item swapped away stay with that item, out of the current assignment.
           notes: notes.filter(note => note.assignmentId === row.id && note.pickId === row.pickId).map(({ id, body, spoiler }) => ({ id, body, spoiler })) };
       });
+      // Reviews are the club's to read (024), so everyone's from the started draws.
+      const reviewRows = startedIds.length ? await transaction.select().from(reviews)
+        .where(inArray(reviews.drawId, startedIds)).orderBy(desc(reviews.updatedAt), asc(reviews.assignmentId)) : [];
+      snapshot.reviews = reviewRows.map((row): ClubReview => ({
+        assignmentId: row.assignmentId, drawId: row.drawId, authorId: row.authorId, gameId: row.pickId,
+        rating: row.halfStars / 2, body: row.body, spoiler: row.spoiler, updatedAt: row.updatedAt.toISOString(),
+      }));
     }
     if (membership.role === 'organizer') {
       // RLS shows the code to organizers only.
@@ -171,7 +178,7 @@ export async function getPersonalSnapshot(actorId: string): Promise<ClubSnapshot
     const [room] = await transaction.select({ design: rooms.design }).from(rooms).where(eq(rooms.ownerId, actorId));
     return {
       club: { id: '', name: '', minShelfItems: MIN_SHELF_ITEMS }, me: { id: actorId, role: 'member', introDone: true }, members: [me],
-      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], joinCode: null,
+      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], reviews: [], joinCode: null,
     };
   });
 }

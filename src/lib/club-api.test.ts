@@ -36,6 +36,25 @@ test('member actions validate shapes and reject unknown actions', () => {
   assert.deepEqual(parseClubAction({ action: 'cancel-draw', mediaType: 'game', drawId: 'x' }), { action: 'cancel-draw', mediaType: 'game' });
 });
 
+test('reviews take one to five stars in halves, and an optional review', () => {
+  for (const rating of [0, 0.5, 5.5, 6, 2.25, 3.1, '4', null, NaN, Infinity]) {
+    assert.equal(typeof parseClubAction({ action: 'review', assignmentId: assignment, review: { rating, body: '' } }), 'string', String(rating));
+  }
+  for (const value of [{ action: 'review', review: { rating: 4 } }, { action: 'review', assignmentId: 'mine', review: { rating: 4 } },
+    { action: 'review', assignmentId: assignment }, { action: 'review', assignmentId: assignment, review: { rating: 4, body: 'x'.repeat(2001) } },
+    { action: 'review', assignmentId: assignment, review: { rating: 4, body: 7 } }, { action: 'remove-review' }, { action: 'remove-review', assignmentId: 'mine' }]) {
+    assert.equal(typeof parseClubAction(value), 'string', JSON.stringify(value));
+  }
+  for (const rating of [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]) {
+    assert.deepEqual(parseClubAction({ action: 'review', assignmentId: assignment, review: { rating } }),
+      { action: 'review', assignmentId: assignment, review: { rating, body: '', spoiler: false } });
+  }
+  assert.deepEqual(parseClubAction({ action: 'review', assignmentId: assignment, authorId: 'x', review: { rating: 3.5, body: '  Loved the ending.\n', spoiler: true, halfStars: 10, pickId: 'x' } }),
+    { action: 'review', assignmentId: assignment, review: { rating: 3.5, body: 'Loved the ending.', spoiler: true } }, 'only the rating, review and spoiler flag are kept');
+  assert.equal((parseClubAction({ action: 'review', assignmentId: assignment, review: { rating: 4, spoiler: 'yes' } }) as { review: { spoiler: boolean } }).review.spoiler, false);
+  assert.deepEqual(parseClubAction({ action: 'remove-review', assignmentId: assignment }), { action: 'remove-review', assignmentId: assignment });
+});
+
 test('each person’s share is one per person in the draw, at least five, at most eight', () => {
   assert.deepEqual([0, 1, 2, 5, 6, 8, 9, 40, 100].map(drawShare), [5, 5, 5, 5, 6, 8, 8, 8, 8]);
 });

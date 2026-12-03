@@ -107,7 +107,7 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
         pictures={shelves.filter(item => item.contributorId === meId && item.cover)}
         onDiscard={() => { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); }}
         onSave={async () => {
-          if (await saveRoom(editingDesign)) { setEditingDesign(null); setMessage(solo ? 'Your room is saved. It comes with you when you join a club.' : 'Your room is saved. Friends see it when they visit.'); }
+          if (await saveRoom(editingDesign)) { setEditingDesign(null); requestAnimationFrame(() => document.getElementById('customise-room-button')?.focus({ preventScroll: true })); setMessage(solo ? 'Your room is saved. It comes with you when you join a club.' : 'Your room is saved. Friends see it when they visit.'); }
         }} />
     </div></>;
   }

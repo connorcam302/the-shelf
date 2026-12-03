@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Disc3, Film, Gamepad2, Link2 } from 'lucide-react';
+import { Check, Disc3, Film, Gamepad2, Link2, Star } from 'lucide-react';
 import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
-import { useClub, type DrawView } from './club-provider';
-import { DRAW_SHARE_MAXIMUM, DRAW_SHARE_MINIMUM, PROGRESS_STATES, drawJoinLink, parseJoinParam } from '@/lib/club-api';
+import { useClub, type DrawReview, type DrawView } from './club-provider';
+import { DRAW_SHARE_MAXIMUM, DRAW_SHARE_MINIMUM, PROGRESS_STATES, RATING_MAX, RATING_MIN, REVIEWABLE_PROGRESS, REVIEW_MAX_LENGTH, drawJoinLink, parseJoinParam, type Progress } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
+import type { Game } from '@/lib/club';
 
 export const NOUN: Record<MediaType, { one: string; a: string; many: string; consumed: string; icon: typeof Gamepad2 }> = {
   game: { one: 'game', a: 'a game', many: 'games', consumed: 'played', icon: Gamepad2 },
@@ -22,6 +23,11 @@ const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
   film: { Playing: 'Watching', Finished: 'Watched' },
   music: { Playing: 'Listening', Finished: 'Listened' },
 };
+const progressLabel = (type: MediaType, status: string) => PROGRESS_LABEL[type][status] ?? status;
+const reviewable = (progress: string) => REVIEWABLE_PROGRESS.includes(progress as Progress);
+/** Every rating a member can give: one to five stars, in halves. */
+const RATINGS = Array.from({ length: (RATING_MAX - RATING_MIN) * 2 + 1 }, (_, index) => RATING_MIN + index / 2);
+const ratingText = (rating: number) => `${rating} out of ${RATING_MAX} star${rating === 1 ? '' : 's'}`;
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
 const formatDay = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
@@ -46,11 +52,144 @@ function SwapAssignment({ draw, title, contributor }: { draw: DrawView; title: s
   </details>;
 }
 
+/** One star, filled from the left by `fill` (0–1). */
+function StarGlyph({ fill, size }: { fill: number; size: number }) {
+  return <span className="star-glyph" style={{ width: size, height: size }} aria-hidden="true">
+    <Star size={size} strokeWidth={1.6} className="star-empty" />
+    <span className="star-fill" style={{ width: `${Math.max(0, Math.min(1, fill)) * 100}%` }}><Star size={size} strokeWidth={1.6} /></span>
+  </span>;
+}
+
+/** A rating, read-only. */
+function Stars({ rating, size = 15 }: { rating: number; size?: number }) {
+  return <span className="stars" role="img" aria-label={ratingText(rating)}>
+    {Array.from({ length: RATING_MAX }, (_, index) => <StarGlyph key={index} fill={rating - index} size={size} />)}
+  </span>;
+}
+
+/**
+ * Picks a rating from one to five stars in halves. Each star after the first has two targets, its
+ * left half and the whole star; underneath it's one radio group, so arrow keys step by a half.
+ */
+function StarRating({ value, onChange, name, legend }: { value: number; onChange: (rating: number) => void; name: string; legend: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const shown = hover ?? value;
+  return <fieldset className="star-rating">
+    <legend>{legend}</legend>
+    <div className="star-row" onPointerLeave={() => setHover(null)}>
+      {Array.from({ length: RATING_MAX }, (_, index) => {
+        const star = index + 1;
+        return <span className="star" key={star}>
+          <StarGlyph fill={shown - index} size={30} />
+          {RATINGS.filter(rating => rating > index && rating <= star).map(rating => (
+            <label key={rating} className={`star-hit ${rating < star ? 'is-half' : star === RATING_MIN ? 'is-whole' : 'is-full'}`} onPointerEnter={() => setHover(rating)}>
+              <input type="radio" className="sr-only" name={name} value={rating} checked={value === rating} onChange={() => onChange(rating)} />
+              <span className="sr-only">{ratingText(rating)}</span>
+            </label>))}
+        </span>;
+      })}
+      <span className="star-readout" aria-hidden="true">{shown ? `${shown} / ${RATING_MAX}` : 'Tap a star'}</span>
+    </div>
+  </fieldset>;
+}
+
+/**
+ * The member's rating and review of their item, shared with the club. Opens as a form once
+ * they've finished or stopped it, and reads back as their review once shared.
+ */
+function YourReview({ draw, item, contributor, focusOnOpen }: { draw: DrawView; item: Game; contributor: string; focusOnOpen: boolean }) {
+  const { saveReview, removeReview, busy, setMessage, preview } = useClub();
+  const review = draw.assignment!.review;
+  const [editing, setEditing] = useState(!review);
+  const [rating, setRating] = useState(review?.rating ?? 0);
+  const [body, setBody] = useState(review?.body ?? '');
+  const [spoiler, setSpoiler] = useState(review?.spoiler ?? false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const type = draw.mediaType;
+  useEffect(() => { if (focusOnOpen) heading.current?.focus({ preventScroll: false }); }, [focusOnOpen]);
+
+  function edit() {
+    setRating(review?.rating ?? 0); setBody(review?.body ?? ''); setSpoiler(review?.spoiler ?? false);
+    setConfirmRemove(false); setEditing(true);
+  }
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!rating) return;
+    if (await saveReview({ rating, body: body.trim(), spoiler }, type)) {
+      setEditing(false);
+      setMessage(review ? 'Your review was updated.' : preview ? 'Your review was saved on this device.' : 'Your review was shared with the club.');
+    }
+  }
+  async function remove() {
+    if (await removeReview(type)) { setRating(0); setBody(''); setSpoiler(false); setConfirmRemove(false); setEditing(true); setMessage('Your review was taken down.'); }
+  }
+
+  if (review && !editing) return <section className="your-review is-shared" aria-labelledby={`your-review-${type}`}>
+    <div className="your-review-top">
+      <h4 id={`your-review-${type}`} ref={heading} tabIndex={-1}>Your review</h4>
+      <button type="button" className="text-button" onClick={edit}>Edit</button>
+    </div>
+    <Stars rating={review.rating} size={18} />
+    {review.body && <p className="your-review-body">{review.body}</p>}
+    <p className="your-review-hint">{review.spoiler ? 'Marked as containing spoilers. ' : ''}{preview ? 'Preview reviews stay on this device.' : 'Shared with the club.'}</p>
+  </section>;
+
+  return <form className="your-review" onSubmit={submit} aria-labelledby={`your-review-${type}`}>
+    <h4 id={`your-review-${type}`} ref={heading} tabIndex={-1}>{review ? 'Edit your review' : 'How was it?'}</h4>
+    <p className="your-review-hint">{preview ? 'In a club, your rating and review are shared with everyone, including ' : 'Your rating and review are shared with the club, including '}{contributor}, who recommended it.</p>
+    <StarRating name={`rating-${type}`} legend={`Your rating for ${item.title}`} value={rating} onChange={setRating} />
+    <label className="your-review-text" htmlFor={`review-${type}`}>Your review <span>(optional)</span></label>
+    <textarea id={`review-${type}`} value={body} onChange={event => setBody(event.target.value)} maxLength={REVIEW_MAX_LENGTH}
+      placeholder={`What did you make of ${item.title}?`} />
+    <label className="swap-confirm"><input type="checkbox" checked={spoiler} onChange={event => setSpoiler(event.target.checked)} />Contains spoilers: hide it until someone chooses to read it</label>
+    <div className="draw-actions">
+      <button className="button primary" disabled={!rating || busy}>{review ? 'Save changes' : preview ? 'Save review' : 'Share with the club'}</button>
+      {review && <button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button>}
+    </div>
+    {!rating && <p className="your-review-hint">Choose a rating to share your review.</p>}
+    {review && (confirmRemove
+      ? <p className="draw-confirm draw-cancel">Take your review down? The club won’t see it any more.
+        <button type="button" className="text-button danger" disabled={busy} onClick={() => void remove()}>Take it down</button>
+        <button type="button" className="text-button" onClick={() => setConfirmRemove(false)}>Keep it</button></p>
+      : <button type="button" className="text-button muted draw-cancel" onClick={() => setConfirmRemove(true)}>Take your review down…</button>)}
+  </form>;
+}
+
+/** Everyone's reviews from the latest started draw of this type. */
+function ClubReviews({ draw }: { draw: DrawView }) {
+  const { members, meId } = useClub();
+  const type = draw.mediaType;
+  if (!draw.started || !draw.reviews.length) return null;
+  const nameOf = (id: string) => members.find(member => member.id === id)?.name ?? 'Someone';
+  return <section className="club-reviews" aria-labelledby={`club-reviews-${type}`}>
+    <h3 id={`club-reviews-${type}`}>What the club thought</h3>
+    <ul>{draw.reviews.map((review: DrawReview) => {
+      const item = draw.started!.picks.find(pick => pick.id === review.gameId);
+      const author = members.find(member => member.id === review.authorId);
+      const mine = review.authorId === meId;
+      const from = item ? item.contributorId === meId ? 'your shelf' : `${nameOf(item.contributorId)}’s shelf` : '';
+      return <li key={review.assignmentId}>
+        <span className="friend-avatar" aria-hidden="true">{author?.initials ?? '?'}</span>
+        <div>
+          <p className="club-review-head"><strong>{mine ? 'You' : author?.name ?? 'Someone'}</strong> on <cite>{item?.title ?? `their ${NOUN[type].one}`}</cite>{from && <span> from {from}</span>}</p>
+          <Stars rating={review.rating} />
+          {review.body && (review.spoiler
+            ? <details className="club-review-spoiler"><summary>Contains spoilers. Show the review</summary><p>{review.body}</p></details>
+            : <p className="club-review-body">{review.body}</p>)}
+        </div>
+      </li>;
+    })}</ul>
+  </section>;
+}
+
 /** The member's item from the latest started draw: unwrapped here, then tracked with progress and notes. */
 function YourItem({ draw }: { draw: DrawView }) {
   const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
   const [reflection, setReflection] = useState('');
   const [revealSession, setRevealSession] = useState(0);
+  /** Just marked finished or stopped: the review opens and takes focus. */
+  const [focusReview, setFocusReview] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const pendingFocus = useRef(false);
   const type = draw.mediaType, noun = NOUN[type];
@@ -78,6 +217,13 @@ function YourItem({ draw }: { draw: DrawView }) {
   function unwrapAtCommunalShelf() {
     setUnwrapOnArrival(type); openPanel('draws', { atCommunalShelf: true });
   }
+  async function chooseProgress(next: Progress) {
+    setFocusReview(false);
+    if (!await setProgress(next, type)) return;
+    const label = progressLabel(type, next).toLowerCase();
+    if (reviewable(next) && !assignment.review) { setFocusReview(true); setMessage(`Marked as ${label}. Rate it below when you’re ready.`); }
+    else setMessage(`Marked as ${label}.`);
+  }
   async function saveNote(event: React.FormEvent) {
     event.preventDefault();
     const body = reflection.trim();
@@ -90,21 +236,29 @@ function YourItem({ draw }: { draw: DrawView }) {
     {!draw.unwrapped && !animated && <div className="reveal-area"><h3>Your {noun.one} is ready</h3>
       <p>The {MEDIA_UNITS[type].label.toLowerCase()} draw has started{draw.started?.drawnAt ? ` (${formatDay(draw.started.drawnAt)})` : ''}. Unwrap it to see what you got.</p>
       <button className="button primary" onClick={canAnimate ? unwrapAtCommunalShelf : reveal}>Unwrap your {noun.one}</button></div>}
-    {draw.unwrapped && <div className="assignment-reveal"><Cover game={item} /><div>
+    {draw.unwrapped && <><div className="assignment-reveal"><Cover game={item} /><div>
       <p className="your-item-eyebrow">Your {noun.one}</p>
       <h3 ref={heading} tabIndex={-1}>{item.title}</h3>
       <p>From {contributor}’s shelf · {mediaDuration(item).toLowerCase()}</p><blockquote>“{item.note}”</blockquote>
-      <label className="progress-label">How’s it going?<select value={assignment.progress} disabled={busy} onChange={event => void setProgress(event.target.value, type)}>{PROGRESS_STATES.map(status => <option key={status} value={status}>{PROGRESS_LABEL[type][status] ?? status}</option>)}</select></label>
       <Link className="text-button" href="/collection" onClick={() => { setShowForm(false); changeMediaType(type); setSelectedId(item.id); }}>Take a closer look</Link>
-      {assignment.canSwap && <SwapAssignment key={item.id} draw={draw} title={item.title} contributor={contributor} />}
-      <details className="draw-notes" open={assignment.notes.length > 0 || undefined}><summary>Your notes{assignment.notes.length ? ` (${assignment.notes.length})` : ''}</summary>
-        <p>Keep these spoiler-free. {preview ? 'Preview notes stay on this device.' : 'Only you can see them.'}</p>
+    </div></div>
+    <div className="your-item-follow-up">
+      <fieldset className="progress-choices" disabled={busy}>
+        <legend>How’s it going?</legend>
+        <div className="progress-options">{PROGRESS_STATES.map(status => <label key={status} className={assignment.progress === status ? 'is-checked' : ''}>
+          <input type="radio" name={`progress-${type}`} value={status} checked={assignment.progress === status} onChange={() => void chooseProgress(status)} />
+          {assignment.progress === status && <Check size={14} aria-hidden="true" />}{progressLabel(type, status)}</label>)}</div>
+      </fieldset>
+      {(reviewable(assignment.progress) || assignment.review) && <YourReview key={`${assignment.id}-${item.id}`} draw={draw} item={item} contributor={contributor} focusOnOpen={focusReview} />}
+      <details className="draw-notes" open={assignment.notes.length > 0 || undefined}><summary>Private notes{assignment.notes.length ? ` (${assignment.notes.length})` : ''}</summary>
+        <p>{preview ? 'Preview notes stay on this device.' : 'Only you can see these.'} Jot things down as you go; your review is what the club sees.</p>
         <form onSubmit={saveNote}><label className="sr-only" htmlFor={`reflection-${type}`}>Your note</label>
           <textarea id={`reflection-${type}`} value={reflection} onChange={event => setReflection(event.target.value)} required maxLength={1000} placeholder={`What did you think of ${item.title}?`} />
           <button className="button secondary" disabled={busy}>Save a note</button></form>
         {assignment.notes.map(note => <div className="reflection" key={note.id}><span className="mini-avatar">{me?.initials}</span><p>{note.body}</p></div>)}
       </details>
-    </div></div>}
+      {assignment.canSwap && <SwapAssignment key={item.id} draw={draw} title={item.title} contributor={contributor} />}
+    </div></>}
   </section>;
 }
 
@@ -216,7 +370,9 @@ export default function DrawsPage() {
   return <section className="draws-layout">
     <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
       const Icon = NOUN[type].icon, entry = draws[type];
-      const state = entry.assignment && !entry.unwrapped ? 'New' : entry.status === 'open' ? (entry.participantIds.includes(meId) ? 'You’re in' : 'Open') : '';
+      const state = entry.assignment && !entry.unwrapped ? 'New'
+        : entry.assignment && reviewable(entry.assignment.progress) && !entry.assignment.review ? 'Rate it'
+        : entry.status === 'open' ? (entry.participantIds.includes(meId) ? 'You’re in' : 'Open') : '';
       return <button key={type} aria-pressed={mediaType === type} onClick={() => changeMediaType(type)}><Icon size={16} aria-hidden="true" /><span>{MEDIA_UNITS[type].label}</span>{state && <span className="draw-choice-state">{state}</span>}</button>;
     })}</nav>
 
@@ -224,6 +380,7 @@ export default function DrawsPage() {
 
     <div className="draws-main" key={mediaType}>
       <YourItem draw={draw} />
+      <ClubReviews draw={draw} />
       {draw.status === 'open'
         ? <OpenDraw draw={draw} invited={invitedType === mediaType} />
         : isOrganizer

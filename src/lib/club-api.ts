@@ -6,6 +6,17 @@ import { MEDIA_TYPES, type MediaType } from './media';
 
 export const PROGRESS_STATES = ['Not started', 'Playing', 'Finished', 'Stopped'] as const;
 export type Progress = typeof PROGRESS_STATES[number];
+/** Progress that lets a member rate and review their item (enforced by migration 024). */
+export const REVIEWABLE_PROGRESS: readonly Progress[] = ['Finished', 'Stopped'];
+/** Ratings run from one to five stars, in half stars. */
+export const RATING_MIN = 1;
+export const RATING_MAX = 5;
+export const REVIEW_MAX_LENGTH = 2000;
+/** A rating from 1 to 5 in steps of a half. */
+export const validRating = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value * 2) && value >= RATING_MIN && value <= RATING_MAX;
+/** A rating and an optional review, as the member writes it. */
+export type ReviewInput = { rating: number; body: string; spoiler: boolean };
 export const PLATFORMS = ['PC', 'Switch', 'PlayStation', 'Xbox'] as const;
 /** Items a member can keep on each of their own shelves (enforced by migration 008). */
 export const SHELF_CAPACITY = 40;
@@ -52,6 +63,15 @@ export type ClubAssignment = {
   canSwap: boolean;
 };
 
+/** A member's rating and review of what they were drawn, which the whole club can read (024). */
+export type ClubReview = ReviewInput & {
+  /** The assignment it reviews; one review each. */
+  assignmentId: string; drawId: string; authorId: string;
+  /** The pick on the draw's communal shelf it's about. */
+  gameId: string;
+  updatedAt: string;
+};
+
 /**
  * One person's room as anyone with its /room/<id> link sees it, signed in or not (020):
  * who they are, their saved design (null for none yet) and their shelves.
@@ -72,6 +92,8 @@ export type ClubSnapshot = {
   draws: ClubDraw[];
   /** The actor's own assignments from the latest started draws. */
   assignments: ClubAssignment[];
+  /** Everyone's reviews from the latest started draws, newest first. */
+  reviews: ClubReview[];
   /** The club's permanent join code, for organizers only (null for members). */
   joinCode: string | null;
 };
@@ -91,6 +113,8 @@ export type ClubAction =
   | { action: 'draw'; mediaType: MediaType }
   | { action: 'progress'; assignmentId: string; progress: Progress }
   | { action: 'note'; assignmentId: string; body: string }
+  | { action: 'review'; assignmentId: string; review: ReviewInput }
+  | { action: 'remove-review'; assignmentId: string }
   | { action: 'reject'; assignmentId: string }
   | { action: 'save-room'; design: unknown }
   | { action: 'reset-join-code' }
@@ -152,6 +176,14 @@ const mediaAction = <A extends 'join-draw' | 'leave-draw' | 'draw' | 'cancel-dra
   isMediaType(value.mediaType) ? { action, mediaType: value.mediaType } : 'Choose games, films or music.';
 const assignmentId = (value: Record<string, unknown>) => typeof value.assignmentId === 'string' && UUID.test(value.assignmentId) ? value.assignmentId : null;
 
+/** A rating of one to five stars in halves, and an optional review of up to REVIEW_MAX_LENGTH characters. */
+export function parseReview(value: unknown): ReviewInput | string {
+  if (!isRecord(value) || !validRating(value.rating)) return 'Choose a rating from one to five stars.';
+  const body = value.body === undefined ? '' : text(value.body, REVIEW_MAX_LENGTH, 0);
+  if (body === null) return `Keep your review to ${REVIEW_MAX_LENGTH} characters.`;
+  return { rating: value.rating, body, spoiler: value.spoiler === true };
+}
+
 /** Validates the shape of a member request. Unknown fields (such as actor or contributor IDs) are discarded. */
 export function parseClubAction(value: unknown): ClubAction | string {
   if (!isRecord(value) || typeof value.action !== 'string') return 'Choose an action.';
@@ -177,9 +209,15 @@ export function parseClubAction(value: unknown): ClubAction | string {
       const body = text(value.body, 1000);
       return body ? { action: 'note', assignmentId: id, body } : 'Write a note of up to 1000 characters.';
     }
-    case 'reject': {
+    case 'reject': case 'remove-review': {
       const id = assignmentId(value);
-      return id ? { action: 'reject', assignmentId: id } : 'That assignment is unavailable.';
+      return id ? { action: value.action, assignmentId: id } : 'That assignment is unavailable.';
+    }
+    case 'review': {
+      const id = assignmentId(value);
+      if (!id) return 'That assignment is unavailable.';
+      const review = parseReview(value.review);
+      return typeof review === 'string' ? review : { action: 'review', assignmentId: id, review };
     }
     case 'save-room':
       // The design itself is validated by parseRoomDesign on the server.
