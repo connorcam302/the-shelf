@@ -8,7 +8,7 @@ import type { GameSearchResult } from '@/lib/igdb-types';
 import type { CatalogItem } from './catalog-search';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ShelfItemInput } from '@/lib/club-api';
+import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import type { RoomPanelId } from '@/lib/room-panels';
 import { commonRoomForThisVisit } from '@/lib/common-room';
@@ -32,6 +32,9 @@ export type Notice = { id: number; text: string; undo?: boolean };
  */
 export type ClubMode = 'preview' | 'guest' | 'club' | 'solo' | 'closed';
 
+/** A rating and review of something drawn, as the club sees it. */
+export type DrawReview = ReviewInput & { assignmentId: string; authorId: string; gameId: string; updatedAt: string };
+
 /** One media type's draws, as the UI sees them in either mode. */
 export type DrawView = {
   mediaType: MediaType;
@@ -47,7 +50,11 @@ export type DrawView = {
   picks: Game[];
   /** The latest started draw, which the member's assignment comes from. It stays while a new draw is open. */
   started: { picks: Game[]; participantIds: string[]; drawnAt: string | null } | null;
-  assignment: { id: string; gameId: string; contributorId: string; progress: string; notes: { id: string; body: string; spoiler: boolean }[]; canSwap: boolean } | null;
+  assignment: { id: string; gameId: string; contributorId: string; progress: string; notes: { id: string; body: string; spoiler: boolean }[]; canSwap: boolean;
+    /** The member's own rating and review of it, shared with the club. */
+    review: DrawReview | null } | null;
+  /** Everyone's reviews from the latest started draw, newest first. */
+  reviews: DrawReview[];
   /** The member has unwrapped their item on this device. */
   unwrapped: boolean;
 };
@@ -58,6 +65,8 @@ type LocalState = {
   /** 2 since rooms start empty (017); a version 1 save with no design had the furnished room. */
   roomsVersion: 1 | 2; games: Game[];
   draws: Record<MediaType, LocalDraw>; progress: Partial<Record<MediaType, string>>; notes: Partial<Record<MediaType, string[]>>;
+  /** Added with reviews; older saves have none. */
+  reviews?: Partial<Record<MediaType, ReviewInput & { updatedAt: string }>>;
   consumed: Partial<Record<MediaType, string[]>>; unwrapped: Partial<Record<MediaType, boolean>>; design: RoomDesign | null;
 };
 /** The pre-rooms local save, which had one round-level game draw. */
@@ -103,6 +112,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const [localDraws, setLocalDraws] = useState<Record<MediaType, LocalDraw>>(() => localMode ? sampleDraws(startingDemoCollection(demoGames)) : byType(() => ({ participantIds: [], perMember: drawShare(0), pickIds: [], status: 'open', assignments: [] })));
   const [localProgress, setLocalProgress] = useState<Partial<Record<MediaType, string>>>({});
   const [localNotes, setLocalNotes] = useState<Partial<Record<MediaType, string[]>>>({});
+  const [localReviews, setLocalReviews] = useState<NonNullable<LocalState['reviews']>>({});
   const [localConsumed, setLocalConsumed] = useState<Partial<Record<MediaType, string[]>>>({});
   const [localUnwrapped, setLocalUnwrapped] = useState<Partial<Record<MediaType, boolean>>>({});
   const [localDesign, setLocalDesign] = useState<RoomDesign | null>(null);
@@ -159,21 +169,26 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       const local = localDraws[type];
       const picks = local.pickIds.flatMap(id => localCollection.find(item => item.id === id) ?? []);
       const mine = local.assignments.find(assignment => assignment.recipientId === PREVIEW_ID);
+      const saved = localReviews[type];
+      const review: DrawReview | null = mine && saved ? { ...saved, assignmentId: `preview-${type}`, authorId: PREVIEW_ID, gameId: mine.gameId } : null;
       return { mediaType: type, status: local.status, openId: local.status === 'open' ? `preview-${type}` : null, perMember: drawShare(local.participantIds.length),
         participantIds: local.participantIds, picks, started: local.status === 'drawn' ? { picks, participantIds: local.participantIds, drawnAt: null } : null,
-        unwrapped: !!localUnwrapped[type],
+        unwrapped: !!localUnwrapped[type], reviews: review ? [review] : [],
         assignment: mine ? { id: `preview-${type}`, gameId: mine.gameId, contributorId: mine.contributorId, progress: localProgress[type] ?? 'Not started',
-          notes: (localNotes[type] ?? []).map((body, index) => ({ id: String(index), body, spoiler: false })), canSwap: true } : null };
+          notes: (localNotes[type] ?? []).map((body, index) => ({ id: String(index), body, spoiler: false })), canSwap: true, review } : null };
     }
     const open = snapshot?.draws.find(entry => entry.mediaType === type && entry.status === 'open');
     const started = snapshot?.draws.find(entry => entry.mediaType === type && entry.status !== 'open');
     const draw = open ?? started;
-    const assignment = (started && snapshot?.assignments.find(entry => entry.drawId === started.id)) || null;
-    return { mediaType: type, status: open ? 'open' : started ? 'drawn' : 'none', openId: open?.id ?? null, perMember: open ? drawShare(open.participantIds.length) : started?.perMember ?? drawShare(0),
+    const mine = (started && snapshot?.assignments.find(entry => entry.drawId === started.id)) || null;
+    const reviews: DrawReview[] = started ? (snapshot?.reviews ?? []).filter(entry => entry.drawId === started.id)
+      .map(({ drawId: _draw, ...review }) => review) : [];
+    const assignment = mine && { ...mine, review: reviews.find(entry => entry.assignmentId === mine.id) ?? null };
+    return { mediaType: type, reviews, status: open ? 'open' : started ? 'drawn' : 'none', openId: open?.id ?? null, perMember: open ? drawShare(open.participantIds.length) : started?.perMember ?? drawShare(0),
       participantIds: draw?.participantIds ?? [], picks: draw?.picks ?? [],
       started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt } : null,
       assignment, unwrapped: !!assignment && !!unwrapped[assignment.id] };
-  }), [localMode, localDraws, localCollection, localProgress, localNotes, localUnwrapped, snapshot, unwrapped]);
+  }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localUnwrapped, snapshot, unwrapped]);
 
   const communal = useMemo(() => MEDIA_TYPES.flatMap(type => draws[type].picks), [draws]);
   const roomOwnerId = roomOwnerFor(pathname, meId);
@@ -235,7 +250,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
             const games = state.roomsVersion ? state.games : upgradeMediaCollection(upgradeDemoGames(state.games, state.seedVersion), state.collectionSeedVersion);
             setLocalCollection(games);
             if (state.roomsVersion && state.draws && MEDIA_TYPES.every(type => Array.isArray(state.draws![type]?.pickIds))) {
-              setLocalDraws(state.draws); setLocalProgress(state.progress ?? {}); setLocalNotes(state.notes ?? {});
+              setLocalDraws(state.draws); setLocalProgress(state.progress ?? {}); setLocalNotes(state.notes ?? {}); setLocalReviews(state.reviews ?? {});
               setLocalConsumed(state.consumed ?? {}); setLocalUnwrapped(state.unwrapped ?? {});
               // As migration 017 did for members: a room saved before rooms started empty keeps the furnished room.
               setLocalDesign(state.design ? roomDesignOrDefault(state.design) : state.roomsVersion === 1 ? DEFAULT_ROOM_DESIGN : null);
@@ -268,10 +283,10 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   useEffect(() => {
     if (!ready || !preview) return;
     const state: LocalState = { roomsVersion: 2, games: localCollection, draws: localDraws, progress: localProgress,
-      notes: localNotes, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign };
+      notes: localNotes, reviews: localReviews, consumed: localConsumed, unwrapped: localUnwrapped, design: localDesign };
     try { localStorage.setItem(storageKey, JSON.stringify(state)); }
     catch { setMessage('Your browser storage is full. These changes are available for this session only.'); }
-  }, [localCollection, localDraws, localProgress, localNotes, localConsumed, localUnwrapped, localDesign, ready, storageKey, preview]);
+  }, [localCollection, localDraws, localProgress, localNotes, localReviews, localConsumed, localUnwrapped, localDesign, ready, storageKey, preview]);
 
   // Unwrapping is a per-device presentation choice; the assignment itself lives in PostgreSQL.
   const assignmentIds = (snapshot?.assignments ?? []).map(assignment => assignment.id).join();
@@ -420,6 +435,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
         const assignments = generateAssignments(participants, picks, { mediaType: type, consumedTitles });
         setLocalDraws(previous => ({ ...previous, [type]: { ...previous[type], status: 'drawn', assignments } }));
         setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
+        setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalReviews(previous => ({ ...previous, [type]: undefined }));
         setMessage('');
         return true;
       } catch (error) { setMessage(error instanceof Error ? error.message : 'The draw could not be completed. Check the communal shelf.'); return false; }
@@ -446,6 +462,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (!localMode) return;
     setLocalDraws(previous => ({ ...previous, [type]: sampleDraw(type, localCollection, previous[type].participantIds) }));
     setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalUnwrapped(previous => ({ ...previous, [type]: false }));
+    setLocalReviews(previous => ({ ...previous, [type]: undefined }));
     setMessage('Draw reset. Your shelves and notes are still saved.');
   }
 
@@ -469,6 +486,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
         assignments: previous[type].assignments.map(entry => entry.recipientId === PREVIEW_ID ? { ...entry, gameId } : entry) } }));
       setLocalConsumed(previous => ({ ...previous, [type]: [...consumed] }));
       setLocalProgress(previous => ({ ...previous, [type]: 'Not started' })); setLocalNotes(previous => ({ ...previous, [type]: [] }));
+      setLocalReviews(previous => ({ ...previous, [type]: undefined }));
       return true;
     }
     return !!await send({ action: 'reject', assignmentId: assignment.id });
@@ -482,10 +500,24 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     try { localStorage.setItem(unwrappedKey(id), '1'); localStorage.setItem(revealShownKey(id), '1'); } catch { /* Session only. */ }
   }
 
-  async function setProgress(next: string, type: MediaType = mediaType) {
-    if (localMode) { setLocalProgress(previous => ({ ...previous, [type]: next })); return; }
+  async function setProgress(next: string, type: MediaType = mediaType): Promise<boolean> {
+    if (localMode) { setLocalProgress(previous => ({ ...previous, [type]: next })); return true; }
     const id = draws[type].assignment?.id;
-    if (id && await send({ action: 'progress', assignmentId: id, progress: next as never })) setMessage('Your progress was saved.');
+    return !!id && !!await send({ action: 'progress', assignmentId: id, progress: next as never });
+  }
+
+  /** Rates and reviews the member's finished or stopped item, for the whole club to see. */
+  async function saveReview(review: ReviewInput, type: MediaType = mediaType): Promise<boolean> {
+    if (localMode) { setLocalReviews(previous => ({ ...previous, [type]: { ...review, body: review.body.trim(), updatedAt: new Date().toISOString() } })); return true; }
+    const id = draws[type].assignment?.id;
+    return !!id && !!await send({ action: 'review', assignmentId: id, review });
+  }
+
+  /** Takes the member's review down. */
+  async function removeReview(type: MediaType = mediaType): Promise<boolean> {
+    if (localMode) { setLocalReviews(previous => ({ ...previous, [type]: undefined })); return true; }
+    const id = draws[type].assignment?.id;
+    return !!id && !!await send({ action: 'remove-review', assignmentId: id });
   }
 
   async function addNote(body: string, type: MediaType = mediaType): Promise<boolean> {
@@ -547,7 +579,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   return { mode, preview, solo, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
-    joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote,
+    joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote, saveReview, removeReview,
     resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,

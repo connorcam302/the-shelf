@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, date, integer, jsonb, numeric, pgSchema, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // Query mappings for the existing database. db/migrations owns DDL, constraints,
 // indexes, RLS policies, grants and triggers; this is not a migration-generation schema.
@@ -144,6 +144,24 @@ export const playthroughNotes = gameShelf.table('playthrough_notes', {
   body: text('body').notNull(),
   spoiler: boolean('spoiler').notNull().default(false),
   createdAt: createdAt(),
+});
+
+/**
+ * A member's rating and review of what they were drawn, shared with the club (024). One per
+ * assignment; the database sets club, draw and pick from the assignment and checks it's finished or stopped.
+ */
+export const reviews = gameShelf.table('reviews', {
+  assignmentId: uuid('assignment_id').primaryKey(),
+  clubId: uuid('club_id').notNull(),
+  authorId: uuid('author_id').notNull(),
+  drawId: uuid('draw_id').notNull(),
+  pickId: uuid('pick_id').notNull(),
+  /** 2–10: the rating in half stars, so 7 is three and a half stars. */
+  halfStars: smallint('half_stars').notNull(),
+  body: text('body').notNull().default(''),
+  spoiler: boolean('spoiler').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Titles a member has already consumed (008). The runtime may read only these columns. */

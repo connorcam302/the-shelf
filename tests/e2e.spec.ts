@@ -21,6 +21,13 @@ async function waitForSaved(page: Page, path: string, expected: unknown) {
   await expect.poll(() => saved(page, path)).toEqual(expected);
 }
 
+/** Clicks the half or whole star that gives this rating, as a person would. */
+async function rateStars(page: Page, rating: string) {
+  const radio = page.getByRole('radio', { name: rating, exact: true });
+  await page.locator('label.star-hit', { has: radio }).click();
+  await expect(radio).toBeChecked();
+}
+
 async function joinAndRunGamesDraw(page: Page) {
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await page.getByRole('button', { name: 'Join the draw', exact: true }).click();
@@ -74,8 +81,9 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
   const assignedTitle = await page.locator('.assignment-reveal h3').innerText();
   expect(['Outer Wilds', 'Firewatch', 'The Test Adventure']).not.toContain(assignedTitle);
-  await page.getByLabel('How’s it going?').selectOption('Playing');
-  await page.getByText('Your notes', { exact: true }).click();
+  await page.getByRole('radio', { name: 'Playing', exact: true }).check();
+  await expect(page.getByRole('heading', { name: 'How was it?' })).toHaveCount(0);
+  await page.getByText('Private notes', { exact: true }).click();
   await page.getByLabel('Your note').fill('Found my first favourite moment.');
   await page.getByRole('button', { name: 'Save a note', exact: true }).click();
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
@@ -84,11 +92,57 @@ test('your shelf, a games draw, the reveal, progress and notes survive reload', 
   await page.reload();
   await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
   await expect(page.locator('.assignment-reveal h3')).toHaveText(assignedTitle);
-  await expect(page.getByLabel('How’s it going?')).toHaveValue('Playing');
+  await expect(page.getByRole('radio', { name: 'Playing', exact: true })).toBeChecked();
   await expect(page.locator('.reflection')).toContainText('Found my first favourite moment.');
   await page.getByRole('button', { name: 'Open a draw', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start the draw…', exact: true })).toBeEnabled();
   await waitForSaved(page, 'draws.game.assignments', []);
+});
+
+test('finishing your game opens a rating and review that the club section shows', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Joining a draw needs a full shelf: give "you" three more of the sample games, once per test.
+  const friendsGames = demoGames.filter(game => game.contributorId !== 'you' && (game.mediaType ?? 'game') === 'game').slice(0, 3).map(game => game.id);
+  await page.addInitScript(({ key, games, mine }) => {
+    if (sessionStorage.getItem('review-spec-seeded')) return;
+    sessionStorage.setItem('review-spec-seeded', '1');
+    localStorage.setItem(key, JSON.stringify({ games: games.map(game => mine.includes(game.id) ? { ...game, contributorId: 'you' } : game), seedVersion: 99, collectionSeedVersion: 0 }));
+  }, { key: storageKey, games: demoGames, mine: friendsGames });
+  await page.goto('/room');
+  await joinAndRunGamesDraw(page);
+  await waitForSaved(page, 'draws.game.status', 'drawn');
+  await page.getByRole('button', { name: 'Unwrap your game', exact: true }).click();
+  const assignedTitle = await page.locator('.assignment-reveal h3').innerText();
+
+  await page.getByRole('radio', { name: 'Finished', exact: true }).check();
+  const review = page.getByRole('heading', { name: 'How was it?' });
+  await expect(review).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Save review', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Rate it', exact: false })).toBeVisible();
+  await rateStars(page, '3.5 out of 5 stars');
+  await page.getByLabel('Your review').fill('A slow start, then it clicked.');
+  await page.getByRole('button', { name: 'Save review', exact: true }).click();
+  await waitForSaved(page, 'reviews.game.rating', 3.5);
+
+  await expect(page.getByRole('heading', { name: 'Your review' })).toBeVisible();
+  const clubReviews = page.getByRole('region', { name: 'What the club thought' });
+  await expect(clubReviews).toContainText(`You on ${assignedTitle}`);
+  await expect(clubReviews.getByRole('img', { name: '3.5 out of 5 stars' })).toBeVisible();
+  await expect(clubReviews).toContainText('A slow start, then it clicked.');
+  await expect(page.getByRole('button', { name: 'Rate it', exact: false })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await rateStars(page, '5 out of 5 stars');
+  await page.getByLabel('Contains spoilers', { exact: false }).check();
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await waitForSaved(page, 'reviews.game.spoiler', true);
+  await expect(clubReviews.getByText('Contains spoilers. Show the review')).toBeVisible();
+  await expect(clubReviews.getByText('A slow start, then it clicked.')).toBeHidden();
+
+  await page.reload();
+  await page.getByRole('navigation').getByRole('link', { name: 'Draws', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Finished', exact: true })).toBeChecked();
+  await expect(page.getByRole('region', { name: 'Your review' }).getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
 });
 
 test('an already-played assignment swaps for another game from the same person', async ({ page }) => {

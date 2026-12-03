@@ -4,11 +4,11 @@ import test from 'node:test';
 import pg from 'pg';
 import { and, eq, sql } from 'drizzle-orm';
 import { loadEnvConfig } from '@next/env';
-import { drawPicks, draws, rooms, shelfItems } from '../../src/db/schema';
+import { drawPicks, draws, reviews, rooms, shelfItems } from '../../src/db/schema';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
-import { addPlaythroughNote, addShelfItem, cancelDraw, createDraw, drawType, rejectAssignment, removeShelfItem, saveRoomDesign,
-  setDrawParticipation } from '../../src/server/club-repository';
+import { addPlaythroughNote, addShelfItem, cancelDraw, createDraw, drawType, rejectAssignment, removeReview, removeShelfItem, saveReview, saveRoomDesign,
+  setDrawParticipation, updateProgress } from '../../src/server/club-repository';
 import { getClubSnapshot } from '../../src/server/club-membership';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import type { MediaType } from '../../src/lib/media';
@@ -172,6 +172,37 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await drawType(alice, 'game');
     });
 
+    await t.test('a finished assignment is rated and reviewed for the whole club to read', async () => {
+      const game = (await getClubSnapshot(bob)).assignments.find(entry => entry.mediaType === 'game')!;
+      await assert.rejects(saveReview(bob, game.id, { rating: 4, body: 'Lovely.', spoiler: false }), /finished or stopped/, 'only once it’s finished or stopped');
+      await assert.rejects(withActor(bob, tx => tx.insert(reviews).values({ assignmentId: game.id, clubId: club, authorId: bob, drawId: drawIds.game, pickId: game.gameId, halfStars: 8 })),
+        /finished or stopped/, 'the database checks progress too');
+      await updateProgress(bob, game.id, 'Finished');
+      await assert.rejects(saveReview(carol, game.id, { rating: 1, body: 'Not mine to review.', spoiler: false }), /unavailable/);
+      await assert.rejects(withActor(carol, tx => tx.insert(reviews).values({ assignmentId: game.id, clubId: club, authorId: carol, drawId: drawIds.game, pickId: game.gameId, halfStars: 2 })),
+        (error: { code?: string; cause?: { code?: string; message?: string }; message: string }) => /unavailable|row-level security|foreign key/.test(error.cause?.message ?? error.message));
+      await assert.rejects(withActor(bob, tx => tx.insert(reviews).values({ assignmentId: game.id, clubId: club, authorId: bob, drawId: drawIds.game, pickId: game.gameId, halfStars: 11 })),
+        (error: { code?: string; cause?: { code?: string } }) => (error.code ?? error.cause?.code) === '23514', 'more than five stars');
+
+      await saveReview(bob, game.id, { rating: 3.5, body: 'Lovely.', spoiler: true });
+      const seen = (await getClubSnapshot(carol)).reviews;
+      assert.deepEqual(seen.map(({ updatedAt: _, ...review }) => review),
+        [{ assignmentId: game.id, drawId: drawIds.game, authorId: bob, gameId: game.gameId, rating: 3.5, body: 'Lovely.', spoiler: true }], 'the club reads it');
+      assert.equal((await withActor(outsider, tx => tx.select().from(reviews))).length, 0, 'other clubs don’t');
+      await saveReview(bob, game.id, { rating: 4.5, body: 'Lovelier on reflection.', spoiler: false });
+      const [updated] = (await getClubSnapshot(bob)).reviews;
+      assert.equal((await getClubSnapshot(bob)).reviews.length, 1, 'one review per assignment');
+      assert.deepEqual([updated.rating, updated.body, updated.spoiler], [4.5, 'Lovelier on reflection.', false]);
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`UPDATE game_shelf.reviews SET pick_id = pick_id WHERE assignment_id = ${game.id}`)), /permission denied/);
+      await assert.rejects(withActor(carol, tx => tx.update(reviews).set({ halfStars: 2 }).where(eq(reviews.assignmentId, game.id)).returning())
+        .then(rows => { if (!rows.length) throw new Error('no rows'); }), /no rows/, 'nobody else can change it');
+      await removeReview(carol, game.id);
+      assert.equal((await getClubSnapshot(bob)).reviews.length, 1, 'nor take it down');
+      await removeReview(bob, game.id);
+      assert.equal((await getClubSnapshot(carol)).reviews.length, 0);
+      await saveReview(bob, game.id, { rating: 2, body: '', spoiler: false });
+    });
+
     await t.test('a consumed assignment swaps for another from the same contributor', async () => {
       const snapshot = await getClubSnapshot(bob);
       const game = snapshot.assignments.find(entry => entry.mediaType === 'game')!;
@@ -193,6 +224,7 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
         seen.add(pick.title);
         assert.equal(current.progress, 'Not started');
         assert.deepEqual(current.notes, [], 'notes stay with the item they were about');
+        assert.ok(!after.reviews.some(review => review.assignmentId === game.id), 'a review goes with the item it was about');
       }
       await assert.rejects(rejectAssignment(bob, game.id), /nothing else from them/);
       const { rows } = await owner.query('SELECT normalized_title, count(*) FROM game_shelf.assignments a JOIN game_shelf.draws d ON d.id = a.draw_id WHERE d.id = $1 GROUP BY 1 HAVING count(*) > 1', [drawIds.game]);
