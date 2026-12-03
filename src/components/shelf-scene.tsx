@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, Text } from "@react-three/drei";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -238,7 +238,12 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
   const fineDetails = useRef<THREE.Group>(null);
   const occluders = useMemo(() => [shell], []);
   const drawnOnTop = useRef(false);
-  const [hovered, setHovered] = useState(false);
+  // Hover lives in refs, not state: re-rendering the case (its Html back and SDF
+  // text) on every pointer crossing caused hitches mid-animation.
+  const hovered = useRef(false);
+  const hoverLift = useRef<THREE.Group>(null);
+  const hoverAmount = useRef(0);
+  const reducedMotion = useRef(false);
   const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
     let active = true;
@@ -319,13 +324,27 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
       position[0] + halfHeight * (Math.sin(lean) - Math.sin(angle)) + halfWidth * (Math.cos(angle) - Math.cos(lean)),
       position[1] + halfHeight * (Math.cos(angle) - Math.cos(lean)) + halfWidth * (Math.sin(angle) - Math.sin(lean)),
       position[2],
-    ];
+    ] as [number, number, number];
   }, [position, lean, gapLean, scale, ratio, depth]);
   const teaseStarted = useRef(0);
   const homeAngle = Math.PI / 2;
   useEffect(() => { if (teased) teaseStarted.current = performance.now(); invalidate(); }, [teased, invalidate]);
-  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [hovered, selected, inspected, face, texture, spineTexture, size, interactive, lean, gapLean, invalidate, gl]);
+  useEffect(() => { gl.shadowMap.needsUpdate = true; invalidate(); }, [selected, inspected, face, texture, spineTexture, size, interactive, lean, gapLean, invalidate, gl]);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => { reducedMotion.current = media.matches; invalidate(); };
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [invalidate]);
+  const setHover = (next: boolean) => {
+    if (hovered.current === next) return;
+    hovered.current = next;
+    document.body.style.cursor = next ? "pointer" : "";
+    invalidate();
+  };
+  useEffect(() => { if (!interactive || inspected) setHover(false); });
   useFrame((_, delta) => {
     if (!group.current || !spin.current || !spread.current || !spineHinge.current || !flap.current) return;
     if (document.hidden) return;
@@ -340,8 +359,10 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     }
     const teaseProgress = teased ? Math.min(1, (performance.now() - teaseStarted.current) / 520) : 1;
     const pull = Math.sin(teaseProgress * Math.PI) * 0.48;
-    const homeX = restingPosition[0], homeY = restingPosition[1] + (hovered ? 0.055 : 0);
-    const homeZ = restingPosition[2] + pull + (hovered && interactive ? 0.1 : 0);
+    // The hover lift is applied on an inner group, so the slot choreography below
+    // never mistakes a hovered case for one that has left its slot.
+    const homeX = restingPosition[0], homeY = restingPosition[1];
+    const homeZ = restingPosition[2] + pull;
     let targetX = inspected ? focusPosition.x : homeX;
     let targetY = inspected ? focusPosition.y : homeY;
     let targetZ = inspected ? focusPosition.z : homeZ;
@@ -392,7 +413,15 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     spineHinge.current.rotation.y = THREE.MathUtils.lerp(spineHinge.current.rotation.y, targetFold, factor);
     flap.current.rotation.y = THREE.MathUtils.lerp(flap.current.rotation.y, targetFold, factor);
     spread.current.position.x = THREE.MathUtils.lerp(spread.current.position.x, targetSpread, factor);
-    const remaining = Math.abs(spineHinge.current.rotation.y - targetFold) + Math.abs(flap.current.rotation.y - targetFold) + Math.abs(spread.current.position.x - targetSpread) + Math.abs(group.current.position.x - targetX) + Math.abs(group.current.position.y - targetY) + Math.abs(group.current.position.z - targetZ) + Math.abs(spin.current.rotation.y - targetAngle) + Math.abs(group.current.scale.x - targetScale) + group.current.quaternion.angleTo(targetRotation);
+    const hoverGoal = hovered.current && interactive && !inspected ? 1 : 0;
+    const hoverNext = reducedMotion.current ? hoverGoal : THREE.MathUtils.damp(hoverAmount.current, hoverGoal, 13, Math.min(delta, 0.05));
+    hoverAmount.current = Math.abs(hoverNext - hoverGoal) < 0.001 ? hoverGoal : hoverNext;
+    if (hoverLift.current) {
+      // Ease out of the shelf: a small rise along the case's lean and a nudge forward.
+      const eased = hoverAmount.current * hoverAmount.current * (3 - 2 * hoverAmount.current);
+      hoverLift.current.position.set(0, eased * 0.055 / scale, eased * 0.1 / scale);
+    }
+    const remaining = Math.abs(hoverAmount.current - hoverGoal) + Math.abs(spineHinge.current.rotation.y - targetFold) + Math.abs(flap.current.rotation.y - targetFold) + Math.abs(spread.current.position.x - targetSpread) + Math.abs(group.current.position.x - targetX) + Math.abs(group.current.position.y - targetY) + Math.abs(group.current.position.z - targetZ) + Math.abs(spin.current.rotation.y - targetAngle) + Math.abs(group.current.scale.x - targetScale) + group.current.quaternion.angleTo(targetRotation);
     // Shelf-scale sleeve glare and closure tabs are sub-pixel. Keep them mounted
     // and reveal throughout the pull/return, without 320 invisible draw calls.
     const lifted = inspected || group.current.position.z > restingPosition[2] + 0.18;
@@ -419,11 +448,18 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
       invalidate();
     }
   });
-  return (
-    <group ref={group} position={position} rotation={[0, 0, lean]} scale={scale}
-      onClick={(event) => { event.stopPropagation(); if (interactive && event.delta < 10) onSelect(game.id); }}
-      onPointerOver={(event) => { event.stopPropagation(); if (interactive) { setHovered(true); document.body.style.cursor = "pointer"; } }}
-      onPointerOut={() => { setHovered(false); document.body.style.cursor = ""; }}>
+  const select = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); if (interactive && event.delta < 10) onSelect(game.id); };
+  return (<>
+    {/* Hover is read from a fixed box over the slot, not the case itself: a lifted
+        case would otherwise slide out from under the pointer and drop back, over and over. */}
+    <mesh visible={false} position={restingPosition} rotation={[0, 0, lean + gapLean]} scale={scale}
+      onClick={select}
+      onPointerOver={(event) => { if (!interactive || inspected || event.pointerType === 'touch') return; event.stopPropagation(); setHover(true); }}
+      onPointerOut={() => setHover(false)}>
+      <boxGeometry args={[depth, 1.47 * ratio, 1.04]} />
+    </mesh>
+    <group ref={group} position={position} rotation={[0, 0, lean]} scale={scale} onClick={select}>
+      <group ref={hoverLift}>
       <group ref={spin} rotation={[0, homeAngle, 0]}>
       <group ref={spread}>
       <mesh ref={shell} geometry={resources.shell} material={resources.plastic} dispose={null} castShadow={!inspected} receiveShadow />
@@ -483,8 +519,9 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
       </group>
       </group>
       </group>
+      </group>
     </group>
-  );
+  </>);
 }
 
 const MemoGameCase = memo(GameCase);
