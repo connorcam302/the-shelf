@@ -12,7 +12,7 @@ import { acceptInvitation, getClubSnapshot, resolveSessionMember, resolveSession
 import { addShelfItem, saveRoomDesign } from '../../src/server/club-repository';
 import { EMPTY_ROOM_DESIGN, addShelf } from '../../src/lib/room-design';
 import { createAdminInvitation, createAdminMember, createAdminRound, getAdminSnapshot, isAdminSession, linkAdminMember,
-  revokeAdminInvitation, updateAdminMember } from '../../src/server/admin-repository';
+  revokeAdminInvitation, setAdminDiscord, updateAdminMember } from '../../src/server/admin-repository';
 
 loadEnvConfig(process.cwd());
 
@@ -112,6 +112,17 @@ test('the admin desk is owner-granted, session-bound and cannot be reached by na
       assert.equal(await resolveSessionMember(friendSession), null);
       await linkAdminMember(adminSession, friendId, 'fran-google');
       assert.equal(await resolveSessionMember(friendSession), friendId);
+    });
+
+    await t.test('admins set and clear members’ Discord IDs; nobody else can', async () => {
+      const friendSession = await signIn('fran-google', 'Fran F');
+      await assert.rejects(setAdminDiscord(friendSession, friendId, '123456789012345678'), /Administrator access/);
+      await assert.rejects(setAdminDiscord(adminSession, friendId, '12345'), /17 to 20 digits/);
+      await setAdminDiscord(adminSession, friendId, ' 123456789012345678 ');
+      assert.equal((await getAdminSnapshot(adminSession)).members.find(member => member.id === friendId)?.discordId, '123456789012345678');
+      await assert.rejects(setAdminDiscord(adminSession, adminMemberId, '123456789012345678'), /already set for another member/);
+      await setAdminDiscord(adminSession, friendId, null);
+      assert.equal((await getAdminSnapshot(adminSession)).members.find(member => member.id === friendId)?.discordId, null);
     });
 
     await t.test('linking an account that already filled its own shelves folds them into the member', async () => {

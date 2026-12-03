@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UsersRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AtSign, CalendarDays, Check, CircleUserRound, Copy, KeyRound, LayoutDashboard, Link2, Plus, RefreshCw, Settings2, UsersRound } from 'lucide-react';
 import type { AuthUser } from '@/lib/auth/user';
 import type { AdminMember, AdminSnapshot } from '@/server/admin-repository';
 
@@ -166,6 +166,11 @@ function MemberRow({ member, accounts, pending, mutate, memberPayload }: {
       <form className="admin-link-form" onSubmit={event => { event.preventDefault(); const accountId = new FormData(event.currentTarget).get('accountId'); mutate({ action: 'link-member', memberId: member.id, accountId: accountId || null }, accountId ? 'Account linked.' : 'Account unlinked.'); }}>
         <Field label="Verified sign-in"><select name="accountId" defaultValue={member.accountId || ''}><option value="">No linked account</option>{linked && <option value={linked.accountId}>{linked.email}</option>}{accounts.filter(account => !account.linkedMemberId).map(account => <option key={account.accountId} value={account.accountId}>{account.email}</option>)}</select></Field>
         <button className="button secondary" disabled={pending === 'link-member'}><KeyRound size={15} /> Save access</button>
+      </form>
+      <form className="admin-link-form" onSubmit={event => { event.preventDefault(); const discordId = String(new FormData(event.currentTarget).get('discordId') ?? '').trim(); mutate({ action: 'set-discord', memberId: member.id, discordId: discordId || null }, discordId ? `${member.displayName} will be mentioned on Discord when their draws run.` : 'Discord ID removed.'); }}>
+        <Field label="Discord user ID"><input name="discordId" defaultValue={member.discordId || ''} inputMode="numeric" pattern="[0-9]{17,20}" maxLength={20} placeholder="e.g. 123456789012345678" aria-describedby={`discord-hint-${member.id}`} /></Field>
+        <small className="admin-hint" id={`discord-hint-${member.id}`}>For @mentions when a draw runs. In Discord, turn on Developer Mode, then right-click them and choose Copy User ID.</small>
+        <button className="button secondary" disabled={pending === 'set-discord'}><AtSign size={15} /> Save Discord</button>
       </form>
     </div>
   </details>;

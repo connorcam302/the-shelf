@@ -158,7 +158,7 @@ Use that callback's transaction for every member query. Round-state reads use re
 Repository responses preserve string dates/timestamps and numeric media durations and IGDB IDs. PostgreSQL errors retain their original codes and messages for repository callers.
 The server refuses owner, superuser and RLS-bypassing connections. Do not grant the schema-owner role to `game_shelf_runtime`.
 
-Notes are private to their author in this milestone. Shared discussion, invitation email delivery, member removal/role changes in the UI and notifications remain future work.
+Notes are private to their author in this milestone. Shared discussion, invitation email delivery and member removal/role changes in the UI remain future work. Draw notifications are covered under [Draw notifications (023)](#draw-notifications-023).
 Uploaded artwork is stored on a self-hosted volume; see [Artwork storage](#artwork-storage). The `cover` column still accepts a cover URL or bounded data URI for existing rows.
 
 ### Pairing history (migration 006)
@@ -325,3 +325,13 @@ Rooms, shelves and uploaded artwork belong to people, not clubs, so one person k
 - **Joining.** `join_club(session_token, code, platforms)` resolves the person from the verified session (`session_person`), accepts the code in any case and with spaces or dashes, and returns `joined`, `already_member`, `in_other_club`, `unauthenticated` or `invalid`. It takes the same per-person lock as `create_club`, so one account can't end up in two clubs. Codes only ever make members.
 - **Invitations.** Organizers can no longer insert invitations (the runtime's insert policy and grant are dropped). Owner bootstrap and admin-desk links (`accept_invitation`) are unchanged, including organizer links; links organizers made earlier keep working until they expire.
 
+## Draw notifications (023)
+
+When an organizer runs a draw (from **Draws** or the admin desk), everyone in it is told the draw has run and their assignment is waiting in their room. The message never says who got what, so the reveal isn't spoiled. Both channels are optional and off until their environment variables are set in Dokploy (see `.env.example`):
+
+- **Discord:** `DISCORD_WEBHOOK_URL`, a channel webhook. One message goes to the channel, with an @mention for each participant who has a Discord user ID; the others are named in plain text. `allowed_mentions` limits pings to exactly those IDs.
+- **Email:** `SMTP_URL` and `MAIL_FROM`. Each participant gets their own email at their verified Google sign-in address. Members without a linked sign-in are skipped.
+
+Admins set Discord user IDs from **/admin → People & access**: open a member and fill in **Discord user ID**. (In Discord, turn on *Settings → Advanced → Developer Mode*, then right-click the person and choose **Copy User ID**.)
+
+`023_draw_notifications.sql` stores the IDs in `game_shelf_private.discord_accounts`, which the runtime can't read or write directly. `admin_set_discord(session_token, member, id)` sets or clears one (admins only), and `admin_snapshot` now includes each member's `discordId`. `draw_notice(draw)` returns the club name, media type and each participant's name, verified email and Discord ID. Only the club's organizer can call it, and only for a draw that has run. `drawType()` calls it in the draw's own transaction. The routes then send the messages with Next.js `after()` once the response has gone (`src/server/draw-notifications.ts`). A failed send is logged without addresses or IDs and never affects the saved draw.
