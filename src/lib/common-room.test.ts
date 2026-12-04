@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { COMMON_ROOM_THEMES, randomCommonRoom, seededRandom } from './common-room';
+import { CLUB_COMPUTER, COMMON_ROOM_THEMES, randomCommonRoom, seededRandom } from './common-room';
 import { DEFAULT_ROOM_DESIGN, checkRoomDesign, decorProblem, placementProblem, type RoomDesign } from './room-design';
 
 const rooms = Array.from({ length: 400 }, (_, seed) => randomCommonRoom(seededRandom(seed)));
@@ -19,6 +19,10 @@ test('the shelves, door and window never move, so shelf views stay put', () => {
     assert.deepEqual(room.shelves, DEFAULT_ROOM_DESIGN.shelves);
     assert.deepEqual(room.openings, DEFAULT_ROOM_DESIGN.openings);
   }
+});
+
+test('the club computer is in every dressing of the room, in the same place', () => {
+  for (const room of rooms) assert.deepEqual(room.furniture.find(piece => piece.kind === 'pc-desk'), CLUB_COMPUTER);
 });
 
 test('the room is furnished on every visit, and visits differ', () => {

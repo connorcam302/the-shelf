@@ -11,7 +11,7 @@ import { migrate } from '../../scripts/database/migrate.mjs';
 import { databaseReady, withActor, closeDatabase } from '../../src/server/database';
 import { GET as health } from '../../src/app/api/health/route';
 import { addPlaythroughNote, addShelfItem, createDraw, drawType, listClubs, removeShelfItem, setDrawParticipation,
-  updateProgress } from '../../src/server/club-repository';
+  markUnwrapped, updateProgress } from '../../src/server/club-repository';
 import { getClubSnapshot } from '../../src/server/club-membership';
 import { SHELF_CAPACITY } from '../../src/lib/club-api';
 
@@ -153,8 +153,23 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       const [mine] = (await getClubSnapshot(bob)).assignments;
       assert.equal(mine?.contributorId, alice);
       bobAssignment = mine.id;
-      // What everyone was drawn is the club's to see (025), so a member's room can show it.
-      assert.equal((await withActor(bob, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId)))).length, 2);
+      // Until they've unwrapped it, what someone was drawn is theirs alone (026): not even the organizer reads it.
+      const readable = (actor: string) => withActor(actor, transaction => transaction.select({ recipientId: assignments.recipientId }).from(assignments).where(eq(assignments.drawId, drawId)));
+      assert.deepEqual((await readable(bob)).map(row => row.recipientId), [bob]);
+      assert.deepEqual((await readable(alice)).map(row => row.recipientId), [alice]);
+      assert.deepEqual((await getClubSnapshot(alice)).drawn.map(entry => entry.recipientId), [alice]);
+      const ownWrapped = (await getClubSnapshot(bob)).drawn.find(entry => entry.id === bobAssignment)!;
+      assert.equal(ownWrapped.unwrappedAt, null, 'the recipient sees their own, still wrapped');
+      // Only the recipient can unwrap it, and the database says when, once.
+      await assert.rejects(markUnwrapped(alice, bobAssignment), /unavailable/);
+      await markUnwrapped(bob, bobAssignment);
+      const first = (await getClubSnapshot(bob)).drawn.find(entry => entry.id === bobAssignment)!.unwrappedAt;
+      assert.ok(first && Math.abs(Date.parse(first) - Date.now()) < 60_000);
+      await withActor(bob, transaction => transaction.update(assignments).set({ unwrappedAt: new Date('2020-01-01') }).where(eq(assignments.id, bobAssignment)));
+      await markUnwrapped(bob, bobAssignment);
+      assert.equal((await getClubSnapshot(bob)).drawn.find(entry => entry.id === bobAssignment)!.unwrappedAt, first, 'unwrapping can’t be redone or back-dated');
+      // What everyone was drawn is the club's to see once it's unwrapped (025, 026), so a member's room can show it.
+      assert.equal((await readable(alice)).length, 2);
       assert.ok((await getClubSnapshot(alice)).assignments.every(assignment => assignment.id !== bobAssignment), 'the organizer’s ordinary view holds only their own');
       const drawn = (await getClubSnapshot(alice)).drawn;
       assert.deepEqual(drawn.map(entry => entry.recipientId).sort(), [alice, bob].sort());
@@ -162,6 +177,8 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.equal(bobs.contributorId, alice);
       assert.equal(bobs.item.contributorId, alice);
       assert.equal(bobs.current, true);
+      assert.equal(bobs.unwrappedAt, first);
+      assert.equal(bobs.progressAt, null);
       // Another club's members see none of it.
       assert.deepEqual(await withActor(outsider, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId))), []);
     });
@@ -176,8 +193,10 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.equal(saved.progress, 'Playing');
       assert.equal(saved.notes[0].body, 'A favourite moment.');
       assert.deepEqual((await getClubSnapshot(alice)).assignments.flatMap(assignment => assignment.notes), []);
-      // Progress is part of the club's view of the draw; notes are not.
-      assert.equal((await getClubSnapshot(alice)).drawn.find(entry => entry.id === bobAssignment)?.progress, 'Playing');
+      // Progress, and when it changed, are part of the club's view of the draw; notes are not.
+      const seen = (await getClubSnapshot(alice)).drawn.find(entry => entry.id === bobAssignment);
+      assert.equal(seen?.progress, 'Playing');
+      assert.ok(seen?.progressAt && Date.parse(seen.progressAt) >= Date.parse(seen.unwrappedAt!));
       assert.deepEqual(await withActor(alice, transaction => transaction.select().from(playthroughNotes).where(eq(playthroughNotes.assignmentId, bobAssignment))), []);
     });
 

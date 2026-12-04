@@ -74,7 +74,8 @@ export type ClubReview = ReviewInput & {
 
 /**
  * Something a member was drawn, from any started draw: what their room shows on top of each
- * cabinet. Everyone's is readable by the club (025); private notes are not part of it.
+ * cabinet. Everyone's is readable by the club (025) once they've unwrapped it (026); until then
+ * only the recipient's own is included. Private notes are not part of it.
  */
 export type ClubDrawn = {
   /** The assignment. */
@@ -89,6 +90,10 @@ export type ClubDrawn = {
   item: Game;
   /** The recipient's rating and review, once they've shared one. */
   review: ReviewInput | null;
+  /** When the recipient unwrapped it (null: still wrapped, which only they can see), last changed its progress, and last saved the review. */
+  unwrappedAt: string | null;
+  progressAt: string | null;
+  reviewedAt: string | null;
 };
 
 /**
@@ -132,6 +137,8 @@ export type ClubAction =
   | { action: 'cancel-draw'; mediaType: MediaType }
   /** Starts the open draw: everyone in it is assigned something. */
   | { action: 'draw'; mediaType: MediaType }
+  /** The recipient has unwrapped what they were drawn: from now on the club can see it. */
+  | { action: 'unwrap'; assignmentId: string }
   | { action: 'progress'; assignmentId: string; progress: Progress }
   | { action: 'note'; assignmentId: string; body: string }
   | { action: 'review'; assignmentId: string; review: ReviewInput }
@@ -230,7 +237,7 @@ export function parseClubAction(value: unknown): ClubAction | string {
       const body = text(value.body, 1000);
       return body ? { action: 'note', assignmentId: id, body } : 'Write a note of up to 1000 characters.';
     }
-    case 'reject': case 'remove-review': {
+    case 'reject': case 'remove-review': case 'unwrap': {
       const id = assignmentId(value);
       return id ? { action: value.action, assignmentId: id } : 'That assignment is unavailable.';
     }

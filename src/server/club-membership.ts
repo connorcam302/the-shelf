@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, DrizzleQueryError, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, reviews, rooms,
   shelfItems, users } from '@/db/schema';
 import type { Game, Member } from '@/lib/club';
@@ -93,12 +93,15 @@ export async function currentMembership(transaction: ActorTransaction, actorId: 
 
 /**
  * What every member of the club was drawn in its started draws, newest first, with the item from
- * the draw's communal shelf and any shared review. Clubmates can read these (025).
+ * the draw's communal shelf and any shared review. Clubmates can read these (025) once the
+ * recipient has unwrapped them (026); the actor's own are included either way.
  */
-async function drawnHistory(transaction: ActorTransaction, clubId: string): Promise<ClubDrawn[]> {
+async function drawnHistory(transaction: ActorTransaction, clubId: string, actorId: string): Promise<ClubDrawn[]> {
   const rows = await transaction.select({ assignment: assignments, draw: { mediaType: draws.mediaType, status: draws.status, drawnAt: draws.drawnAt, createdAt: draws.createdAt }, pick: drawPicks })
     .from(assignments).innerJoin(draws, eq(draws.id, assignments.drawId)).innerJoin(drawPicks, eq(drawPicks.id, assignments.pickId))
-    .where(and(eq(assignments.clubId, clubId), inArray(draws.status, ['drawn', 'archived'])))
+    // RLS already hides others' wrapped draws (026); this says so here too.
+    .where(and(eq(assignments.clubId, clubId), inArray(draws.status, ['drawn', 'archived']),
+      or(eq(assignments.recipientId, actorId), isNotNull(assignments.unwrappedAt))))
     .orderBy(desc(sql`coalesce(${draws.drawnAt}, ${draws.createdAt})`), asc(assignments.recipientId));
   if (!rows.length) return [];
   const reviewRows = await transaction.select().from(reviews).where(inArray(reviews.assignmentId, rows.map(row => row.assignment.id)));
@@ -110,6 +113,8 @@ async function drawnHistory(transaction: ActorTransaction, clubId: string): Prom
       recipientId: assignment.recipientId, contributorId: assignment.contributorId, progress: assignment.progress,
       current: draw.status === 'drawn', item: toGame(pick),
       review: review ? { rating: review.halfStars / 2, body: review.body, spoiler: review.spoiler } : null,
+      unwrappedAt: assignment.unwrappedAt?.toISOString() ?? null, progressAt: assignment.progressAt?.toISOString() ?? null,
+      reviewedAt: review?.updatedAt.toISOString() ?? null,
     };
   });
 }
@@ -178,7 +183,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         rating: row.halfStars / 2, body: row.body, spoiler: row.spoiler, updatedAt: row.updatedAt.toISOString(),
       }));
     }
-    snapshot.drawn = await drawnHistory(transaction, membership.clubId);
+    snapshot.drawn = await drawnHistory(transaction, membership.clubId, actorId);
     if (membership.role === 'organizer') {
       // RLS shows the code to organizers only.
       const [row] = await transaction.select({ code: clubJoinCodes.code }).from(clubJoinCodes).where(eq(clubJoinCodes.clubId, membership.clubId));

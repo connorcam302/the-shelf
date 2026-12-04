@@ -1,4 +1,4 @@
-import { ARMCHAIR, CORNER_PLANT, FLOOR_LAMP, GUITAR, SIDE_TABLE, WALL_Z } from './room-layout';
+import { ARMCHAIR, CORNER_PLANT, FLOOR_LAMP, GUITAR, ROOM, SIDE_TABLE, WALL_Z } from './room-layout';
 import { MEDIA_UNITS } from './media';
 import {
   DEFAULT_ROOM_DESIGN, FURNITURE_CATALOGUE, MAX_DECOR, decorBounds, decorProblem, pieceBounds, placementProblem, withPartColour,
@@ -131,6 +131,13 @@ export const FLOOR_ARRANGEMENTS: Piece[][][] = [
   ],
 ];
 
+/**
+ * The club computer: a computer desk that is always in the common room, against the right-hand
+ * wall past the music shelves and facing into the room. Its screen shows everyone's updates.
+ * It's placed before the arrangements, so they fit around it.
+ */
+export const CLUB_COMPUTER: FurniturePiece = { id: 'club-computer', kind: 'pc-desk', x: ROOM.right, z: 12, turn: -QUARTER };
+
 type Hung = Omit<DecorPiece, 'id' | 'colour'>;
 /** The same for the walls: above each bay, beside the window, and over the games unit. */
 export const WALL_ARRANGEMENTS: Hung[][][] = [
@@ -183,7 +190,7 @@ export function randomCommonRoom(random: Random = Math.random): RoomDesign {
   // Panelling carries round the corner; other patterns are kept to one wall.
   const leftPattern: WallPattern = backPattern === 'panelling' ? 'panelling' : 'plain';
   const walls: Record<'back' | 'left', WallFinish> = { back: { paint: theme.back, pattern: backPattern }, left: { paint: theme.left, pattern: leftPattern } };
-  let design: RoomDesign = { ...DEFAULT_ROOM_DESIGN, palette: theme.palette, walls, decor: [], furniture: [] };
+  let design: RoomDesign = { ...DEFAULT_ROOM_DESIGN, palette: theme.palette, walls, decor: [], furniture: [CLUB_COMPUTER] };
 
   const fabrics = shuffled(random, theme.fabrics);
   let fabric = 0;

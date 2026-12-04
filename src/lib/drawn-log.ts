@@ -4,7 +4,7 @@ import { MEDIA_TYPES, type MediaType } from './media';
 /** What the laptop's log can narrow to, besides the media type. */
 export const LOG_STATUSES = ['all', 'not-started', 'playing', 'finished', 'stopped', 'reviewed', 'unreviewed'] as const;
 export type LogStatus = typeof LOG_STATUSES[number];
-export const LOG_SORTS = ['newest', 'oldest', 'rating-high', 'rating-low', 'title'] as const;
+export const LOG_SORTS = ['recent', 'newest', 'oldest', 'rating-high', 'rating-low', 'title'] as const;
 export type LogSort = typeof LOG_SORTS[number];
 export type LogQuery = { search: string; type: MediaType | 'all'; status: LogStatus; sort: LogSort };
 export const DEFAULT_LOG_QUERY: LogQuery = { search: '', type: 'all', status: 'all', sort: 'newest' };
@@ -13,13 +13,35 @@ const PROGRESS_FOR: Partial<Record<LogStatus, string>> = { 'not-started': 'Not s
 const fold = (text: string) => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const time = (entry: ClubDrawn) => entry.drawnAt ? Date.parse(entry.drawnAt) : 0;
 
+export type Activity = { kind: 'drawn' | 'unwrapped' | 'started' | 'finished' | 'stopped' | 'reviewed'; at: string };
+const PROGRESS_ACTIVITY: Record<string, Activity['kind']> = { Playing: 'started', Finished: 'finished', Stopped: 'stopped' };
+
+/**
+ * The latest thing to happen to something drawn: reviewed, its progress changed, unwrapped, or
+ * drawn. Null when nothing has a time (the preview keeps none).
+ */
+export function latestActivity(entry: ClubDrawn): Activity | null {
+  const events: (Activity | null)[] = [
+    entry.drawnAt ? { kind: 'drawn', at: entry.drawnAt } : null,
+    entry.unwrappedAt ? { kind: 'unwrapped', at: entry.unwrappedAt } : null,
+    // Back to Not started is a swap: the unwrapping stands for it.
+    entry.progressAt && PROGRESS_ACTIVITY[entry.progress] ? { kind: PROGRESS_ACTIVITY[entry.progress], at: entry.progressAt } : null,
+    entry.review && entry.reviewedAt ? { kind: 'reviewed', at: entry.reviewedAt } : null,
+  ];
+  // Later wins; on a tie, the later step (a review saved as it was finished counts as the review).
+  return events.reduce<Activity | null>((latest, event) => event && (!latest || Date.parse(event.at) >= Date.parse(latest.at)) ? event : latest, null);
+}
+const activityTime = (entry: ClubDrawn) => { const latest = latestActivity(entry); return latest ? Date.parse(latest.at) : 0; };
+
 /**
  * The entries to show for a query, in order. Search matches every word against the title, its
  * creator, whose shelf it came from and the review (not a review marked as spoilers, so a search
- * never gives one away). Entries still `wrapped` for the viewer only show unfiltered, at the top:
+ * never gives one away), and on everyone's log who was drawn it. Entries still `wrapped` for the viewer only show unfiltered, at the top:
  * matching their title would give away what's inside.
  */
-export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, options: { nameOf: (id: string) => string; wrapped?: (entry: ClubDrawn) => boolean }): ClubDrawn[] {
+export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, options: { nameOf: (id: string) => string; wrapped?: (entry: ClubDrawn) => boolean;
+  /** For a log of everyone's draws: search also matches who was drawn it. */
+  everyone?: boolean }): ClubDrawn[] {
   const words = fold(query.search).split(/\s+/).filter(Boolean);
   const narrowed = query.status !== 'all' || words.length > 0;
   const shown = entries.filter(entry => {
@@ -30,7 +52,7 @@ export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, opti
     const progress = PROGRESS_FOR[query.status];
     if (progress && entry.progress !== progress) return false;
     if (!words.length) return true;
-    const haystack = fold([entry.item.title, entry.item.creator ?? '', options.nameOf(entry.contributorId),
+    const haystack = fold([entry.item.title, entry.item.creator ?? '', options.nameOf(entry.contributorId), options.everyone ? options.nameOf(entry.recipientId) : '',
       entry.review && !entry.review.spoiler ? entry.review.body : ''].join(' '));
     return words.every(word => haystack.includes(word));
   });
@@ -48,6 +70,7 @@ export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, opti
         if (ra === undefined || rb === undefined) return ra === undefined && rb === undefined ? a.index - b.index : ra === undefined ? 1 : -1;
         return (query.sort === 'rating-high' ? rb - ra : ra - rb) || a.index - b.index;
       }
+      case 'recent': return activityTime(b.entry) - activityTime(a.entry) || time(b.entry) - time(a.entry) || a.index - b.index;
       default: return time(b.entry) - time(a.entry) || a.index - b.index;
     }
   }).map(({ entry }) => entry);

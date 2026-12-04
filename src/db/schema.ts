@@ -131,6 +131,10 @@ export const assignments = gameShelf.table('assignments', {
   pickId: uuid('pick_id').notNull(),
   normalizedTitle: text('normalized_title').notNull(),
   progress: text('progress').notNull().default('Not started'),
+  /** When the recipient unwrapped it; until then only they can read it (026). Set by the database. */
+  unwrappedAt: timestamp('unwrapped_at', { withTimezone: true }),
+  /** When the progress last changed (026). Set by the database. */
+  progressAt: timestamp('progress_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 
