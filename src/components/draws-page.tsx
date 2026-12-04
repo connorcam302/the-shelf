@@ -23,7 +23,7 @@ const PROGRESS_LABEL: Record<MediaType, Record<string, string>> = {
   film: { Playing: 'Watching', Finished: 'Watched' },
   music: { Playing: 'Listening', Finished: 'Listened' },
 };
-const progressLabel = (type: MediaType, status: string) => PROGRESS_LABEL[type][status] ?? status;
+export const progressLabel = (type: MediaType, status: string) => PROGRESS_LABEL[type][status] ?? status;
 const reviewable = (progress: string) => REVIEWABLE_PROGRESS.includes(progress as Progress);
 /** Every rating a member can give: one to five stars, in halves. */
 const RATINGS = Array.from({ length: (RATING_MAX - RATING_MIN) * 2 + 1 }, (_, index) => RATING_MIN + index / 2);
@@ -61,7 +61,7 @@ function StarGlyph({ fill, size }: { fill: number; size: number }) {
 }
 
 /** A rating, read-only. */
-function Stars({ rating, size = 15 }: { rating: number; size?: number }) {
+export function Stars({ rating, size = 15 }: { rating: number; size?: number }) {
   return <span className="stars" role="img" aria-label={ratingText(rating)}>
     {Array.from({ length: RATING_MAX }, (_, index) => <StarGlyph key={index} fill={rating - index} size={size} />)}
   </span>;

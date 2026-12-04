@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, FURNITURE_KINDS, addShelf, placedShelves, removeShelf, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
+import { DEFAULT_ROOM_DESIGN, EMPTY_ROOM_DESIGN, FURNITURE_CATALOGUE, FURNITURE_CATEGORIES, FURNITURE_KINDS, kindsIn, addShelf, placedShelves, removeShelf, MAX_FURNITURE, PLACEABLE, blockedAreas, clampPiece, decorProblem, freeSpot, freeWallSpot, furnitureCollision, moveOpening, moveShelf,
   normalizeTurn, parseRoomDesign, pieceBounds, placeDecor, placePiece, placementProblem, roomDesignOrDefault, snapBounds, snapToGrid, snapTurn,
   stepTurn, turnDegrees, fireLit, partColour, pieceColour, withPartColour, type RoomDesign } from './room-design';
 
@@ -266,6 +266,13 @@ test('every piece in the catalogue can be added to the default room and saved', 
     assert.ok(typeof placed !== 'string', `${kind}: ${placed}`);
     assert.ok(typeof parseRoomDesign(placed) !== 'string', kind);
   }
+});
+
+test('every piece belongs to one listed category, and every category has pieces', () => {
+  const listed = FURNITURE_CATEGORIES.flatMap(({ id }) => kindsIn(id));
+  assert.deepEqual([...listed].sort(), [...FURNITURE_KINDS].sort());
+  for (const { id } of FURNITURE_CATEGORIES) assert.ok(kindsIn(id).length > 0, id);
+  for (const kind of FURNITURE_KINDS) assert.ok(FURNITURE_CATALOGUE[kind].parts.length > 0, kind);
 });
 
 test('a fireplace can be left unlit; only fireplaces take the setting', () => {

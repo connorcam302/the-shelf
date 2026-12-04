@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import pg from 'pg';
 import { and, eq, sql } from 'drizzle-orm';
-import { assignments, draws, shelfItems } from '../../src/db/schema';
+import { assignments, draws, playthroughNotes, shelfItems } from '../../src/db/schema';
 import { loadEnvConfig } from '@next/env';
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { databaseReady, withActor, closeDatabase } from '../../src/server/database';
@@ -149,12 +149,21 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
     });
 
     let bobAssignment: string;
-    await t.test('a started draw’s assignments are readable straight away, each only by its recipient', async () => {
+    await t.test('a started draw’s assignments are readable straight away by the club, and only its own are the member’s to track', async () => {
       const [mine] = (await getClubSnapshot(bob)).assignments;
       assert.equal(mine?.contributorId, alice);
       bobAssignment = mine.id;
-      assert.deepEqual((await withActor(bob, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId)))).map(row => row.id), [bobAssignment]);
+      // What everyone was drawn is the club's to see (025), so a member's room can show it.
+      assert.equal((await withActor(bob, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId)))).length, 2);
       assert.ok((await getClubSnapshot(alice)).assignments.every(assignment => assignment.id !== bobAssignment), 'the organizer’s ordinary view holds only their own');
+      const drawn = (await getClubSnapshot(alice)).drawn;
+      assert.deepEqual(drawn.map(entry => entry.recipientId).sort(), [alice, bob].sort());
+      const bobs = drawn.find(entry => entry.id === bobAssignment)!;
+      assert.equal(bobs.contributorId, alice);
+      assert.equal(bobs.item.contributorId, alice);
+      assert.equal(bobs.current, true);
+      // Another club's members see none of it.
+      assert.deepEqual(await withActor(outsider, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId))), []);
     });
 
     await t.test('progress and notes persist across connections; members cannot alter someone else’s result', async () => {
@@ -167,6 +176,9 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.equal(saved.progress, 'Playing');
       assert.equal(saved.notes[0].body, 'A favourite moment.');
       assert.deepEqual((await getClubSnapshot(alice)).assignments.flatMap(assignment => assignment.notes), []);
+      // Progress is part of the club's view of the draw; notes are not.
+      assert.equal((await getClubSnapshot(alice)).drawn.find(entry => entry.id === bobAssignment)?.progress, 'Playing');
+      assert.deepEqual(await withActor(alice, transaction => transaction.select().from(playthroughNotes).where(eq(playthroughNotes.assignmentId, bobAssignment))), []);
     });
 
     await t.test('impossible draws leave draws and results untouched', async () => {

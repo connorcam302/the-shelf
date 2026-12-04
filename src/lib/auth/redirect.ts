@@ -1,4 +1,4 @@
-const clubPaths = new Set(['/', '/collection', '/draws', '/month', '/members', '/people', '/invite', '/join', '/admin']);
+const clubPaths = new Set(['/', '/collection', '/draws', '/drawn', '/month', '/members', '/people', '/invite', '/join', '/admin']);
 /** Your room, and anyone's room at its shareable address, so signing in from one comes back to it. */
 const roomPath = /^\/room(\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i;
 

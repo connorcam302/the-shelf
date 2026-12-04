@@ -111,11 +111,10 @@ test('database draws avoid recent pairings within each club’s configured windo
       await setPairingHistoryRounds(alice, club, 3);
       const wider = await withActor(alice, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
       assert.deepEqual(wider.map(row => row.roundsAgo).sort(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
-      // Members see only their own pairings; open draws never contribute history.
+      // Members see the club's pairings, as they see what everyone was drawn (025); other clubs see none.
       assert.equal((await withActor(outsider, transaction => transaction.select().from(recentPairings))).length, 0);
       const forBob = await withActor(bob, transaction => transaction.select().from(recentPairings).where(eq(recentPairings.drawId, mayDraw)));
-      assert.equal(forBob.length, 3);
-      assert.ok(forBob.every(row => row.recipientId === bob));
+      assert.deepEqual(forBob.map(row => row.roundsAgo).sort(), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
       const runtime = new pg.Client({ connectionString: runtimeUrl.toString() });
       await runtime.connect();
       try { assert.equal((await runtime.query('SELECT * FROM game_shelf.recent_pairings')).rowCount, 0); }

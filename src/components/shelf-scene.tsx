@@ -6,7 +6,7 @@ import { Html, Text } from "@react-three/drei";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import MediaDressing from "./media-dressing";
-import RoomFurnishings from "./room-furnishings";
+import RoomFurnishings, { hasComputer, laptopScreen } from "./room-furnishings";
 import { DECOR_CATALOGUE, DEFAULT_ROOM_DESIGN, decorColour, hasPicture, type DecorPiece, type PictureKind, type RoomDesign } from "@/lib/room-design";
 import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
@@ -88,6 +88,52 @@ function FloatingShelf({ piece }: { piece: DecorPiece }) {
   </group>;
 }
 
+/** Something the room's owner was drawn, standing face-out on top of its cabinet. */
+export type DrawnCase = { id: string; mediaType: MediaType; title: string; cover: string; color: string;
+  /** Your own current item, still to be unwrapped: it stands gift-wrapped. */
+  wrapped: boolean };
+
+/** The cabinet's top surface (top plank at 3.69, 0.15 thick), as in media-dressing. */
+const CABINET_TOP = 3.765;
+/** Up to this many of the latest draws stand on a cabinet, newest on the left; the Drawn panel lists the rest. */
+export const DRAWN_ON_CABINET = 5;
+/** Between the ornaments either end of every cabinet top. */
+const DRAWN_SLOTS = [-1.3, -0.62, 0.06, 0.74, 1.42];
+const DRAWN_SCALE = 0.55;
+const NO_COVER = () => {};
+
+function DrawnCaseModel({ entry, x, interactive, onOpen }: { entry: DrawnCase; x: number; interactive: boolean; onOpen?: (id: string) => void }) {
+  const [hovered, setHovered] = useState(false);
+  const invalidate = useThree(state => state.invalidate);
+  const texture = useCover(entry.wrapped ? '' : entry.cover, NO_COVER);
+  const width = 1.04 * DRAWN_SCALE, height = (entry.mediaType === 'music' ? 1.04 : 1.47) * DRAWN_SCALE, depth = caseDepth(entry.mediaType) * DRAWN_SCALE;
+  const live = interactive && !!onOpen;
+  useEffect(() => { invalidate(); }, [hovered, invalidate]);
+  useEffect(() => () => { if (hovered) document.body.style.cursor = ''; }, [hovered]);
+  // Each leans back a little against the wall, at a slightly different angle, like things put down by hand.
+  const lean = -0.09 - (hashId(entry.id) % 3) * 0.025, turn = ((hashId(entry.id) >> 3) % 5 - 2) * 0.03;
+  return <group position={[x, CABINET_TOP + (hovered ? 0.06 : 0), -0.05]} rotation={[lean, turn, 0]} name={`drawn ${entry.title}`}
+    onClick={(event: ThreeEvent<MouseEvent>) => { if (!live) return; event.stopPropagation(); if (event.delta < 10) onOpen!(entry.id); }}
+    onPointerOver={event => { if (!live || event.pointerType === 'touch') return; event.stopPropagation(); setHovered(true); document.body.style.cursor = 'pointer'; }}
+    onPointerOut={() => { if (!hovered) return; setHovered(false); document.body.style.cursor = ''; }}>
+    {entry.wrapped ? <>
+      <mesh position={[0, height / 2, 0]} castShadow receiveShadow><boxGeometry args={[width, height, depth * 1.6]} /><meshStandardMaterial color="#b8443a" roughness={0.6} /></mesh>
+      <mesh position={[0, height / 2, 0]} castShadow><boxGeometry args={[0.07, height + 0.01, depth * 1.6 + 0.01]} /><meshStandardMaterial color="#e2b85a" roughness={0.4} metalness={0.2} /></mesh>
+      <mesh position={[0, height * 0.58, 0]}><boxGeometry args={[width + 0.01, 0.07, depth * 1.6 + 0.01]} /><meshStandardMaterial color="#e2b85a" roughness={0.4} metalness={0.2} /></mesh>
+      {[-1, 1].map(side => <mesh key={side} position={[side * 0.08, height + 0.05, 0]} rotation={[0, 0, side * 0.5]}><torusGeometry args={[0.07, 0.022, 8, 16]} /><meshStandardMaterial color="#e2b85a" roughness={0.4} metalness={0.2} /></mesh>)}
+    </> : <>
+      <mesh position={[0, height / 2, -depth / 2]} castShadow receiveShadow><boxGeometry args={[width, height, depth]} /><meshStandardMaterial color={entry.mediaType === 'music' ? '#a1adb1' : '#191d20'} roughness={0.34} /></mesh>
+      <mesh position={[0, height / 2, 0.002]}><planeGeometry args={[width * 0.94, height * 0.96]} />
+        <meshBasicMaterial key={texture?.uuid ?? 'drawn-placeholder'} map={texture} color={texture ? '#f2ebdc' : entry.color || '#899578'} toneMapped={false} /></mesh>
+    </>}
+  </group>;
+}
+
+/** The latest things the room's owner was drawn of one media type, along the top of that type's cabinet. */
+function DrawnCases({ cases, interactive, onOpen }: { cases: DrawnCase[]; interactive: boolean; onOpen?: (id: string) => void }) {
+  return <>{cases.slice(0, DRAWN_ON_CABINET).map((entry, index) => <DrawnCaseModel key={entry.id} entry={entry} x={DRAWN_SLOTS[index]} interactive={interactive} onOpen={onOpen} />)}</>;
+}
+
 export type ShelfProps = {
   /**
    * The overview fits the room into the screen left free by panels over it, in pixels from
@@ -118,6 +164,16 @@ export type ShelfProps = {
   labels?: ShelfLabels;
   /** The room's paint and furniture; the default room when absent. */
   design?: RoomDesign;
+  /** In a member's room: what they were drawn, newest first, standing on top of each type's cabinet. */
+  drawn?: DrawnCase[];
+  /** Whether the drawn cases can be clicked right now (not while customising or looking at a case). */
+  drawnInteractive?: boolean;
+  /** Opens the Drawn panel on the case clicked. */
+  onOpenDrawn?: (id: string) => void;
+  /** The desk whose laptop the camera has gone up to, in the whole-room view. */
+  computer?: string | null;
+  /** Goes up to a desk's laptop, in a member's room. */
+  onOpenComputer?: (deskId: string) => void;
 };
 
 function useCover(url: string, onReady: () => void) {
@@ -586,6 +642,27 @@ const ARRIVAL_SECONDS = 1.7;
  */
 const ZOOM_STEP_LIMIT = 0.25;
 type CameraPose = { centre: THREE.Vector3; quaternion: THREE.Quaternion; zoom: number };
+
+/** A laptop screen the camera can go up to: its centre, which way it faces, and its size, in room units. */
+export type ScreenFocus = { centre: [number, number, number]; normal: [number, number, number]; width: number; height: number };
+/** Seconds to glide up to a screen or back out to the room. */
+const SCREEN_SECONDS = 1.1;
+/**
+ * How big a screen is shown when the camera has gone up to it, in pixels: most of the width, and
+ * clear of the header and the button beneath it. The DOM screen over it uses the same rectangle.
+ */
+export function screenFrame(width: number, height: number, focus: Pick<ScreenFocus, 'width' | 'height'>) {
+  const zoom = Math.min((width - (width < 700 ? 24 : 120)) / focus.width, (height - (width < 700 ? 220 : 240)) / focus.height);
+  return { zoom, width: focus.width * zoom, height: focus.height * zoom };
+}
+const screenPosition = new THREE.Vector3();
+const screenTarget = new THREE.Vector3();
+// A camera, so lookAt faces it towards the screen (a plain Object3D would face away).
+const screenLook = new THREE.OrthographicCamera();
+
+/** In a member's room the shelf close-up also shows what stands on top of the cabinets: from the floor to above the drawn cases. */
+const TOPS_SPAN = 7.3;
+const TOPS_CENTRE_LIFT = 0.6;
 const easeInOutQuad = (t: number) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
 const arrivalTarget = new THREE.Vector3();
@@ -695,7 +772,7 @@ export function sendRoomView(command: RoomViewCommand) {
   window.dispatchEvent(new CustomEvent<RoomViewCommand>('room-view', { detail: command }));
 }
 
-function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState, units = DEFAULT_ROOM_DESIGN.shelves, overviewInsets, explore = false }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void; units?: Record<MediaType, number>; overviewInsets?: readonly [number, number, number, number]; explore?: boolean }) {
+function ShelfCamera({ paused, browse = false, overview = false, activeMediaType = 'game', onTravelChange, onCameraState, units = DEFAULT_ROOM_DESIGN.shelves, overviewInsets, explore = false, tops = false, screen = null }: { paused: boolean; browse?: boolean; overview?: boolean; activeMediaType?: MediaType; onTravelChange?: (travelling: boolean) => void; onCameraState: (phase: string, x: number, zoom: number) => void; units?: Record<MediaType, number>; overviewInsets?: readonly [number, number, number, number]; explore?: boolean; tops?: boolean; screen?: ScreenFocus | null }) {
   const { camera, size, invalidate, gl } = useThree();
   const pan = useRef(0);
   const drag = useRef<{ id: number; x: number; pan: number } | null>(null);
@@ -715,8 +792,17 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   // Include both wall frames at every width, not just the cabinet itself.
   const wideZoom = Math.min(size.width / 10.8, size.height / 5.05);
   const closeUp = browse && size.width < NARROW_WIDTH;
-  // Keep the whole cabinet height (with its plank tops) in view when close.
-  const baseZoom = closeUp ? Math.max(wideZoom, Math.min(size.width / NARROW_VISIBLE_WIDTH, size.height / 5.6)) : wideZoom;
+  // Keep the whole cabinet height (with its plank tops) in view when close, and in a member's
+  // room, what stands on top of the cabinets too.
+  const fitted = closeUp ? Math.max(wideZoom, Math.min(size.width / NARROW_VISIBLE_WIDTH, size.height / 5.6)) : wideZoom;
+  const baseZoom = tops ? Math.min(fitted, size.height / TOPS_SPAN) : fitted;
+  // Eases with the zoom, so the view rises as it widens.
+  const topsLift = useRef(tops ? 1 : 0);
+  // How far the camera has gone up to the laptop screen (0, the room, to 1, the screen), and the last screen.
+  const screenMix = useRef(0);
+  const lastScreen = useRef<ScreenFocus | null>(screen);
+  if (screen) lastScreen.current = screen;
+  useEffect(() => { invalidate(); }, [screen, invalidate]);
   const zoom = useRef(baseZoom);
   const maxPan = closeUp ? Math.max(0, CABINET_HALF_WIDTH + 0.2 - size.width / (2 * baseZoom)) : 0;
 
@@ -731,6 +817,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   }, [activeMediaType, overview, invalidate, onTravelChange, units]);
 
   useEffect(() => () => onTravelChange?.(false), [onTravelChange]);
+  useEffect(() => () => { delete document.documentElement.dataset.computer; }, []);
 
   useEffect(() => { if (overview) arrival.current = null; else departure.current = null; }, [overview]);
   useEffect(() => { if (!overview) clearRoomLabels(); return clearRoomLabels; }, [overview]);
@@ -946,6 +1033,27 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
         else { phase = 'depart'; invalidate(); }
       }
       markDeparture(!!departure.current);
+      // Going up to a laptop: glide from the room straight onto its screen, and back out again.
+      const towards = screen ? 1 : 0;
+      if (screenMix.current !== towards) {
+        screenMix.current = canMove.current ? THREE.MathUtils.clamp(screenMix.current + Math.sign(towards - screenMix.current) * Math.min(delta, ZOOM_STEP_LIMIT) / SCREEN_SECONDS, 0, 1) : towards;
+        invalidate();
+      }
+      const focus = lastScreen.current;
+      if (screenMix.current > 0 && focus && camera instanceof THREE.OrthographicCamera) {
+        screenTarget.set(...focus.centre);
+        screenPosition.set(...focus.normal).multiplyScalar(60).add(screenTarget);
+        screenLook.position.copy(screenPosition); screenLook.lookAt(screenTarget);
+        const frame = screenFrame(size.width, size.height, focus);
+        pose = blendPose(camera, pose, { centre: screenTarget.clone(), quaternion: screenLook.quaternion.clone(), zoom: frame.zoom }, easeInOutQuad(screenMix.current), 60);
+        phase = screenMix.current === 1 ? 'screen' : 'to-screen';
+      }
+      document.documentElement.dataset.computer = screenMix.current === 1 && screen ? 'arrived' : screenMix.current > 0 ? 'moving' : '';
+      if (screenMix.current === 1 && screen) {
+        const frame = screenFrame(size.width, size.height, screen);
+        document.documentElement.style.setProperty('--computer-width', `${frame.width}px`);
+        document.documentElement.style.setProperty('--computer-height', `${frame.height}px`);
+      }
       camera.updateMatrixWorld();
       if (!overviewInsets) anchorRoomLabels(gl.domElement, framing, units);
       overviewPose.current = pose;
@@ -954,6 +1062,8 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
       zoom.current = baseZoom;
       return;
     }
+    // The laptop screen is only ever reached from the whole room.
+    if (screenMix.current) { screenMix.current = 0; document.documentElement.dataset.computer = ''; }
     // Leaving the home overview zooms into the chosen shelf instead of cutting
     // to it. Start here, not in an effect, so no frame shows the shelf first.
     if (wasOverview.current) {
@@ -986,7 +1096,10 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
     const travel = offset.current * (size.width < 650 ? 0.16 : 0.35) + pan.current;
     // Translate the camera and its target together to pan without changing its angle.
     // Lift the widened view to include the full-size lamp and higher gallery.
-    const roomLift = (1 - zoomFactor) / (1 - 0.66) * 0.95;
+    const liftStep = 1 - Math.exp(-Math.min(delta, 0.05) * 6), liftGoal = tops ? 1 : 0;
+    topsLift.current = Math.abs(topsLift.current - liftGoal) < 0.002 ? liftGoal : THREE.MathUtils.lerp(topsLift.current, liftGoal, liftStep);
+    if (topsLift.current !== liftGoal) invalidate();
+    const roomLift = (1 - zoomFactor) / (1 - 0.66) * 0.95 + topsLift.current * TOPS_CENTRE_LIFT;
     camera.position.set(SHELF_CAMERA_POSITION[0] + unitX.current + travel, SHELF_CAMERA_POSITION[1] + roomLift, SHELF_CAMERA_POSITION[2]);
     const lookTarget = arrivalTarget.set(SHELF_CAMERA_TARGET[0] + unitX.current + travel, SHELF_CAMERA_TARGET[1] + roomLift, SHELF_CAMERA_TARGET[2]);
     camera.lookAt(lookTarget);
@@ -1153,13 +1266,20 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
   // a unit the owner hasn't added to their room uses its usual place but isn't drawn.
   const units = useMemo(() => ({ ...DEFAULT_ROOM_DESIGN.shelves, ...design.shelves }), [design.shelves]);
   const standing = standingTypes(props);
+  // In a member's room the close-up rises to show what they were drawn on top of the cabinet.
+  const tops = !!props.drawn?.some(entry => entry.mediaType === active);
+  const desk = props.computer ? design.furniture.find(piece => piece.id === props.computer && hasComputer(piece.kind)) : undefined;
+  const screenKey = desk ? `${desk.kind},${desk.x},${desk.z},${desk.turn}` : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const screen = useMemo(() => desk ? laptopScreen(desk) : null, [screenKey]);
   return <>
     <ShelfCamera overview={props.overview} browse={props.interactive !== false && !props.overview} paused={!!props.inspectedId || props.interactive === false} activeMediaType={props.activeMediaType} onTravelChange={travelChange} onCameraState={props.onCameraState} units={units}
-      overviewInsets={props.overviewInsets} explore={props.explore} />
+      overviewInsets={props.overviewInsets} explore={props.explore} tops={tops} screen={props.overview ? screen : null} />
     {/* Lit for every cabinet's place, so a shelf arriving doesn't move the light or shadows. */}
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} room={!!props.activeMediaType} />
     {props.activeMediaType && <>
-      <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]} />
+      <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]}
+        onComputer={props.overview && props.drawnInteractive ? props.onOpenComputer : undefined} />
       <ShadowRefresh design={design} />
       {roomArtwork(props.games, design).map(frame => <DropIn key={frame.id} x={frame.position[0]}><WallPrint id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} /></DropIn>)}
       {design.decor.filter(piece => piece.kind === 'shelf').map(piece => <DropIn key={piece.id} x={wallPoint(piece.wall, piece.u, piece.v, 0).position[0]}><FloatingShelf piece={piece} /></DropIn>)}
@@ -1170,6 +1290,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     {!props.activeMediaType && <mesh position={[0, 1.85, -0.58]} receiveShadow><planeGeometry args={[14, 12]} /><shadowMaterial transparent opacity={0.12} /></mesh>}
     {standing.map(type => <group key={type} position={[props.activeMediaType ? units[type] : 0, 0, 0]}><DropIn x={props.activeMediaType ? units[type] : 0}>
       <ShelfUnit {...props} games={props.activeMediaType ? props.games.filter(item => mediaTypeOf(item) === type) : props.games} type={type} interactive={props.interactive !== false && type === active && !travelling} inspectedId={type === active && !travelling ? props.inspectedId : null} />
+      {props.activeMediaType && props.drawn && <DrawnCases cases={props.drawn.filter(entry => entry.mediaType === type)} interactive={!!props.drawnInteractive && !travelling} onOpen={props.onOpenDrawn} />}
     </DropIn></group>)}
   </>;
 }

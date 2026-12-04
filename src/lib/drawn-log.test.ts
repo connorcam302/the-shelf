@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ClubDrawn } from './club-api';
+import { DEFAULT_LOG_QUERY, drawnStats, filterDrawn, type LogQuery } from './drawn-log';
+import type { MediaType } from './media';
+
+const entry = (id: string, title: string, options: { type?: MediaType; drawnAt?: string; progress?: string; rating?: number; body?: string; spoiler?: boolean; creator?: string; contributorId?: string } = {}): ClubDrawn => ({
+  id, drawId: `draw-${id}`, mediaType: options.type ?? 'game', drawnAt: options.drawnAt ?? '2026-01-01T00:00:00Z', recipientId: 'maya',
+  contributorId: options.contributorId ?? 'sam', progress: options.progress ?? 'Not started', current: false,
+  item: { id: `item-${id}`, title, contributorId: options.contributorId ?? 'sam', cover: '', mediaType: options.type ?? 'game', creator: options.creator, platforms: [], hours: 1, note: '', color: '#000' },
+  review: options.rating ? { rating: options.rating, body: options.body ?? '', spoiler: options.spoiler ?? false } : null,
+});
+
+const entries = [
+  entry('a', 'Pentiment', { drawnAt: '2026-03-01T00:00:00Z', progress: 'Finished', rating: 4.5, body: 'A gorgeous mystery' }),
+  entry('b', 'Stardew Valley', { drawnAt: '2026-01-01T00:00:00Z', progress: 'Playing' }),
+  entry('c', 'In Rainbows', { type: 'music', drawnAt: '2026-02-01T00:00:00Z', progress: 'Finished', rating: 3, body: 'The ending twist', spoiler: true, creator: 'Radiohead', contributorId: 'alex' }),
+  entry('d', 'Amélie', { type: 'film', drawnAt: '2026-04-01T00:00:00Z', progress: 'Stopped', rating: 2 }),
+];
+const names: Record<string, string> = { sam: 'Sam', alex: 'Alex' };
+const run = (query: Partial<LogQuery>, wrapped?: (entry: ClubDrawn) => boolean) =>
+  filterDrawn(entries, { ...DEFAULT_LOG_QUERY, ...query }, { nameOf: id => names[id] ?? '', wrapped }).map(found => found.id);
+
+test('the log is newest first by default, and sorts by date, title or rating', () => {
+  assert.deepEqual(run({}), ['d', 'a', 'c', 'b']);
+  assert.deepEqual(run({ sort: 'oldest' }), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(run({ sort: 'title' }), ['d', 'c', 'a', 'b']);
+  // Unrated items go last whichever way the ratings run.
+  assert.deepEqual(run({ sort: 'rating-high' }), ['a', 'c', 'd', 'b']);
+  assert.deepEqual(run({ sort: 'rating-low' }), ['d', 'c', 'a', 'b']);
+});
+
+test('filters by media type, progress and whether it was reviewed', () => {
+  assert.deepEqual(run({ type: 'music' }), ['c']);
+  assert.deepEqual(run({ status: 'finished' }), ['a', 'c']);
+  assert.deepEqual(run({ status: 'playing' }), ['b']);
+  assert.deepEqual(run({ status: 'reviewed' }), ['d', 'a', 'c']);
+  assert.deepEqual(run({ status: 'unreviewed' }), ['b']);
+});
+
+test('search matches every word across title, creator, whose shelf and the review, ignoring case and accents', () => {
+  assert.deepEqual(run({ search: 'amelie' }), ['d']);
+  assert.deepEqual(run({ search: 'radiohead' }), ['c']);
+  assert.deepEqual(run({ search: 'alex' }), ['c']);
+  assert.deepEqual(run({ search: 'gorgeous' }), ['a']);
+  assert.deepEqual(run({ search: 'gorgeous valley' }), []);
+  // A review marked as spoilers is never searched, so a search can't give it away.
+  assert.deepEqual(run({ search: 'twist' }), []);
+});
+
+test('something still wrapped shows only in the unfiltered log, at the top', () => {
+  const wrapped = (found: ClubDrawn) => found.id === 'b';
+  assert.deepEqual(run({ sort: 'oldest' }, wrapped), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(run({ sort: 'title' }, wrapped)[0], 'b');
+  assert.deepEqual(run({ search: 'stardew' }, wrapped), []);
+  assert.deepEqual(run({ status: 'playing' }, wrapped), []);
+  assert.deepEqual(run({ type: 'film' }, wrapped), ['d']);
+});
+
+test('stats count what was drawn, finished and reviewed, and spread the ratings by star', () => {
+  const stats = drawnStats(entries);
+  assert.equal(stats.drawn, 4);
+  assert.equal(stats.finished, 2);
+  assert.equal(stats.reviewed, 3);
+  assert.equal(stats.average, (4.5 + 3 + 2) / 3);
+  assert.deepEqual(stats.stars, [0, 1, 1, 1, 0]);
+  assert.deepEqual(stats.byType, { game: 2, film: 1, music: 1 });
+  assert.equal(drawnStats([]).average, null);
+});

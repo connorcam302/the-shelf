@@ -21,7 +21,9 @@ export type WallFinish = { paint: string; pattern: WallPattern };
 
 export type FurnitureKind = 'armchair' | 'lamp' | 'table' | 'plant' | 'guitar' | 'rug'
   | 'sofa' | 'coffee-table' | 'bookcase' | 'desk' | 'pouffe' | 'sideboard'
-  | 'bed' | 'fireplace' | 'tv-stand' | 'beanbag';
+  | 'bed' | 'fireplace' | 'tv-stand' | 'beanbag'
+  | 'rocking-chair' | 'gaming-chair' | 'dining-table' | 'console-table' | 'pc-desk' | 'arcade'
+  | 'drawers' | 'cube-shelf' | 'arc-lamp' | 'lantern' | 'snake-plant' | 'cactus' | 'monstera' | 'piano';
 export type FurniturePiece = {
   id: string; kind: FurnitureKind;
   /** Floor position of the piece's origin. */
@@ -70,8 +72,15 @@ export type RoomDesign = {
 type Footprint = { x: [number, number]; z: [number, number] };
 /** A part of a piece that can be recoloured; `colour` is its original (and the shade it's tinted relative to). */
 export type ColourPart = { id: string; label: string; colour: string };
+/** The groups the room editor sorts its furniture into, in the order it shows them. */
+export const FURNITURE_CATEGORIES = [
+  { id: 'seats', label: 'Seats' }, { id: 'tables', label: 'Tables' }, { id: 'computers', label: 'Computers and screens' },
+  { id: 'storage', label: 'Storage' }, { id: 'lighting', label: 'Lighting' }, { id: 'plants', label: 'Plants' },
+  { id: 'music', label: 'Music' }, { id: 'cosy', label: 'Bed, fire and rug' },
+] as const;
+export type FurnitureCategory = typeof FURNITURE_CATEGORIES[number]['id'];
 export type CatalogueEntry = {
-  label: string; footprint: Footprint;
+  label: string; category: FurnitureCategory; footprint: Footprint;
   /** Its colourable parts; the first is the main one, shown on the floor plan. */
   parts: ColourPart[];
   /** Rugs lie flat: other furniture stands on them. */
@@ -86,48 +95,79 @@ export type CatalogueEntry = {
 
 // Measured from the models in src/components/room-furnishings.tsx (corners are built at 1/3.5 scale).
 export const FURNITURE_CATALOGUE: Record<FurnitureKind, CatalogueEntry> = {
-  armchair: { label: 'Armchair', footprint: { x: [-3.26, 3.26], z: [0.1, 5.25] }, parts: [
+  armchair: { label: 'Armchair', category: 'seats', footprint: { x: [-3.26, 3.26], z: [0.1, 5.25] }, parts: [
     { id: 'upholstery', label: 'Upholstery', colour: '#65765d' }, { id: 'cushion', label: 'Cushion', colour: '#b47f61' },
     { id: 'throw', label: 'Throw', colour: '#c6b58b' }, { id: 'frame', label: 'Wooden frame', colour: '#72573f' }] },
-  lamp: { label: 'Floor lamp', radius: 1, footprint: { x: [-1, 1], z: [-1, 1] }, parts: [
+  lamp: { label: 'Floor lamp', category: 'lighting', radius: 1, footprint: { x: [-1, 1], z: [-1, 1] }, parts: [
     { id: 'shade', label: 'Shade', colour: '#e9d9b7' }, { id: 'stand', label: 'Stand', colour: '#9a8764' }] },
-  table: { label: 'Side table', radius: 1.5, footprint: { x: [-2, 2], z: [-2, 2] }, parts: [
+  table: { label: 'Side table', category: 'tables', radius: 1.5, footprint: { x: [-2, 2], z: [-2, 2] }, parts: [
     { id: 'wood', label: 'Wood', colour: '#907050' }, { id: 'books', label: 'Books', colour: '#b18765' }, { id: 'mug', label: 'Mug', colour: '#c6b995' }] },
-  plant: { label: 'Fiddle-leaf fig', radius: 1.15, footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] }, parts: [
+  plant: { label: 'Fiddle-leaf fig', category: 'plants', radius: 1.15, footprint: { x: [-1.6, 1.6], z: [-1.6, 1.6] }, parts: [
     { id: 'pot', label: 'Pot', colour: '#b18566' }, { id: 'leaves', label: 'Leaves', colour: '#60794f' }] },
-  guitar: { label: 'Guitar on a stand', footprint: { x: [-1.7, 1.7], z: [-1.1, 0.8] }, parts: [
+  guitar: { label: 'Guitar on a stand', category: 'music', footprint: { x: [-1.7, 1.7], z: [-1.1, 0.8] }, parts: [
     { id: 'body', label: 'Body', colour: '#8a5531' }, { id: 'top', label: 'Top', colour: '#d8b277' }, { id: 'stand', label: 'Stand', colour: '#2d2f2e' }] },
-  rug: { label: 'Rug', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] }, parts: [
+  rug: { label: 'Rug', category: 'cosy', flat: true, footprint: { x: [-5.2, 5.2], z: [-4.1, 4.1] }, parts: [
     { id: 'base', label: 'Background', colour: '#a76f57' }, { id: 'pattern', label: 'Pattern', colour: '#69765d' }, { id: 'border', label: 'Border', colour: '#d5bb91' }] },
-  sofa: { label: 'Sofa', footprint: { x: [-7.9, 7.9], z: [0.1, 7.15] }, parts: [
+  sofa: { label: 'Sofa', category: 'seats', footprint: { x: [-7.9, 7.9], z: [0.1, 7.15] }, parts: [
     { id: 'upholstery', label: 'Upholstery', colour: '#5f7285' }, { id: 'cushion', label: 'Cushion', colour: '#c39a3e' }, { id: 'legs', label: 'Legs', colour: '#72573f' }] },
-  'coffee-table': { label: 'Coffee table', footprint: { x: [-4.4, 4.4], z: [-2.4, 2.4] }, parts: [
+  'coffee-table': { label: 'Coffee table', category: 'tables', footprint: { x: [-4.4, 4.4], z: [-2.4, 2.4] }, parts: [
     { id: 'wood', label: 'Tabletop', colour: '#9c7652' }, { id: 'legs', label: 'Legs', colour: '#3b3a37' },
     { id: 'books', label: 'Books', colour: '#5f7285' }, { id: 'bowl', label: 'Bowl', colour: '#c6b995' }] },
-  bookcase: { label: 'Bookcase', footprint: { x: [-3.5, 3.5], z: [0, 2.6] }, parts: [
+  bookcase: { label: 'Bookcase', category: 'storage', footprint: { x: [-3.5, 3.5], z: [0, 2.6] }, parts: [
     { id: 'wood', label: 'Wood', colour: '#8a6a4a' }, { id: 'books', label: 'Books', colour: '#a76f57' }] },
-  desk: { label: 'Desk and chair', footprint: { x: [-5.25, 5.25], z: [0, 7.9] }, parts: [
+  desk: { label: 'Desk and chair', category: 'computers', footprint: { x: [-5.25, 5.25], z: [0, 7.9] }, parts: [
     { id: 'wood', label: 'Desktop', colour: '#b08a62' }, { id: 'frame', label: 'Legs and drawers', colour: '#3b3a37' },
     { id: 'chair', label: 'Chair', colour: '#4c7c78' }, { id: 'lamp', label: 'Desk lamp', colour: '#c39a3e' }] },
-  pouffe: { label: 'Pouffe', radius: 2.1, footprint: { x: [-2.2, 2.2], z: [-2.2, 2.2] }, parts: [
+  pouffe: { label: 'Pouffe', category: 'seats', radius: 2.1, footprint: { x: [-2.2, 2.2], z: [-2.2, 2.2] }, parts: [
     { id: 'fabric', label: 'Fabric', colour: '#c48e88' }, { id: 'piping', label: 'Piping', colour: '#e9d9b7' }] },
-  sideboard: { label: 'Sideboard and record player', footprint: { x: [-5.95, 5.95], z: [0, 4.0] }, parts: [
+  sideboard: { label: 'Sideboard and record player', category: 'music', footprint: { x: [-5.95, 5.95], z: [0, 4.0] }, parts: [
     { id: 'wood', label: 'Sideboard', colour: '#8a5f3f' }, { id: 'turntable', label: 'Record player', colour: '#d8c9ad' },
     { id: 'speakers', label: 'Speakers', colour: '#3b3a37' }, { id: 'records', label: 'Records', colour: '#b27a6a' }] },
-  bed: { label: 'Double bed', footprint: { x: [-7.0, 7.0], z: [0, 20.2] }, parts: [
+  bed: { label: 'Double bed', category: 'cosy', footprint: { x: [-7.0, 7.0], z: [0, 20.2] }, parts: [
     { id: 'bedding', label: 'Duvet', colour: '#d9cdb6' }, { id: 'frame', label: 'Headboard and frame', colour: '#5f7285' },
     { id: 'pillows', label: 'Pillows', colour: '#efe8da' }, { id: 'throw', label: 'Throw', colour: '#a76f57' }] },
-  fireplace: { label: 'Fireplace', footprint: { x: [-7.35, 7.35], z: [0, 5.6] }, parts: [
+  fireplace: { label: 'Fireplace', category: 'cosy', footprint: { x: [-7.35, 7.35], z: [0, 5.6] }, parts: [
     { id: 'surround', label: 'Surround', colour: '#e3d9c6' }, { id: 'mantel', label: 'Mantel', colour: '#7d5d45' },
     { id: 'hearth', label: 'Hearth', colour: '#5b5b58' }, { id: 'candles', label: 'Candles', colour: '#efe3c4' }] },
-  'tv-stand': { label: 'TV and console', footprint: { x: [-7.0, 7.0], z: [0, 3.5] }, parts: [
+  'tv-stand': { label: 'TV and console', category: 'computers', footprint: { x: [-7.0, 7.0], z: [0, 3.5] }, parts: [
     { id: 'wood', label: 'Cabinet', colour: '#9c7652' }, { id: 'tv', label: 'Television', colour: '#2b2d30' }, { id: 'console', label: 'Games console', colour: '#e8e4dc' }] },
-  beanbag: { label: 'Beanbag', radius: 3.9, footprint: { x: [-4.1, 4.1], z: [-4.1, 4.1] }, parts: [
+  beanbag: { label: 'Beanbag', category: 'seats', radius: 3.9, footprint: { x: [-4.1, 4.1], z: [-4.1, 4.1] }, parts: [
     { id: 'fabric', label: 'Fabric', colour: '#c39a3e' }, { id: 'seam', label: 'Seams', colour: '#a5802f' }] },
+  'rocking-chair': { label: 'Rocking chair', category: 'seats', footprint: { x: [-2.9, 2.9], z: [0, 7.4] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#8a6a4a' }, { id: 'cushion', label: 'Cushion', colour: '#a76f57' }] },
+  'gaming-chair': { label: 'Gaming chair', category: 'seats', radius: 2.6, footprint: { x: [-3.0, 3.0], z: [-3.0, 3.0] }, parts: [
+    { id: 'upholstery', label: 'Upholstery', colour: '#2b2d30' }, { id: 'accent', label: 'Trim', colour: '#c0533f' }, { id: 'base', label: 'Base', colour: '#3b3a37' }] },
+  'dining-table': { label: 'Dining table and chairs', category: 'tables', footprint: { x: [-7.6, 7.6], z: [-4.0, 4.0] }, parts: [
+    { id: 'wood', label: 'Table', colour: '#a88360' }, { id: 'chairs', label: 'Chairs', colour: '#5f7285' }, { id: 'vase', label: 'Vase', colour: '#e3d9c6' }] },
+  'console-table': { label: 'Console table', category: 'tables', footprint: { x: [-5.1, 5.1], z: [0, 3.0] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#9c7652' }, { id: 'legs', label: 'Legs', colour: '#3b3a37' }, { id: 'vase', label: 'Vase', colour: '#4c7c78' }] },
+  'pc-desk': { label: 'Computer desk', category: 'computers', footprint: { x: [-6.1, 6.1], z: [0, 5.8] }, parts: [
+    { id: 'wood', label: 'Desktop', colour: '#3b3a37' }, { id: 'frame', label: 'Legs', colour: '#2b2d30' },
+    { id: 'pc', label: 'Computer', colour: '#e8e4dc' }, { id: 'glow', label: 'Lights', colour: '#7fc4c0' }] },
+  arcade: { label: 'Arcade machine', category: 'computers', footprint: { x: [-2.9, 2.9], z: [0, 6.6] }, parts: [
+    { id: 'cabinet', label: 'Cabinet', colour: '#5d4a7a' }, { id: 'trim', label: 'Trim', colour: '#c39a3e' }, { id: 'buttons', label: 'Buttons', colour: '#c0533f' }] },
+  drawers: { label: 'Chest of drawers', category: 'storage', footprint: { x: [-4.0, 4.0], z: [0, 4.2] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#b08a62' }, { id: 'handles', label: 'Handles', colour: '#c9b27a' }, { id: 'vase', label: 'Vase', colour: '#c48e88' }] },
+  'cube-shelf': { label: 'Cube storage', category: 'storage', footprint: { x: [-5.2, 5.2], z: [0, 3.4] }, parts: [
+    { id: 'wood', label: 'Wood', colour: '#e3d9c6' }, { id: 'baskets', label: 'Baskets', colour: '#c6b58b' }, { id: 'books', label: 'Books', colour: '#5f7285' }] },
+  'arc-lamp': { label: 'Arc lamp', category: 'lighting', radius: 1.2, footprint: { x: [-1.3, 1.3], z: [-1.3, 1.3] }, parts: [
+    { id: 'shade', label: 'Shade', colour: '#c9c1ad' }, { id: 'stand', label: 'Stand', colour: '#3b3a37' }, { id: 'base', label: 'Base', colour: '#e8e4dc' }] },
+  lantern: { label: 'Paper lantern', category: 'lighting', radius: 1.3, footprint: { x: [-1.4, 1.4], z: [-1.4, 1.4] }, parts: [
+    { id: 'shade', label: 'Paper', colour: '#efe3c4' }, { id: 'frame', label: 'Frame', colour: '#8a6a4a' }] },
+  'snake-plant': { label: 'Snake plant', category: 'plants', radius: 0.95, footprint: { x: [-1.3, 1.3], z: [-1.3, 1.3] }, parts: [
+    { id: 'pot', label: 'Pot', colour: '#e3d9c6' }, { id: 'leaves', label: 'Leaves', colour: '#4f6b48' }] },
+  cactus: { label: 'Cactus', category: 'plants', radius: 0.9, footprint: { x: [-1.4, 1.4], z: [-1.4, 1.4] }, parts: [
+    { id: 'pot', label: 'Pot', colour: '#b27a6a' }, { id: 'cactus', label: 'Cactus', colour: '#6f8a5a' }] },
+  monstera: { label: 'Monstera', category: 'plants', radius: 1.3, footprint: { x: [-3.0, 3.0], z: [-3.0, 3.0] }, parts: [
+    { id: 'pot', label: 'Basket', colour: '#c6b58b' }, { id: 'leaves', label: 'Leaves', colour: '#4f6b48' }] },
+  piano: { label: 'Upright piano', category: 'music', footprint: { x: [-6.45, 6.45], z: [0, 9.6] }, parts: [
+    { id: 'wood', label: 'Case', colour: '#2b2a28' }, { id: 'stool', label: 'Stool', colour: '#7d5d45' }] },
 };
 /** Whether a fireplace has its fire going, unless someone in the room has turned it on or off. */
 export const fireLit = (piece: Pick<FurniturePiece, 'kind' | 'lit'>) => piece.kind === 'fireplace' && piece.lit !== false;
 export const FURNITURE_KINDS = Object.keys(FURNITURE_CATALOGUE) as FurnitureKind[];
+/** The kinds in each category, in catalogue order. */
+export const kindsIn = (category: FurnitureCategory) => FURNITURE_KINDS.filter(kind => FURNITURE_CATALOGUE[kind].category === category);
 export const MAX_FURNITURE = 30;
 
 /** Wall decor sizes (width × height of the whole piece, frame included). */
