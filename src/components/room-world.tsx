@@ -47,6 +47,23 @@ function useRoomPassage(place: string, live: ShelfProps) {
   return { passage, scene, onLoadingChange: setAssembling };
 }
 
+const prefetched = new Set<string>();
+/**
+ * Starts the room's cover downloads as soon as the page hydrates, rather than once three.js has
+ * set up the canvas. Fetched with CORS, as the scene's texture loader asks for them, so it reuses
+ * these copies.
+ */
+function prefetchCovers(urls: readonly (string | undefined)[]) {
+  for (const url of urls) {
+    if (!url || prefetched.has(url) || !/^(https?:|\/)/.test(url)) continue;
+    prefetched.add(url);
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.decoding = 'async';
+    image.src = url;
+  }
+}
+
 const UNSUPPORTED = 'This browser can’t show the room. Open The Shelf in an up-to-date Chrome, Safari, Firefox or Edge, and check hardware acceleration is turned on.';
 
 /** The room belongs to the shared shell, so navigation never replaces its Canvas. */
@@ -111,6 +128,7 @@ export default function RoomWorld() {
     ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };
   const { passage, scene, onLoadingChange } = useRoomPassage(roomOwnerId ?? 'communal', live);
+  useEffect(() => { if (webgl) prefetchCovers(scene.games.map(item => item.cover)); }, [webgl, scene.games]);
   const destination = !roomOwnerId ? 'The common room' : ownRoom ? 'Your room' : `${roomOwner?.name ?? 'A friend'}’s room`;
 
   return <div className="room-world" data-passage={passage} aria-label={shelfRoute && pathname !== '/collection' ? 'A member’s room' : 'The communal room'}>

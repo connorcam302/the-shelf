@@ -20,12 +20,16 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Evaluate sessions and Dokploy runtime configuration for every request.
   await connection();
   const user = await getAuthUser();
+  // The admin check doesn't depend on membership, so it runs alongside the club lookups.
+  const admin = getAdminAccess();
   const access = await getClubAccess();
   // Signed-in accounts not in a club yet get only their own shelves and room (a personal snapshot).
-  const snapshot: ClubSnapshot | null = access.kind === 'member' ? await loadClubSnapshot(access.memberId)
-    : access.kind === 'outsider' ? await loadPersonalSnapshot(access.personId) : null;
+  const [snapshot, isAdmin]: [ClubSnapshot | null, boolean] = await Promise.all([
+    access.kind === 'member' ? loadClubSnapshot(access.memberId) : access.kind === 'outsider' ? loadPersonalSnapshot(access.personId) : null,
+    admin.then(Boolean),
+  ]);
   // Anonymous visitors get fictional room data only.
   const mode: ClubMode = access.kind === 'preview' ? 'preview' : access.kind === 'anonymous' ? 'guest' : !snapshot ? 'closed' : access.kind === 'outsider' ? 'solo' : 'club';
   // The page behind the room follows the time of day; the head script sets it before first paint.
-  return <html lang="en" suppressHydrationWarning><body><Script id="daylight-backdrop" strategy="beforeInteractive">{BACKDROP_SCRIPT}</Script><DaylightBackdrop />{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={!!await getAdminAccess()}>{children}</ClubShell></ClubProvider></body></html>;
+  return <html lang="en" suppressHydrationWarning><body><Script id="daylight-backdrop" strategy="beforeInteractive">{BACKDROP_SCRIPT}</Script><DaylightBackdrop />{user && <AuthSession />}<ClubProvider key={`${mode}:${snapshot?.me.id || user?.id || 'preview'}`} user={user} mode={mode} initialSnapshot={snapshot}><ClubShell isAdmin={isAdmin}>{children}</ClubShell></ClubProvider></body></html>;
 }
