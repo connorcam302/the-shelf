@@ -10,6 +10,8 @@
 export const ROOM_PANELS = {
   draws: { href: '/draws', title: 'Draws', className: 'draws-panel' },
   members: { href: '/members', title: 'Members', className: 'members-panel' },
+  /** Everything a member was drawn, opened from the cases on top of their cabinets. */
+  drawn: { href: '/drawn', title: 'Drawn', className: 'drawn-panel' },
 } as const satisfies Record<string, { href: `/${string}`; title: string; className: string }>;
 
 export type RoomPanelId = keyof typeof ROOM_PANELS;

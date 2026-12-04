@@ -4,7 +4,7 @@ import { and, asc, desc, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm
 import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, reviews, rooms,
   shelfItems, users } from '@/db/schema';
 import type { Game, Member } from '@/lib/club';
-import type { ClubAssignment, ClubDraw, ClubReview, ClubSnapshot, PublicRoom } from '@/lib/club-api';
+import type { ClubAssignment, ClubDraw, ClubDrawn, ClubReview, ClubSnapshot, PublicRoom } from '@/lib/club-api';
 import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
@@ -92,6 +92,29 @@ export async function currentMembership(transaction: ActorTransaction, actorId: 
 }
 
 /**
+ * What every member of the club was drawn in its started draws, newest first, with the item from
+ * the draw's communal shelf and any shared review. Clubmates can read these (025).
+ */
+async function drawnHistory(transaction: ActorTransaction, clubId: string): Promise<ClubDrawn[]> {
+  const rows = await transaction.select({ assignment: assignments, draw: { mediaType: draws.mediaType, status: draws.status, drawnAt: draws.drawnAt, createdAt: draws.createdAt }, pick: drawPicks })
+    .from(assignments).innerJoin(draws, eq(draws.id, assignments.drawId)).innerJoin(drawPicks, eq(drawPicks.id, assignments.pickId))
+    .where(and(eq(assignments.clubId, clubId), inArray(draws.status, ['drawn', 'archived'])))
+    .orderBy(desc(sql`coalesce(${draws.drawnAt}, ${draws.createdAt})`), asc(assignments.recipientId));
+  if (!rows.length) return [];
+  const reviewRows = await transaction.select().from(reviews).where(inArray(reviews.assignmentId, rows.map(row => row.assignment.id)));
+  return rows.map(({ assignment, draw, pick }): ClubDrawn => {
+    // A review is about the item it was written for; a swap clears it (024).
+    const review = reviewRows.find(row => row.assignmentId === assignment.id && row.pickId === assignment.pickId);
+    return {
+      id: assignment.id, drawId: assignment.drawId, mediaType: draw.mediaType, drawnAt: (draw.drawnAt ?? draw.createdAt).toISOString(),
+      recipientId: assignment.recipientId, contributorId: assignment.contributorId, progress: assignment.progress,
+      current: draw.status === 'drawn', item: toGame(pick),
+      review: review ? { rating: review.halfStars / 2, body: review.body, spoiler: review.spoiler } : null,
+    };
+  });
+}
+
+/**
  * The actor's club, everyone's shelves and rooms, and each media type's open and latest started
  * draws, shaped for the UI. Only the actor's own assignments are included.
  */
@@ -110,7 +133,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
     const snapshot: ClubSnapshot = {
       club: { id: membership.clubId, name: membership.clubName, minShelfItems: membership.minShelfItems }, me: { id: actorId, role: membership.role, introDone: !!membership.introCompletedAt }, members,
       shelves: shelves.map(toGame), rooms: Object.fromEntries(roomRows.map(row => [row.ownerId, row.design])),
-      draws: [], assignments: [], reviews: [], joinCode: null,
+      draws: [], assignments: [], reviews: [], drawn: [], joinCode: null,
     };
     // Per media type: the open draw members can join, and the latest started draw (their assignment).
     const drawRows = (await transaction.select().from(draws)
@@ -155,6 +178,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         rating: row.halfStars / 2, body: row.body, spoiler: row.spoiler, updatedAt: row.updatedAt.toISOString(),
       }));
     }
+    snapshot.drawn = await drawnHistory(transaction, membership.clubId);
     if (membership.role === 'organizer') {
       // RLS shows the code to organizers only.
       const [row] = await transaction.select({ code: clubJoinCodes.code }).from(clubJoinCodes).where(eq(clubJoinCodes.clubId, membership.clubId));
@@ -178,7 +202,7 @@ export async function getPersonalSnapshot(actorId: string): Promise<ClubSnapshot
     const [room] = await transaction.select({ design: rooms.design }).from(rooms).where(eq(rooms.ownerId, actorId));
     return {
       club: { id: '', name: '', minShelfItems: MIN_SHELF_ITEMS }, me: { id: actorId, role: 'member', introDone: true }, members: [me],
-      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], reviews: [], joinCode: null,
+      shelves: shelves.map(toGame), rooms: room ? { [actorId]: room.design } : {}, draws: [], assignments: [], reviews: [], drawn: [], joinCode: null,
     };
   });
 }

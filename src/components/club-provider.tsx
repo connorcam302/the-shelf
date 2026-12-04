@@ -8,7 +8,7 @@ import type { GameSearchResult } from '@/lib/igdb-types';
 import type { CatalogItem } from './catalog-search';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubResponse, type ClubSnapshot, type PublicRoom, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
+import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubDrawn, type ClubResponse, type ClubSnapshot, type PublicRoom, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import type { RoomPanelId } from '@/lib/room-panels';
 import { commonRoomForThisVisit } from '@/lib/common-room';
@@ -75,6 +75,7 @@ type LegacyState = { seedVersion?: number; collectionSeedVersion?: number; games
 const PREVIEW_ID = DEMO_SELF_ID;
 /** One empty list, so a member with no club data doesn't hand the room a new collection every render. */
 const NO_SHELVES: Game[] = [];
+const NO_DRAWN: ClubDrawn[] = [];
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 /** The reveal has popped up for this assignment on this device, so a visit doesn't open it again. */
 export const revealShownKey = (assignmentId: string) => `game-shelf-reveal-shown:${assignmentId}`;
@@ -190,6 +191,27 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       assignment, unwrapped: !!assignment && !!unwrapped[assignment.id] };
   }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localUnwrapped, snapshot, unwrapped]);
 
+  /** What every member was drawn in every started draw, newest first. The preview has only its current draws. */
+  const drawnHistory = useMemo<ClubDrawn[]>(() => {
+    if (!localMode) return snapshot?.drawn ?? NO_DRAWN;
+    return MEDIA_TYPES.flatMap(type => {
+      const local = localDraws[type];
+      if (local.status !== 'drawn') return [];
+      return local.assignments.flatMap((assignment): ClubDrawn[] => {
+        const item = localCollection.find(entry => entry.id === assignment.gameId);
+        if (!item) return [];
+        const mine = assignment.recipientId === PREVIEW_ID, saved = mine ? localReviews[type] : undefined;
+        return [{ id: mine ? `preview-${type}` : `preview-${type}-${assignment.recipientId}`, drawId: `preview-${type}`, mediaType: type, drawnAt: null,
+          recipientId: assignment.recipientId, contributorId: assignment.contributorId, progress: mine ? localProgress[type] ?? 'Not started' : 'Not started',
+          current: true, item, review: saved ? { rating: saved.rating, body: saved.body, spoiler: saved.spoiler } : null }];
+      });
+    });
+  }, [localMode, snapshot?.drawn, localDraws, localCollection, localProgress, localReviews]);
+  /** A draw history entry to bring forward when the Drawn panel opens: the case just clicked in a room. */
+  const [drawnFocus, setDrawnFocus] = useState<string | null>(null);
+  // The case that opened the Drawn panel stays brought forward only while the panel is open.
+  useEffect(() => { if (panel !== 'drawn') setDrawnFocus(null); }, [panel]);
+
   const communal = useMemo(() => MEDIA_TYPES.flatMap(type => draws[type].picks), [draws]);
   const roomOwnerId = roomOwnerFor(pathname, meId);
   const ownRoom = !!meId && roomOwnerId === meId;
@@ -229,6 +251,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   const nominationLimit = SHELF_CAPACITY;
   const ownerName = roomOwner?.name;
   const place = !roomOwnerId ? 'On the communal shelf' : ownRoom ? 'On your shelf' : `On ${ownerName ?? 'a friend'}’s shelf`;
+  /** What the room's owner was drawn, newest first: it stands on top of their cabinets. */
+  const roomDrawn = useMemo(() => roomOwnerId ? drawnHistory.filter(entry => entry.recipientId === roomOwnerId) : NO_DRAWN, [roomOwnerId, drawnHistory]);
+  /** Your own current item, until you've unwrapped it on this device: it stands wrapped in your room. */
+  const stillWrapped = useCallback((entry: ClubDrawn) => entry.recipientId === meId && entry.current
+    && draws[entry.mediaType].assignment?.id === entry.id && !draws[entry.mediaType].unwrapped, [meId, draws]);
   const labels = useMemo<ShelfLabels>(() => ({ meId, place, names: Object.fromEntries([...members, ...visit ? [visit.owner] : []].map(member => [member.id, member.name])) }), [meId, place, members, visit]);
 
   useEffect(() => {
@@ -238,6 +265,10 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   useEffect(() => { if (!ownRoom) { setEditingDesign(null); setShowForm(false); } }, [ownRoom]);
   // Walking into a room shows the whole room first; adding to a shelf goes up to it.
   useEffect(() => { setAtShelf(false); }, [roomOwnerId]);
+  /** The desk whose computer the camera has gone up to, to read the room owner's draws on its screen. */
+  const [computerOpen, setComputerOpen] = useState<string | null>(null);
+  // Walking away from the desk (another room, up to a shelf, customising) steps back from the screen.
+  useEffect(() => { setComputerOpen(null); }, [roomOwnerId, atShelf, editingDesign]);
   useEffect(() => { if (showForm) setAtShelf(true); }, [showForm]);
 
   useEffect(() => {
@@ -564,6 +595,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (options?.atCommunalShelf && roomOwnerId) { pendingPanel.current = id; router.push('/collection'); return; }
     setPanel(id);
   }
+  /** Opens the Drawn panel on whose room this is, bringing `focus` (a history entry) forward. */
+  function openDrawn(focus: string | null = null) {
+    setDrawnFocus(focus);
+    openPanel('drawn');
+  }
   /** The panel to pop over the room just arrived at, if one was asked for on the way. */
   const takePendingPanel = useCallback(() => { const id = pendingPanel.current; pendingPanel.current = null; return id; }, []);
 
@@ -580,7 +616,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote, saveReview, removeReview,
-    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
+    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, drawnHistory, roomDrawn, stillWrapped, drawnFocus, setDrawnFocus, openDrawn, computerOpen, setComputerOpen, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

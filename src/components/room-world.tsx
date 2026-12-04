@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { usePathname } from 'next/navigation';
 import { useClub } from './club-provider';
 import { SceneBoundary, ShelfScene } from './club-scene';
-import type { ShelfProps } from './shelf-scene';
+import type { DrawnCase, ShelfProps } from './shelf-scene';
 
 /** Stepping out through the doorway: the room pushes in and dims to the wall colour. */
 const LEAVE_MS = 320;
@@ -59,7 +59,7 @@ export default function RoomWorld() {
     update(); screen.addEventListener('change', update);
     return () => screen.removeEventListener('change', update);
   }, []);
-  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, roomOwner, atShelf, ready, webgl } = useClub();
+  const { collection, mediaType, selectedId, setSelectedId, inspectedId, setInspectedId, boxFace, setBoxFace, setTravelling, showForm, ownRoom, removeNomination, scenePresentation, labels, roomDesign, editingDesign, sceneInsets, roomOwnerId, roomOwner, atShelf, ready, webgl, roomDrawn, stillWrapped, openDrawn, computerOpen, setComputerOpen, panel, setPanel } = useClub();
   const shelfRoute = pathname === '/collection' || pathname === '/room' || pathname.startsWith('/room/');
   const dismiss = useCallback(() => {
     setInspectedId(null);
@@ -77,6 +77,17 @@ export default function RoomWorld() {
     requestAnimationFrame(() => document.getElementById('undo-removal-button')?.focus({ preventScroll: true }));
   }, [setInspectedId]);
 
+  // What the room's owner was drawn stands on their cabinets; clicking one opens it in the Drawn panel.
+  const drawn = useMemo<DrawnCase[]>(() => roomDrawn.map(entry => ({ id: entry.id, mediaType: entry.mediaType, title: entry.item.title,
+    cover: entry.item.cover, color: entry.item.color, wrapped: stillWrapped(entry) })), [roomDrawn, stillWrapped]);
+  const openDrawnLatest = useRef(openDrawn);
+  useLayoutEffect(() => { openDrawnLatest.current = openDrawn; });
+  const openDrawnCase = useCallback((id: string) => openDrawnLatest.current(id), []);
+  // Going up to the laptop closes any panel over the room: the screen is what you're reading now.
+  const closePanel = useRef(() => {});
+  useLayoutEffect(() => { closePanel.current = () => { if (panel) setPanel(null); }; });
+  const openComputer = useCallback((deskId: string) => { closePanel.current(); setComputerOpen(deskId); }, [setComputerOpen]);
+
   useEffect(() => { setInspectedId(null); }, [pathname, showForm, !!editingDesign, atShelf, setInspectedId]);
   // A member's room opens on the whole room; its floor labels take you up to a shelf.
   const overview = pathname === '/' || !!editingDesign || (!!roomOwnerId && !atShelf);
@@ -93,6 +104,8 @@ export default function RoomWorld() {
     games: collection, activeMediaType: mediaType, onlyFilledShelves: !!roomOwnerId && !ownRoom, selectedId, inspectedId, face: boxFace,
     onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
     overview, interactive: shelfRoute && !overview && !showForm, onTravelChange: setTravelling,
+    ...(roomOwnerId ? { drawn, onOpenDrawn: openDrawnCase, drawnInteractive: !editingDesign && !showForm && !inspectedId,
+      computer: computerOpen, onOpenComputer: openComputer } : {}),
     // While customising, the room is framed beside the panel and can be zoomed and panned.
     ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };

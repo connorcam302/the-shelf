@@ -6,7 +6,7 @@ import { DOOR, ROOM, WALL_Z, WINDOW } from '@/lib/room-layout';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, type MediaType } from '@/lib/media';
 import type { Game } from '@/lib/club';
 import {
-  DECOR_CATALOGUE, DECOR_KINDS, EMPTY_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_KINDS, FURNITURE_SWATCHES,
+  DECOR_CATALOGUE, DECOR_KINDS, EMPTY_ROOM_DESIGN, DOOR_CASING, DOOR_HALF_WIDTH, FURNITURE_CATALOGUE, FURNITURE_CATEGORIES, FURNITURE_SWATCHES, kindsIn, type FurnitureCategory,
   MAX_DECOR, MAX_FURNITURE, PALETTE_SWATCHES, PATTERN_LABELS, PLACEABLE, SHELF_DRESSING_TOP, SHELF_FRONT, SHELF_HALF_WIDTH, WALL_IDS, WALL_LABELS,
   WALL_PATTERNS, WALL_SPAN, WALL_SWATCHES, WINDOW_CURTAIN, WINDOW_HALF_WIDTH,
   addShelf, blockedAreas, decorBounds, doorBounds, placedShelves, removeShelf, decorColour, floorSnapTargets, freeSpot, furnitureCollision, freeWallSpot, moveOpening, moveShelf, pieceBounds, pieceColour,
@@ -23,6 +23,8 @@ const SHORT: Record<FurnitureKind, string> = {
   armchair: 'Chair', lamp: 'Lamp', table: 'Table', plant: 'Plant', guitar: 'Guitar', rug: 'Rug',
   sofa: 'Sofa', 'coffee-table': 'Coffee table', bookcase: 'Books', desk: 'Desk', pouffe: 'Pouffe', sideboard: 'Records',
   bed: 'Bed', fireplace: 'Fire', 'tv-stand': 'TV', beanbag: 'Beanbag',
+  'rocking-chair': 'Rocker', 'gaming-chair': 'Chair', 'dining-table': 'Dining', 'console-table': 'Console', 'pc-desk': 'PC', arcade: 'Arcade',
+  drawers: 'Drawers', 'cube-shelf': 'Cubes', 'arc-lamp': 'Lamp', lantern: 'Lantern', 'snake-plant': 'Plant', cactus: 'Cactus', monstera: 'Plant', piano: 'Piano',
 };
 const DECOR_SHORT: Record<DecorKind, string> = { print: 'Print', square: 'Frame', poster: 'Poster', shelf: 'Shelf', clock: 'Clock' };
 const PALETTE_PARTS: { key: keyof RoomPalette; label: string }[] = [{ key: 'trim', label: 'Woodwork' }, { key: 'floor', label: 'Floor' }, { key: 'curtain', label: 'Curtains' }];
@@ -135,6 +137,7 @@ const PLAN = { x: ROOM.left - 1, z: WALL_Z - 1.2, width: ROOM.right - ROOM.left 
 
 function FloorTab({ value, onChange, apply, selection, setSelection, snap, guides, setGuides, setAnnouncement }: TabProps) {
   const thumbnails = useFurnitureThumbnails();
+  const [category, setCategory] = useState<FurnitureCategory>(FURNITURE_CATEGORIES[0].id);
   const plan = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   /** The piece being dragged against something it can't overlap. */
@@ -364,7 +367,9 @@ function FloorTab({ value, onChange, apply, selection, setSelection, snap, guide
 
     <fieldset className="room-editor-add">
       <legend>Add furniture</legend>
-      <div className="catalogue-grid">{FURNITURE_KINDS.map(kind => <button key={kind} className="catalogue-card" aria-label={`Add ${FURNITURE_CATALOGUE[kind].label.toLowerCase()}`} disabled={value.furniture.length >= MAX_FURNITURE} onClick={() => add(kind)}>
+      <div className="catalogue-categories" role="group" aria-label="Furniture categories">{FURNITURE_CATEGORIES.map(({ id, label }) =>
+        <button key={id} type="button" className="catalogue-category" aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}</div>
+      <div className="catalogue-grid" aria-label={FURNITURE_CATEGORIES.find(({ id }) => id === category)!.label} role="group">{kindsIn(category).map(kind => <button key={kind} className="catalogue-card" aria-label={`Add ${FURNITURE_CATALOGUE[kind].label.toLowerCase()}`} disabled={value.furniture.length >= MAX_FURNITURE} onClick={() => add(kind)}>
         <span className="catalogue-picture">{thumbnails[kind] ? <img src={thumbnails[kind]} alt="" /> : <span className="catalogue-placeholder" aria-hidden="true" />}</span>
         <span className="catalogue-label"><Plus size={14} aria-hidden="true" />{FURNITURE_CATALOGUE[kind].label}</span>
       </button>)}</div>

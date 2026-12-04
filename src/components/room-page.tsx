@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Maximize2, Minimize2, Paintbrush, Plus, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Gift, LocateFixed, Laptop, Maximize2, Minimize2, Monitor, Paintbrush, Plus, ZoomIn, ZoomOut } from 'lucide-react';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaTypeOf, shelfShortfall, type MediaType } from '@/lib/media';
 import { useClub } from './club-provider';
 import { PanelLink } from './room-panels';
 import RoomEditor from './room-editor';
+import ComputerScreen from './computer-screen';
 import ShelfPage from './shelf-page';
 import { placedShelves } from '@/lib/room-design';
 import type { PublicRoom } from '@/lib/club-api';
 import { sendRoomView } from './shelf-scene';
+import { hasComputer } from './room-furnishings';
 
 const WIDTH_KEY = 'room-editor-width';
 const ADD_SHELF: Record<MediaType, string> = { game: 'Add a games shelf', film: 'Add a film shelf', music: 'Add a music shelf' };
@@ -54,7 +56,7 @@ function RoomViewControls() {
  * `visit` is the room's public record, for someone outside your club or when signed out.
  */
 export default function RoomPage({ visit }: { visit?: PublicRoom }) {
-  const { mode, solo, roomOwner, addVisit, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom } = useClub();
+  const { mode, solo, roomOwner, addVisit, meId, roomOwnerId, ownRoom, myRoom, roomDesign, editingDesign, setEditingDesign, saveRoom, busy, setMessage, shelves, setSceneInsets, collection, atShelf, setAtShelf, changeMediaType, setShowForm, minShelfItems, addShelfToRoom, roomDrawn, openDrawn, computerOpen, setComputerOpen, setPanel } = useClub();
   const [width, setWidth] = usePanelWidth();
   const [tall, setTall] = useState(false);
   useEffect(() => { if (visit) addVisit(visit); }, [visit, addVisit]);
@@ -112,6 +114,11 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
     </div></>;
   }
 
+  // Up at the laptop, its screen is all there is to read.
+  if (computerOpen && !atShelf) return <ComputerScreen />;
+  /** The computer (a desk's laptop or a computer desk) that shows what the room's owner was drawn: the first in the room. */
+  const desk = roomDesign.furniture.find(piece => hasComputer(piece.kind));
+
   // A room opens on the whole room; the shelves' floor labels take you up to one.
   const wholeRoom = !atShelf;
   const sizes = Object.fromEntries(MEDIA_TYPES.map(type => [type, collection.filter(item => mediaTypeOf(item) === type).length])) as Record<MediaType, number>;
@@ -131,6 +138,9 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
     if (!await addShelfToRoom(type)) return;
     changeMediaType(type); setAtShelf(true); setShowForm(true);
   }
+  const device = desk?.kind === 'pc-desk' ? 'computer' : 'laptop';
+  const laptopLabel = ownRoom ? `Read your reviews on the ${device}` : `Read ${owner.name}’s reviews on the ${device}`;
+  const drawnLabel = ownRoom ? 'What you’ve been drawn' : `What ${owner.name} has been drawn`;
   const intro = !ownRoom ? `${owner.name}’s own shelves and room.`
     : !placed.length ? 'Your room is empty. Add a shelf for games, films or music to start filling it, and customise the rest however you like.'
     : solo ? 'Your own shelves and room. They come with you when you join a club.'
@@ -138,12 +148,21 @@ export default function RoomPage({ visit }: { visit?: PublicRoom }) {
   return <>
     <div className="room-bar">
       <p>{intro}</p>
-      {atShelf && <button id="whole-room-button" className="button secondary" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
-      {ownRoom && <button id="customise-room-button" className="button secondary" onClick={() => setEditingDesign(myRoom)}><Paintbrush size={16} aria-hidden="true" />Customise your room</button>}
-      {wholeRoom && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-label="Add shelves to your room">
-        {unplaced.map(type => <button key={type} type="button" className="button secondary" disabled={busy} onClick={() => void addUnit(type)}>
-          <Plus size={16} aria-hidden="true" />{ADD_SHELF[type]}</button>)}
-      </div>}
+      {/* One compact toolbar: short labels on screen, the full action in each button's name and tooltip. */}
+      <div className="room-actions" role="group" aria-label={ownRoom ? 'Your room' : `${owner.name}’s room`}>
+        {atShelf && <button id="whole-room-button" className="room-action" onClick={() => setAtShelf(false)}><LocateFixed size={16} aria-hidden="true" />See the whole room</button>}
+        {desk && wholeRoom && <button id="computer-button" className="room-action" title={laptopLabel} aria-label={laptopLabel}
+          onClick={() => { setPanel(null); setComputerOpen(desk.id); }}>{device === 'computer' ? <Monitor size={16} aria-hidden="true" /> : <Laptop size={16} aria-hidden="true" />}Reviews</button>}
+        {roomDrawn.length > 0 && <button id="drawn-button" className="room-action" title={drawnLabel} aria-label={`${drawnLabel} (${roomDrawn.length})`}
+          onClick={() => openDrawn()}><Gift size={16} aria-hidden="true" />Drawn<span className="room-action-count">{roomDrawn.length}</span></button>}
+        {ownRoom && <button id="customise-room-button" className="room-action" title="Customise your room" aria-label="Customise your room"
+          onClick={() => setEditingDesign(myRoom)}><Paintbrush size={16} aria-hidden="true" />Customise</button>}
+        {wholeRoom && unplaced.length > 0 && <div className="room-add-shelves" role="group" aria-labelledby="room-add-shelves-label">
+          <span id="room-add-shelves-label" className="room-actions-label">{placed.length ? 'Add a shelf' : 'Add shelves'}</span>
+          {unplaced.map(type => <button key={type} type="button" className="room-action is-add" disabled={busy} title={ADD_SHELF[type]} aria-label={ADD_SHELF[type]}
+            onClick={() => void addUnit(type)}><Plus size={14} aria-hidden="true" />{MEDIA_UNITS[type].label}</button>)}
+        </div>}
+      </div>
     </div>
     {wholeRoom ? <nav className="home-shelves room-shelves" aria-label={ownRoom ? 'Your shelves' : `${owner.name}’s shelves`}>
       {!shown.length && !ownRoom && <p className="room-shelves-empty">{owner.name} hasn’t put anything on their shelves yet.</p>}

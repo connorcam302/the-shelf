@@ -73,6 +73,25 @@ export type ClubReview = ReviewInput & {
 };
 
 /**
+ * Something a member was drawn, from any started draw: what their room shows on top of each
+ * cabinet. Everyone's is readable by the club (025); private notes are not part of it.
+ */
+export type ClubDrawn = {
+  /** The assignment. */
+  id: string; drawId: string; mediaType: MediaType;
+  /** When the draw started. */
+  drawnAt: string | null;
+  recipientId: string; contributorId: string;
+  progress: string;
+  /** The latest started draw of its type: the one still in play. */
+  current: boolean;
+  /** The pick on the draw's communal shelf. contributorId is the member it came from. */
+  item: Game;
+  /** The recipient's rating and review, once they've shared one. */
+  review: ReviewInput | null;
+};
+
+/**
  * One person's room as anyone with its /room/<id> link sees it, signed in or not (020):
  * who they are, their saved design (null for none yet) and their shelves.
  */
@@ -94,6 +113,8 @@ export type ClubSnapshot = {
   assignments: ClubAssignment[];
   /** Everyone's reviews from the latest started draws, newest first. */
   reviews: ClubReview[];
+  /** What every member was drawn in every started draw, newest first (025). */
+  drawn: ClubDrawn[];
   /** The club's permanent join code, for organizers only (null for members). */
   joinCode: string | null;
 };
