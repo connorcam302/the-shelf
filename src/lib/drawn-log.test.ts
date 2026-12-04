@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClubDrawn } from './club-api';
-import { DEFAULT_LOG_QUERY, drawnStats, filterDrawn, latestActivity, type LogQuery } from './drawn-log';
+import { DEFAULT_LOG_QUERY, drawnStats, filterDrawn, latestActivity, wrappedEntry, type LogQuery } from './drawn-log';
 import type { MediaType } from './media';
 
 const entry = (id: string, title: string, options: { type?: MediaType; drawnAt?: string; progress?: string; rating?: number; body?: string; spoiler?: boolean; creator?: string; contributorId?: string } = {}): ClubDrawn => ({
@@ -91,4 +91,21 @@ test('stats count what was drawn, finished and reviewed, and spread the ratings 
   assert.deepEqual(stats.stars, [0, 1, 1, 1, 0]);
   assert.deepEqual(stats.byType, { game: 2, film: 1, music: 1 });
   assert.equal(drawnStats([]).average, null);
+});
+
+test('a clubmate’s wrapped draw keeps its place by date, and never matches a search or progress filter', () => {
+  const present = wrappedEntry({ id: 'w', drawId: 'draw-w', mediaType: 'game', drawnAt: '2026-02-15T00:00:00Z', recipientId: 'alex', current: true });
+  const theirs = (found: ClubDrawn) => found.id === 'w';
+  const log = (query: Partial<LogQuery>) => filterDrawn([...entries, present], { ...DEFAULT_LOG_QUERY, ...query },
+    { nameOf: id => names[id] ?? '', theirs, everyone: true }).map(found => found.id);
+  assert.deepEqual(log({}), ['d', 'a', 'w', 'c', 'b']);
+  assert.deepEqual(log({ sort: 'recent' }), ['d', 'a', 'w', 'c', 'b']);
+  assert.equal(log({ sort: 'title' }).at(-1), 'w');
+  assert.equal(log({ sort: 'rating-high' }).at(-1), 'w');
+  assert.deepEqual(log({ type: 'game' }), ['a', 'w', 'b']);
+  assert.deepEqual(log({ type: 'film' }), ['d']);
+  assert.ok(!log({ search: 'alex' }).includes('w'));
+  assert.ok(!log({ status: 'not-started' }).includes('w'));
+  assert.equal(drawnStats([...entries, present]).drawn, 5);
+  assert.equal(present.item.title, '');
 });

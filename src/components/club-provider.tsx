@@ -8,7 +8,7 @@ import type { GameSearchResult } from '@/lib/igdb-types';
 import type { CatalogItem } from './catalog-search';
 import { clubStorageKey, type AuthUser } from '@/lib/auth/user';
 import { DEMO_SELF_ID, MEDIA_TYPES, MIN_SHELF_ITEMS, mediaTypeOf, shelfTooShortMessage, startingDemoCollection, upgradeMediaCollection, type MediaType } from '@/lib/media';
-import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubDrawn, type ClubResponse, type ClubSnapshot, type PublicRoom, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
+import { SHELF_CAPACITY, drawShare, type ClubAction, type ClubDrawn, type ClubResponse, type ClubWrapped, type ClubSnapshot, type PublicRoom, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { chooseReplacement, selectCommunalShelf } from '@/lib/communal-shelf';
 import type { RoomPanelId } from '@/lib/room-panels';
 import { commonRoomForThisVisit } from '@/lib/common-room';
@@ -76,6 +76,7 @@ const PREVIEW_ID = DEMO_SELF_ID;
 /** One empty list, so a member with no club data doesn't hand the room a new collection every render. */
 const NO_SHELVES: Game[] = [];
 const NO_DRAWN: ClubDrawn[] = [];
+const NO_WRAPPED: ClubWrapped[] = [];
 const unwrappedKey = (assignmentId: string) => `game-shelf-unwrapped:${assignmentId}`;
 /** The reveal has popped up for this assignment on this device, so a visit doesn't open it again. */
 export const revealShownKey = (assignmentId: string) => `game-shelf-reveal-shown:${assignmentId}`;
@@ -210,6 +211,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       });
     });
   }, [localMode, snapshot?.drawn, localDraws, localCollection, localProgress, localReviews]);
+  /** What clubmates were drawn and haven't unwrapped yet: the club computer shows them as wrapped presents (027). The preview has none. */
+  const clubWrapped = localMode ? NO_WRAPPED : snapshot?.wrapped ?? NO_WRAPPED;
   /** A draw history entry to bring forward when the Drawn panel opens: the case just clicked in a room. */
   const [drawnFocus, setDrawnFocus] = useState<string | null>(null);
   // The case that opened the Drawn panel stays brought forward only while the panel is open.
@@ -629,7 +632,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
     joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, notes, addNote, saveReview, removeReview,
-    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, drawnHistory, roomDrawn, stillWrapped, drawnFocus, setDrawnFocus, openDrawn, computerOpen, setComputerOpen, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
+    resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, drawnHistory, clubWrapped, roomDrawn, stillWrapped, drawnFocus, setDrawnFocus, openDrawn, computerOpen, setComputerOpen, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,
     introDone, finishIntro };

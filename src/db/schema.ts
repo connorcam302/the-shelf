@@ -218,3 +218,14 @@ export const recentPairings = gameShelf.view('recent_pairings', {
   recipientId: uuid('recipient_id').notNull(),
   contributorId: uuid('contributor_id').notNull(),
 }).existing();
+
+/** Draws clubmates haven't unwrapped yet: who was drawn something, of what type and when, never what (027). */
+export const wrappedDraws = gameShelf.view('wrapped_draws', {
+  id: uuid('id').notNull(),
+  drawId: uuid('draw_id').notNull(),
+  clubId: uuid('club_id').notNull(),
+  mediaType: mediaType(),
+  drawnAt: timestamp('drawn_at', { withTimezone: true }).notNull(),
+  current: boolean('current').notNull(),
+  recipientId: uuid('recipient_id').notNull(),
+}).existing();

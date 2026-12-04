@@ -1,4 +1,4 @@
-import type { ClubDrawn } from './club-api';
+import type { ClubDrawn, ClubWrapped } from './club-api';
 import { MEDIA_TYPES, type MediaType } from './media';
 
 /** What the laptop's log can narrow to, besides the media type. */
@@ -34,18 +34,31 @@ export function latestActivity(entry: ClubDrawn): Activity | null {
 const activityTime = (entry: ClubDrawn) => { const latest = latestActivity(entry); return latest ? Date.parse(latest.at) : 0; };
 
 /**
+ * A clubmate's draw they haven't unwrapped, as an entry on everyone's log (027). It carries no item:
+ * the title stays empty and the shelf it came from unknown, so nothing about it can be shown or
+ * searched. Pass `theirs` to filterDrawn to sort and filter it as one.
+ */
+export function wrappedEntry(wrapped: ClubWrapped): ClubDrawn {
+  return { ...wrapped, contributorId: '', progress: 'Not started', review: null, unwrappedAt: null, progressAt: null, reviewedAt: null,
+    item: { id: wrapped.id, title: '', contributorId: '', cover: '', mediaType: wrapped.mediaType, platforms: [], hours: 0, note: '', color: '' } };
+}
+
+/**
  * The entries to show for a query, in order. Search matches every word against the title, its
  * creator, whose shelf it came from and the review (not a review marked as spoilers, so a search
  * never gives one away), and on everyone's log who was drawn it. Entries still `wrapped` for the viewer only show unfiltered, at the top:
- * matching their title would give away what's inside.
+ * matching their title would give away what's inside. A clubmate's still wrapped (`theirs`) is likewise
+ * hidden by a search or a progress filter, but keeps its place by when it was drawn, and goes last when sorting by title or rating.
  */
 export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, options: { nameOf: (id: string) => string; wrapped?: (entry: ClubDrawn) => boolean;
   /** For a log of everyone's draws: search also matches who was drawn it. */
-  everyone?: boolean }): ClubDrawn[] {
+  everyone?: boolean;
+  /** A clubmate's draw they haven't unwrapped yet (see wrappedEntry). */
+  theirs?: (entry: ClubDrawn) => boolean }): ClubDrawn[] {
   const words = fold(query.search).split(/\s+/).filter(Boolean);
   const narrowed = query.status !== 'all' || words.length > 0;
   const shown = entries.filter(entry => {
-    if (options.wrapped?.(entry)) return !narrowed && (query.type === 'all' || entry.mediaType === query.type);
+    if (options.wrapped?.(entry) || options.theirs?.(entry)) return !narrowed && (query.type === 'all' || entry.mediaType === query.type);
     if (query.type !== 'all' && entry.mediaType !== query.type) return false;
     if (query.status === 'reviewed' && !entry.review) return false;
     if (query.status === 'unreviewed' && entry.review) return false;
@@ -62,7 +75,11 @@ export function filterDrawn(entries: readonly ClubDrawn[], query: LogQuery, opti
     if (wrappedA !== wrappedB) return wrappedA - wrappedB;
     switch (query.sort) {
       case 'oldest': return time(a.entry) - time(b.entry) || b.index - a.index;
-      case 'title': return a.entry.item.title.localeCompare(b.entry.item.title, 'en', { sensitivity: 'base' }) || a.index - b.index;
+      case 'title': {
+        const untitledA = options.theirs?.(a.entry) ? 1 : 0, untitledB = options.theirs?.(b.entry) ? 1 : 0;
+        if (untitledA !== untitledB) return untitledA - untitledB;
+        return a.entry.item.title.localeCompare(b.entry.item.title, 'en', { sensitivity: 'base' }) || a.index - b.index;
+      }
       case 'rating-high':
       case 'rating-low': {
         // Unrated items go last either way.
