@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Gift, Lock, RotateCcw, Search, X } from 'lucide-react';
 import Cover from './cover';
 import { NOUN, Stars, progressLabel } from './draws-page';
 import { useClub } from './club-provider';
 import { useOutsideDismiss } from './use-outside-dismiss';
 import { MEDIA_TYPES, MEDIA_UNITS } from '@/lib/media';
-import { DEFAULT_LOG_QUERY, drawnStats, filterDrawn, latestActivity, type Activity, type LogQuery, type LogSort, type LogStatus } from '@/lib/drawn-log';
+import { DEFAULT_LOG_QUERY, drawnStats, filterDrawn, latestActivity, wrappedEntry, type Activity, type LogQuery, type LogSort, type LogStatus } from '@/lib/drawn-log';
 import type { ClubDrawn } from '@/lib/club-api';
 
 const formatDay = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -50,15 +50,22 @@ function LogReview({ entry }: { entry: ClubDrawn }) {
   </blockquote>;
 }
 
-/** One thing they were drawn, as a card on the log. On everyone's log, `forWhom` names who was drawn it. */
-function LogEntry({ entry, shelfOf, forWhom, wrapped, onUnwrap }: { entry: ClubDrawn; shelfOf: (id: string) => string; forWhom?: string; wrapped: boolean; onUnwrap: () => void }) {
+/**
+ * One thing they were drawn, as a card on the log. On everyone's log, `forWhom` names who was drawn it.
+ * `wrapped` is your own, still to unwrap; `theirs` is a clubmate's they haven't unwrapped, which shows only who and when.
+ */
+function LogEntry({ entry, shelfOf, forWhom, wrapped, theirs, onUnwrap }: { entry: ClubDrawn; shelfOf: (id: string) => string; forWhom?: string; wrapped: boolean; theirs: boolean; onUnwrap: () => void }) {
   const type = entry.mediaType, Icon = NOUN[type].icon;
-  const when = <p className="log-when"><Icon size={12} aria-hidden="true" />{MEDIA_UNITS[type].label}{wrapped ? (entry.drawnAt ? ` · Drawn ${sinceLabel(entry.drawnAt)}` : '') : <ActivityTime entry={entry} />}
+  const when = <p className="log-when"><Icon size={12} aria-hidden="true" />{MEDIA_UNITS[type].label}{wrapped || theirs ? (entry.drawnAt ? ` · Drawn ${sinceLabel(entry.drawnAt)}` : '') : <ActivityTime entry={entry} />}
     {entry.current && <span className="log-current">Current draw</span>}</p>;
   if (wrapped) return <li className="log-entry is-wrapped">
     <div className="log-gift" aria-hidden="true"><Gift size={22} /></div>
     <div className="log-body">{when}<h3>Still wrapped</h3><p className="log-from">Unwrap it to see what you got.</p>
       <button type="button" className="button primary log-unwrap" onClick={onUnwrap}>Unwrap your {NOUN[type].one}</button></div>
+  </li>;
+  if (theirs) return <li className="log-entry is-wrapped">
+    <div className="log-gift" aria-hidden="true"><Gift size={22} /></div>
+    <div className="log-body">{when}<h3>Still wrapped</h3><p className="log-from">For <strong>{forWhom}</strong>, who hasn’t unwrapped their {NOUN[type].one} yet.</p></div>
   </li>;
   return <li className="log-entry">
     <Cover game={entry.item} />
@@ -83,7 +90,7 @@ function LogEntry({ entry, shelfOf, forWhom, wrapped, onUnwrap }: { entry: ClubD
  * on the room steps back.
  */
 export default function ComputerScreen() {
-  const { roomOwner, roomOwnerId, ownRoom, meId, members, roomDrawn, drawnHistory, roomDesign, computerOpen, stillWrapped, setComputerOpen, changeMediaType, openPanel } = useClub();
+  const { roomOwner, roomOwnerId, ownRoom, meId, members, roomDrawn, drawnHistory, clubWrapped, roomDesign, computerOpen, stillWrapped, setComputerOpen, changeMediaType, openPanel } = useClub();
   /** The club computer in the common room: everyone's updates rather than one person's. */
   const everyone = !roomOwnerId;
   const [who, setWho] = useState<string>('all');
@@ -113,13 +120,17 @@ export default function ComputerScreen() {
 
   const nameOf = (id: string) => id === meId ? 'you' : members.find(member => member.id === id)?.name ?? '';
   const shelfOf = (id: string) => id === meId ? 'your' : `${members.find(member => member.id === id)?.name ?? 'a friend'}’s`;
-  const log = everyone ? drawnHistory : roomDrawn;
+  /** Clubmates' draws they haven't unwrapped, which only the club computer shows: who and when, not what. */
+  const presents = useMemo(() => everyone ? clubWrapped.map(wrappedEntry) : [], [everyone, clubWrapped]);
+  const presentIds = useMemo(() => new Set(presents.map(entry => entry.id)), [presents]);
+  const theirs = useCallback((entry: ClubDrawn) => presentIds.has(entry.id), [presentIds]);
+  const log = useMemo(() => everyone ? [...drawnHistory, ...presents] : roomDrawn, [everyone, drawnHistory, presents, roomDrawn]);
   /** On the club computer, the people who've been drawn something, and the log narrowed to one of them. */
   const people = useMemo(() => everyone ? members.filter(member => log.some(entry => entry.recipientId === member.id)) : [], [everyone, members, log]);
   const entries = useMemo(() => everyone && who !== 'all' ? log.filter(entry => entry.recipientId === who) : log, [everyone, log, who]);
   const stats = useMemo(() => drawnStats(entries), [entries]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => filterDrawn(entries, query, { nameOf, wrapped: stillWrapped, everyone }), [entries, query, stillWrapped, members, meId, everyone]);
+  const shown = useMemo(() => filterDrawn(entries, query, { nameOf, wrapped: stillWrapped, everyone, theirs }), [entries, query, stillWrapped, members, meId, everyone, theirs]);
   const forWhom = (entry: ClubDrawn) => everyone ? nameOf(entry.recipientId) || 'someone' : undefined;
   const total = log.length;
 
@@ -197,7 +208,7 @@ export default function ComputerScreen() {
         {!total
           ? <p className="log-empty">{everyone ? 'When the club’s first draw runs, what everyone gets shows up here, with their progress and reviews.' : ownRoom ? 'When you’re drawn something, it shows up here with your review.' : `When ${roomOwner?.name ?? 'this member'} is drawn something, it shows up here with their review.`}</p>
           : shown.length
-            ? <ol className="log-list">{shown.map(entry => <LogEntry key={entry.id} entry={entry} shelfOf={shelfOf} forWhom={forWhom(entry)} wrapped={stillWrapped(entry)}
+            ? <ol className="log-list">{shown.map(entry => <LogEntry key={entry.id} entry={entry} shelfOf={shelfOf} forWhom={forWhom(entry)} wrapped={stillWrapped(entry)} theirs={theirs(entry)}
               onUnwrap={() => { setComputerOpen(null); changeMediaType(entry.mediaType); openPanel('draws'); }} />)}</ol>
             : <div className="log-empty"><p>Nothing in the log matches{query.search.trim() ? <> “{query.search.trim()}”</> : ' those filters'}.</p>
               <button type="button" className="button secondary" onClick={clearFilters}>Clear filters</button></div>}

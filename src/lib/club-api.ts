@@ -75,7 +75,7 @@ export type ClubReview = ReviewInput & {
 /**
  * Something a member was drawn, from any started draw: what their room shows on top of each
  * cabinet. Everyone's is readable by the club (025) once they've unwrapped it (026); until then
- * only the recipient's own is included. Private notes are not part of it.
+ * only the recipient's own is included, and the club gets a ClubWrapped instead (027). Private notes are not part of it.
  */
 export type ClubDrawn = {
   /** The assignment. */
@@ -95,6 +95,12 @@ export type ClubDrawn = {
   progressAt: string | null;
   reviewedAt: string | null;
 };
+
+/**
+ * Something a clubmate was drawn that they haven't unwrapped yet (027): the club computer shows it
+ * as a wrapped present. Only who, when and the media type: what it is stays theirs until they open it.
+ */
+export type ClubWrapped = Pick<ClubDrawn, 'id' | 'drawId' | 'mediaType' | 'drawnAt' | 'recipientId' | 'current'>;
 
 /**
  * One person's room as anyone with its /room/<id> link sees it, signed in or not (020):
@@ -120,6 +126,8 @@ export type ClubSnapshot = {
   reviews: ClubReview[];
   /** What every member was drawn in every started draw, newest first (025). */
   drawn: ClubDrawn[];
+  /** What other members were drawn and haven't unwrapped yet, newest first (027). Never includes the actor's own, which are in `drawn`. */
+  wrapped: ClubWrapped[];
   /** The club's permanent join code, for organizers only (null for members). */
   joinCode: string | null;
 };

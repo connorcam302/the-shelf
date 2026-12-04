@@ -160,6 +160,12 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.deepEqual((await getClubSnapshot(alice)).drawn.map(entry => entry.recipientId), [alice]);
       const ownWrapped = (await getClubSnapshot(bob)).drawn.find(entry => entry.id === bobAssignment)!;
       assert.equal(ownWrapped.unwrappedAt, null, 'the recipient sees their own, still wrapped');
+      // The club sees that it's there, wrapped, with who and when but nothing about what (027).
+      const aliceSees = await getClubSnapshot(alice);
+      assert.deepEqual(aliceSees.wrapped.map(entry => entry.id), [bobAssignment]);
+      assert.deepEqual(Object.keys(aliceSees.wrapped[0]).sort(), ['current', 'drawId', 'drawnAt', 'id', 'mediaType', 'recipientId']);
+      assert.equal(aliceSees.wrapped[0].recipientId, bob);
+      assert.deepEqual((await getClubSnapshot(bob)).wrapped.map(entry => entry.recipientId).filter(id => id === bob), [], 'your own are in drawn, not wrapped');
       // Only the recipient can unwrap it, and the database says when, once.
       await assert.rejects(markUnwrapped(alice, bobAssignment), /unavailable/);
       await markUnwrapped(bob, bobAssignment);
@@ -179,6 +185,7 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       assert.equal(bobs.current, true);
       assert.equal(bobs.unwrappedAt, first);
       assert.equal(bobs.progressAt, null);
+      assert.ok((await getClubSnapshot(alice)).wrapped.every(entry => entry.id !== bobAssignment), 'once unwrapped it leaves the wrapped list');
       // Another club's members see none of it.
       assert.deepEqual(await withActor(outsider, transaction => transaction.select().from(assignments).where(eq(assignments.drawId, drawId))), []);
     });
