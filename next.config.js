@@ -37,6 +37,13 @@ module.exports = {
   // Comma-separated hosts allowed to load the dev server, e.g. a VM or phone on the LAN.
   allowedDevOrigins: (process.env.DEV_ALLOWED_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean),
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    // Sample covers and the spine font aren't fingerprinted, so they can't be immutable, but they
+    // rarely change: without this every visit re-downloaded the whole sample shelf (~2 MB).
+    const staticAsset = [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=2592000' }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/covers/:path*', headers: staticAsset },
+      { source: '/fonts/:path*', headers: staticAsset },
+    ];
   },
 };
