@@ -104,8 +104,9 @@ export default function RoomWorld() {
     games: collection, activeMediaType: mediaType, onlyFilledShelves: !!roomOwnerId && !ownRoom, selectedId, inspectedId, face: boxFace,
     onSelect: select, onDismiss: dismiss, onRemove: remove, canRemove: ownRoom,
     overview, interactive: shelfRoute && !overview && !showForm, onTravelChange: setTravelling,
-    ...(roomOwnerId ? { drawn, onOpenDrawn: openDrawnCase, drawnInteractive: !editingDesign && !showForm && !inspectedId,
-      computer: computerOpen, onOpenComputer: openComputer } : {}),
+    ...(roomOwnerId ? { drawn, onOpenDrawn: openDrawnCase } : {}),
+    // A member's room has their computer; the common room's (on the overview) has everyone's updates.
+    ...(roomOwnerId || pathname === '/' ? { drawnInteractive: !editingDesign && !showForm && !inspectedId, computer: computerOpen, onOpenComputer: openComputer } : {}),
     // While customising, the room is framed beside the panel and can be zoomed and panned.
     ...(editingDesign ? { overviewInsets: sceneInsets ?? undefined, explore: true } : sceneInsets ? { overviewInsets: sceneInsets } : {}),
   }) };

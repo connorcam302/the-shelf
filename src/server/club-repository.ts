@@ -222,6 +222,15 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
   });
 }
 
+/** Records that the actor has unwrapped what they were drawn, so the club can see it (026). Unwrapping twice changes nothing. */
+export async function markUnwrapped(actorId: string, assignmentId: string): Promise<void> {
+  await withActor(actorId, async transaction => {
+    // The database keeps the first time and sets it itself; this only says "now".
+    const result = await transaction.update(assignments).set({ unwrappedAt: new Date() }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
+    if (!result.rowCount) throw new ClubDataError('That assignment is unavailable.', 403);
+  });
+}
+
 export async function updateProgress(actorId: string, assignmentId: string, progress: string): Promise<void> {
   await withActor(actorId, async transaction => {
     const result = await transaction.update(assignments).set({ progress }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));

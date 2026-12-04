@@ -659,6 +659,27 @@ const screenPosition = new THREE.Vector3();
 const screenTarget = new THREE.Vector3();
 // A camera, so lookAt faces it towards the screen (a plain Object3D would face away).
 const screenLook = new THREE.OrthographicCamera();
+/**
+ * Going up to a screen that faces into the room from the front or the far side puts the camera
+ * behind a wall. Once it has passed behind one, that wall and what's mounted on it (shelving
+ * units, decor, curtains) are cut away: everything nearer the outside than these planes.
+ */
+const WALL_CUTS = { back: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), left: new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), right: new THREE.Plane(new THREE.Vector3(-1, 0, 0), ROOM.right) };
+/** How far in from each wall the cut goes: past a shelving unit's front on the back wall, the curtains on the window wall. */
+const WALL_CUT_DEPTH = { back: 1.6, left: 1.2 };
+/** Never cut closer to the screen than this, so a desk pushed up to a wall keeps its screen. */
+const WALL_CUT_CLEARANCE = 0.4;
+
+function cutWalls(gl: THREE.WebGLRenderer, camera: THREE.Camera, screen: ScreenFocus | null) {
+  const cuts: THREE.Plane[] = [];
+  if (screen) {
+    const [x, , z] = screen.centre;
+    if (camera.position.z < WALL_Z) { WALL_CUTS.back.constant = -(WALL_Z + Math.min(WALL_CUT_DEPTH.back, z - WALL_Z - WALL_CUT_CLEARANCE)); cuts.push(WALL_CUTS.back); }
+    if (camera.position.x < ROOM.left) { WALL_CUTS.left.constant = -(ROOM.left + Math.min(WALL_CUT_DEPTH.left, x - ROOM.left - WALL_CUT_CLEARANCE)); cuts.push(WALL_CUTS.left); }
+    if (camera.position.x > ROOM.right) cuts.push(WALL_CUTS.right);
+  }
+  if (cuts.length || gl.clippingPlanes.length) gl.clippingPlanes = cuts;
+}
 
 /** In a member's room the shelf close-up also shows what stands on top of the cabinets: from the floor to above the drawn cases. */
 const TOPS_SPAN = 7.3;
@@ -817,7 +838,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
   }, [activeMediaType, overview, invalidate, onTravelChange, units]);
 
   useEffect(() => () => onTravelChange?.(false), [onTravelChange]);
-  useEffect(() => () => { delete document.documentElement.dataset.computer; }, []);
+  useEffect(() => () => { delete document.documentElement.dataset.computer; gl.clippingPlanes = []; }, [gl]);
 
   useEffect(() => { if (overview) arrival.current = null; else departure.current = null; }, [overview]);
   useEffect(() => { if (!overview) clearRoomLabels(); return clearRoomLabels; }, [overview]);
@@ -1048,6 +1069,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
         pose = blendPose(camera, pose, { centre: screenTarget.clone(), quaternion: screenLook.quaternion.clone(), zoom: frame.zoom }, easeInOutQuad(screenMix.current), 60);
         phase = screenMix.current === 1 ? 'screen' : 'to-screen';
       }
+      cutWalls(gl, camera, screenMix.current > 0 ? focus : null);
       document.documentElement.dataset.computer = screenMix.current === 1 && screen ? 'arrived' : screenMix.current > 0 ? 'moving' : '';
       if (screenMix.current === 1 && screen) {
         const frame = screenFrame(size.width, size.height, screen);
@@ -1063,7 +1085,7 @@ function ShelfCamera({ paused, browse = false, overview = false, activeMediaType
       return;
     }
     // The laptop screen is only ever reached from the whole room.
-    if (screenMix.current) { screenMix.current = 0; document.documentElement.dataset.computer = ''; }
+    if (screenMix.current) { screenMix.current = 0; document.documentElement.dataset.computer = ''; cutWalls(gl, camera, null); }
     // Leaving the home overview zooms into the chosen shelf instead of cutting
     // to it. Start here, not in an effect, so no frame shows the shelf first.
     if (wasOverview.current) {
@@ -1278,7 +1300,7 @@ function Room(props: ShelfProps & { portal: RefObject<HTMLDivElement>; onAssetRe
     {/* Lit for every cabinet's place, so a shelf arriving doesn't move the light or shadows. */}
     <RoomLighting unitPositions={types.map(type => props.activeMediaType ? units[type] : 0)} room={!!props.activeMediaType} />
     {props.activeMediaType && <>
-      <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]}
+      <RoomFurnishings design={design} shelves={standing} focus={props.overview ? null : units[active]} computer={props.overview ? desk?.id : null}
         onComputer={props.overview && props.drawnInteractive ? props.onOpenComputer : undefined} />
       <ShadowRefresh design={design} />
       {roomArtwork(props.games, design).map(frame => <DropIn key={frame.id} x={frame.position[0]}><WallPrint id={frame.id} artwork={frame.artwork} onAssetReady={props.onAssetReady} position={frame.position} rotationY={frame.rotationY} size={frame.size} framed={frame.framed} frameColour={frame.frameColour} tilt={frame.tilt} /></DropIn>)}

@@ -763,23 +763,43 @@ function viewDepth(point: THREE.Vector3, camera: THREE.Camera, scratch: THREE.Ve
   return -scratch.copy(point).applyMatrix4(camera.matrixWorldInverse).z;
 }
 
+/** What the camera is looking at, for furniture in front of it to step aside: its outline's corners and its front. */
+type StepAsideTarget = { corners: THREE.Vector3[]; front: THREE.Vector3 };
+
+/** The media cabinet standing at `x`, as something furniture steps aside for. */
+function cabinetTarget(x: number): StepAsideTarget {
+  const cabinet = new THREE.Box3(new THREE.Vector3(x - CABINET_BOX.halfWidth, CABINET_BOX.bottom, CABINET_BOX.back),
+    new THREE.Vector3(x + CABINET_BOX.halfWidth, CABINET_BOX.top, CABINET_BOX.front));
+  return { corners: boxCorners(cabinet), front: new THREE.Vector3(x, (CABINET_BOX.bottom + CABINET_BOX.top) / 2, CABINET_BOX.front) };
+}
+
+/** A computer screen (from `laptopScreen`), as something furniture steps aside for. */
+function screenTarget(screen: ReturnType<typeof laptopScreen>): StepAsideTarget {
+  const centre = new THREE.Vector3(...screen.centre);
+  const normal = new THREE.Vector3(...screen.normal).normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(normal).normalize().multiplyScalar(screen.width / 2);
+  const up = normal.clone().cross(right).normalize().multiplyScalar(screen.height / 2);
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => centre.clone().addScaledVector(right, u).addScaledVector(up, v));
+  return { corners, front: centre };
+}
+
 /**
- * Fades the meshes of `group` while the piece hides part of the cabinet at `focus` (its unit's x),
- * so a member can put furniture anywhere in front of a shelf and still see the shelf.
+ * Fades the meshes of `group` while the piece hides part of `target` (the cabinet or computer screen
+ * being viewed), so a member can put furniture anywhere in front of a shelf or desk and still see it.
  */
-function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null | undefined, rebuild: unknown) {
+function useStepAside(group: RefObject<THREE.Group | null>, target: StepAsideTarget | null, rebuild: unknown) {
   const { camera, invalidate } = useThree();
   const opacity = useRef(1);
   const bounds = useRef<{ key: unknown; corners: THREE.Vector3[]; centre: THREE.Vector3 } | null>(null);
   const scratch = useMemo(() => new THREE.Vector3(), []);
   const intro = useRoomIntro();
-  useEffect(() => { invalidate(); }, [focus, invalidate]);
+  useEffect(() => { invalidate(); }, [target, invalidate]);
   useFrame((_, delta) => {
     const root = group.current;
     // Measured only once the piece has landed: its bounds are cached, and mid-fall they'd be wrong.
     if (!root || !introSettled(intro)) return;
     let hiding = false;
-    if (focus !== null && focus !== undefined) {
+    if (target) {
       let measured = bounds.current;
       if (!measured || measured.key !== rebuild) {
         root.updateWorldMatrix(true, true);
@@ -787,13 +807,10 @@ function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null
         measured = bounds.current = { key: rebuild, corners: boxCorners(box), centre: box.getCenter(new THREE.Vector3()) };
       }
       const { corners, centre } = measured;
-      const cabinet = new THREE.Box3(new THREE.Vector3(focus - CABINET_BOX.halfWidth, CABINET_BOX.bottom, CABINET_BOX.back),
-        new THREE.Vector3(focus + CABINET_BOX.halfWidth, CABINET_BOX.top, CABINET_BOX.front));
       const piece = screenRect(corners, camera, scratch);
-      const shelf = screenRect(boxCorners(cabinet), camera, scratch);
-      const overlaps = piece.left < shelf.right && piece.right > shelf.left && piece.bottom < shelf.top && piece.top > shelf.bottom;
-      const front = new THREE.Vector3(focus, (CABINET_BOX.bottom + CABINET_BOX.top) / 2, CABINET_BOX.front);
-      hiding = overlaps && viewDepth(centre, camera, scratch) < viewDepth(front, camera, scratch);
+      const view = screenRect(target.corners, camera, scratch);
+      const overlaps = piece.left < view.right && piece.right > view.left && piece.bottom < view.top && piece.top > view.bottom;
+      hiding = overlaps && viewDepth(centre, camera, scratch) < viewDepth(target.front, camera, scratch);
     }
     const goal = hiding ? FADED_OPACITY : 1;
     if (opacity.current === goal) return;
@@ -814,7 +831,7 @@ function useStepAside(group: RefObject<THREE.Group | null>, focus: number | null
   });
 }
 
-function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours, focus, lit, onToggle, onComputer }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>>; focus?: number | null; lit?: boolean; onToggle?: () => void; onComputer?: () => void }) {
+function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42, colours, focus, lit, onToggle, onComputer }: { kind: Kind; x: number; z?: number; turn?: number; scale?: number; glow?: number; colours?: Partial<Record<string, string>>; focus?: StepAsideTarget | null; lit?: boolean; onToggle?: () => void; onComputer?: () => void }) {
   const colourKey = JSON.stringify(colours ?? {});
   // colourKey stands for `colours`, so a new object with the same colours doesn't rebuild the model.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -822,7 +839,7 @@ function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42
   useEffect(() => () => parts.forEach(part => part.geometry.dispose()), [parts]);
   const group = useRef<THREE.Group>(null);
   const placement = useMemo(() => ({ parts, x, z, turn, scale }), [parts, x, z, turn, scale]);
-  useStepAside(group, focus, placement);
+  useStepAside(group, focus ?? null, placement);
   return <group ref={group} position={[x, FLOOR_Y * (1 - scale), z]} rotation={[0, turn, 0]} scale={scale} name={`${kind}-corner`}>{parts.map(({ finish, geometry }) => <mesh key={finish} geometry={geometry} castShadow receiveShadow raycast={() => {}}>
     <meshStandardMaterial vertexColors roughness={finish === 'metal' ? 0.48 : finish === 'ceramic' ? 0.38 : 0.93} metalness={finish === 'metal' ? 0.48 : 0}
       side={finish === 'shade' || finish === 'leaf' ? THREE.DoubleSide : THREE.FrontSide} emissive={finish === 'shade' ? '#e0a052' : '#000000'} emissiveIntensity={finish === 'shade' ? glow : 0} />
@@ -835,12 +852,13 @@ function Corner({ kind, x, z = 0, turn = 0, scale = FURNITURE_SCALE, glow = 0.42
 
 /**
  * The screen each piece of furniture with a computer shows the room owner's draws on, in the
- * piece's own units: its centre (x, height above the floor, z), its size, how far it leans back
+ * piece's own units: its centre (x, height above the floor, z), the size of its lit display (inside
+ * the bezel: the laptop's lid, the monitor's frame), how far it leans back
  * and how far it turns to one side, and the box that takes a click. The desk has its laptop;
  * the computer desk uses its left-hand monitor, and a click on either monitor goes up to it.
  */
 const COMPUTER_SCREENS = {
-  desk: { x: -0.35, y: 2.15, z: 0.392, width: 0.85, height: 0.56, lean: 0.25, yaw: 0, hit: { at: [-0.35, 2.05, 0.642], size: [1.05, 0.85, 0.85] } },
+  desk: { x: -0.35, y: 2.15, z: 0.392, width: 0.81, height: 0.51, lean: 0.25, yaw: 0, hit: { at: [-0.35, 2.05, 0.642], size: [1.05, 0.85, 0.85] } },
   'pc-desk': { x: -0.95 + Math.sin(0.2) * 0.036, y: 2.6, z: 0.36 + Math.cos(0.2) * 0.036, width: 1.12, height: 0.64, lean: 0, yaw: 0.2, hit: { at: [-0.35, 2.6, 0.42], size: [2.6, 0.8, 0.35] } },
 } satisfies Partial<Record<Kind, { x: number; y: number; z: number; width: number; height: number; lean: number; yaw: number; hit: { at: Vector; size: Vector } }>>;
 type ComputerKind = keyof typeof COMPUTER_SCREENS;
@@ -870,7 +888,7 @@ function ComputerSwitch({ kind, onOpen }: { kind: ComputerKind; onOpen: () => vo
   const { x, y, z, width, height, lean, yaw, hit } = COMPUTER_SCREENS[kind];
   return <group name="computer">
     <mesh position={[x, FLOOR_Y + y, z + 0.004 * Math.cos(yaw)]} rotation={[-lean, yaw, 0, 'YXZ']} raycast={() => {}}>
-      <planeGeometry args={[width * 0.9, height * 0.86]} /><meshBasicMaterial color={hovered ? '#eaf4ee' : '#cfe0d6'} toneMapped={false} />
+      <planeGeometry args={[width, height]} /><meshBasicMaterial color={hovered ? '#eaf4ee' : '#cfe0d6'} toneMapped={false} />
     </mesh>
     <mesh position={[hit.at[0], FLOOR_Y + hit.at[1], hit.at[2]]} name="use the computer"
       onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); if (event.delta < 10) onOpen(); }}
@@ -1028,9 +1046,11 @@ const LIT_LAMPS = 2;
 
 /**
  * `shelves` are the media shelves standing in the room; only they leave a shadow on the floor.
- * `focus` is the x of the cabinet being viewed, if any: furniture standing in front of it turns see-through.
+ * `focus` is the x of the cabinet being viewed, if any, and `computer` the id of the desk whose screen
+ * is being viewed: furniture standing in front of either turns see-through.
  */
-export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES, focus = null, onComputer }: { design?: RoomDesign; shelves?: readonly MediaType[]; focus?: number | null;
+export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves = MEDIA_TYPES, focus = null, computer = null, onComputer }: { design?: RoomDesign; shelves?: readonly MediaType[]; focus?: number | null;
+  computer?: string | null;
   /** In a member's room: go up to a computer (a desk's laptop or a computer desk's monitor) to read their draws. */
   onComputer?: (deskId: string) => void }) {
   const daylight = useDaylight();
@@ -1039,6 +1059,11 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
   const door = openingsFor(design.openings).DOOR;
   const lampY = FLOOR_Y + (2.76 + LAMP_RISE) * FURNITURE_SCALE;
   const standing = design.furniture.filter(piece => piece.kind !== 'rug');
+  const desk = computer ? standing.find(piece => piece.id === computer && hasComputer(piece.kind)) : undefined;
+  const deskKey = desk ? `${desk.kind},${desk.x},${desk.z},${desk.turn}` : '';
+  // deskKey stands for `desk`, so the target only changes when the desk moves.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const target = useMemo(() => desk ? screenTarget(laptopScreen(desk)) : focus !== null ? cabinetTarget(focus) : null, [deskKey, focus]);
   const lamps = standing.filter(piece => piece.kind === 'lamp');
   // Anyone looking at the room can light a fire or put it out; that lasts until the owner changes the saved setting.
   const [fires, setFires] = useState<Record<string, boolean>>({});
@@ -1053,7 +1078,7 @@ export default function RoomFurnishings({ design = DEFAULT_ROOM_DESIGN, shelves 
     <RoomArchitecture daylight={daylight} design={design} />
     <Curtains colour={design.palette.curtain} windowAt={design.openings.window} closed={curtains.closed} onToggle={curtains.toggle} drawn={drawn} />
     {design.furniture.filter(piece => piece.kind === 'rug').map(piece => <DropIn key={piece.id} x={piece.x}><Rug piece={piece} /></DropIn>)}
-    {standing.map(piece => <DropIn key={piece.id} x={piece.x}><Corner kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={focus}
+    {standing.map(piece => <DropIn key={piece.id} x={piece.x}><Corner kind={piece.kind as Kind} x={piece.x} z={piece.z} turn={piece.turn} colours={piece.colours} focus={piece.id === desk?.id ? null : target}
       scale={piece.kind === 'guitar' ? 1 : FURNITURE_SCALE} {...(piece.kind === 'lamp' ? { glow: daylight.lamp.emissive } : {})}
       {...(piece.kind === 'fireplace' ? { lit: isLit(piece), onToggle: () => setFires(current => ({ ...current, [fireKey(piece)]: !isLit(piece) })) } : {})}
       {...(hasComputer(piece.kind) && onComputer ? { onComputer: () => onComputer(piece.id) } : {})} /></DropIn>)}

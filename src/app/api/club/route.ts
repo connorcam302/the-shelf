@@ -3,7 +3,7 @@ import { sendDrawNotifications } from '@/server/draw-notifications';
 import { ORGANIZER_ACTIONS, parseClubAction, type ClubAction } from '@/lib/club-api';
 import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeReview, removeShelfItem, saveReview,
-  saveRoomDesign, setDrawParticipation, updateProgress } from '@/server/club-repository';
+  markUnwrapped, saveRoomDesign, setDrawParticipation, updateProgress } from '@/server/club-repository';
 import { finishIntro, getClubSnapshot, getPersonalSnapshot, resetJoinCode } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
@@ -56,6 +56,7 @@ async function perform(memberId: string, action: ClubAction): Promise<void> {
         throw error;
       }
       break;
+    case 'unwrap': await markUnwrapped(memberId, action.assignmentId); break;
     case 'progress': await updateProgress(memberId, action.assignmentId, action.progress); break;
     case 'note': await addPlaythroughNote(memberId, action.assignmentId, action.body); break;
     case 'review': await saveReview(memberId, action.assignmentId, action.review); break;

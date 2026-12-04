@@ -188,7 +188,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     return { mediaType: type, reviews, status: open ? 'open' : started ? 'drawn' : 'none', openId: open?.id ?? null, perMember: open ? drawShare(open.participantIds.length) : started?.perMember ?? drawShare(0),
       participantIds: draw?.participantIds ?? [], picks: draw?.picks ?? [],
       started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt } : null,
-      assignment, unwrapped: !!assignment && !!unwrapped[assignment.id] };
+      // Unwrapped on this device, or anywhere (the club can see it then: 026).
+      assignment, unwrapped: !!assignment && (!!unwrapped[assignment.id] || !!snapshot?.drawn.some(entry => entry.id === assignment.id && entry.unwrappedAt)) };
   }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localUnwrapped, snapshot, unwrapped]);
 
   /** What every member was drawn in every started draw, newest first. The preview has only its current draws. */
@@ -203,7 +204,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
         const mine = assignment.recipientId === PREVIEW_ID, saved = mine ? localReviews[type] : undefined;
         return [{ id: mine ? `preview-${type}` : `preview-${type}-${assignment.recipientId}`, drawId: `preview-${type}`, mediaType: type, drawnAt: null,
           recipientId: assignment.recipientId, contributorId: assignment.contributorId, progress: mine ? localProgress[type] ?? 'Not started' : 'Not started',
-          current: true, item, review: saved ? { rating: saved.rating, body: saved.body, spoiler: saved.spoiler } : null }];
+          current: true, item, review: saved ? { rating: saved.rating, body: saved.body, spoiler: saved.spoiler } : null,
+          // The preview keeps no times; its demo members count as having unwrapped theirs.
+          unwrappedAt: null, progressAt: null, reviewedAt: null }];
       });
     });
   }, [localMode, snapshot?.drawn, localDraws, localCollection, localProgress, localReviews]);
@@ -265,10 +268,10 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   useEffect(() => { if (!ownRoom) { setEditingDesign(null); setShowForm(false); } }, [ownRoom]);
   // Walking into a room shows the whole room first; adding to a shelf goes up to it.
   useEffect(() => { setAtShelf(false); }, [roomOwnerId]);
-  /** The desk whose computer the camera has gone up to, to read the room owner's draws on its screen. */
+  /** The desk whose computer the camera has gone up to: the room owner's draws on its screen, or in the common room everyone's. */
   const [computerOpen, setComputerOpen] = useState<string | null>(null);
   // Walking away from the desk (another room, up to a shelf, customising) steps back from the screen.
-  useEffect(() => { setComputerOpen(null); }, [roomOwnerId, atShelf, editingDesign]);
+  useEffect(() => { setComputerOpen(null); }, [pathname, roomOwnerId, atShelf, editingDesign]);
   useEffect(() => { if (showForm) setAtShelf(true); }, [showForm]);
 
   useEffect(() => {
@@ -319,13 +322,21 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     catch { setMessage('Your browser storage is full. These changes are available for this session only.'); }
   }, [localCollection, localDraws, localProgress, localNotes, localReviews, localConsumed, localUnwrapped, localDesign, ready, storageKey, preview]);
 
-  // Unwrapping is a per-device presentation choice; the assignment itself lives in PostgreSQL.
+  // Unwrapping is remembered on this device and recorded in PostgreSQL, where it lets the club see
+  // the item (026). Something unwrapped here before the club recorded it is recorded now.
   const assignmentIds = (snapshot?.assignments ?? []).map(assignment => assignment.id).join();
+  const stillWrappedIds = (snapshot?.drawn ?? []).filter(entry => entry.recipientId === meId && !entry.unwrappedAt).map(entry => entry.id).join();
   useEffect(() => {
     for (const id of assignmentIds.split(',').filter(Boolean)) {
-      try { if (localStorage.getItem(unwrappedKey(id)) === '1') setUnwrapped(previous => ({ ...previous, [id]: true })); } catch { /* Session only. */ }
+      try {
+        if (localStorage.getItem(unwrappedKey(id)) !== '1') continue;
+        setUnwrapped(previous => ({ ...previous, [id]: true }));
+        if (stillWrappedIds.split(',').includes(id)) void send({ action: 'unwrap', assignmentId: id });
+      } catch { /* Session only. */ }
     }
-  }, [assignmentIds]);
+    // send only reads state through setters and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assignmentIds, stillWrappedIds]);
 
   const refresh = useCallback(async () => {
     if (mode !== 'club' && mode !== 'solo') return;
@@ -529,6 +540,8 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     if (!id) return;
     setUnwrapped(previous => ({ ...previous, [id]: true }));
     try { localStorage.setItem(unwrappedKey(id), '1'); localStorage.setItem(revealShownKey(id), '1'); } catch { /* Session only. */ }
+    // Now the club can see what it is.
+    if (!snapshot?.drawn.some(entry => entry.id === id && entry.unwrappedAt)) void send({ action: 'unwrap', assignmentId: id });
   }
 
   async function setProgress(next: string, type: MediaType = mediaType): Promise<boolean> {
