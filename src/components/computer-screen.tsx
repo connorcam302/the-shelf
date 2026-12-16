@@ -177,6 +177,7 @@ export default function ComputerScreen() {
               onKeyDown={event => { if (event.key === 'Escape' && query.search) { event.preventDefault(); set({ search: '' }); } }} />
             {!query.search && <kbd aria-hidden="true">/</kbd>}
           </label>
+          <div className="log-filters">
           <div className="log-types" role="group" aria-label="Media type">
             {(['all', ...MEDIA_TYPES] as const).map(type => {
               const count = type === 'all' ? stats.drawn : stats.byType[type];
@@ -198,6 +199,7 @@ export default function ComputerScreen() {
             <select value={query.sort} onChange={event => set({ sort: event.target.value as LogSort })}>
               {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select><ChevronDown size={13} aria-hidden="true" /></label>
+          </div>
         </div>}
 
         {total > 0 && <p className="log-count" role="status">

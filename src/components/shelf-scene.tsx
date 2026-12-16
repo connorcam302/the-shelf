@@ -652,7 +652,8 @@ const SCREEN_SECONDS = 1.1;
  * clear of the header and the button beneath it. The DOM screen over it uses the same rectangle.
  */
 export function screenFrame(width: number, height: number, focus: Pick<ScreenFocus, 'width' | 'height'>) {
-  const zoom = Math.min((width - (width < 700 ? 24 : 120)) / focus.width, (height - (width < 700 ? 220 : 240)) / focus.height);
+  // On a phone the screen then grows into a taller one (see .computer in globals.css): leave room for it to hide the monitor's bezel.
+  const zoom = Math.min((width - (width < 700 ? 72 : 120)) / focus.width, (height - (width < 700 ? 220 : 240)) / focus.height);
   return { zoom, width: focus.width * zoom, height: focus.height * zoom };
 }
 const screenPosition = new THREE.Vector3();
