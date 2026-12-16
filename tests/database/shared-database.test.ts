@@ -212,6 +212,8 @@ test('shared PostgreSQL enforces club access and persists complete monthly draws
       await owner!.query("DELETE FROM game_shelf.shelf_items WHERE media_type = 'game'");
       await addShelfItem(alice, game('Shared title'));
       await addShelfItem(bob, game('Shared-title!'));
+      // Both were in the last game draw, so they must have finished it to join this one (030).
+      await owner!.query("UPDATE game_shelf.assignments SET progress = 'Finished' WHERE club_id = $1", [club]);
       await setDrawParticipation(alice, 'game', true);
       await setDrawParticipation(bob, 'game', true);
       await assert.rejects(drawType(alice, 'game'), /fair draw is not possible/);

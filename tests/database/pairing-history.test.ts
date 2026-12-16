@@ -45,6 +45,8 @@ test('database draws avoid recent pairings within each club’s configured windo
       pairs(rows.map(row => ({ recipientId: label[row.recipientId], contributorId: label[row.contributorId] })));
     // Each member keeps a fresh shelf of five games per draw and gives all five, so every draw uses all three.
     const openRound = async (month: number) => {
+      // Everyone finished the last draw, so everyone can join this one (030).
+      await owner!.query("UPDATE game_shelf.assignments SET progress = 'Finished' WHERE club_id = $1", [club]);
       const round = await createDraw(alice, 'game');
       for (const [member, title] of [[alice, 'Outer Wilds'], [bob, 'Celeste'], [carol, 'TUNIC']]) {
         await owner!.query('DELETE FROM game_shelf.shelf_items WHERE owner_id = $1', [member]);

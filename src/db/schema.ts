@@ -135,6 +135,8 @@ export const assignments = gameShelf.table('assignments', {
   unwrappedAt: timestamp('unwrapped_at', { withTimezone: true }),
   /** When the progress last changed (026). Set by the database. */
   progressAt: timestamp('progress_at', { withTimezone: true }),
+  /** The recipient's answer, once they've finished it, to being put in the next draw of its type; null until asked (030). */
+  enrolNext: boolean('enrol_next'),
   createdAt: createdAt(),
 });
 

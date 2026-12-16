@@ -22,6 +22,7 @@ test('member actions validate shapes and reject unknown actions', () => {
     { action: 'set-draw-size', mediaType: 'game', perMember: 0 }, { action: 'set-draw-size', mediaType: 'game', perMember: 11 },
     { action: 'set-draw-size', mediaType: 'game', perMember: 2.5 },
     { action: 'progress', assignmentId: assignment, progress: 'Done' }, { action: 'progress', progress: 'Playing' },
+    { action: 'enrol-next', assignmentId: assignment }, { action: 'enrol-next', assignmentId: assignment, enrol: 'yes' }, { action: 'enrol-next', enrol: true },
     { action: 'note', assignmentId: assignment, body: '   ' }, { action: 'note', assignmentId: assignment, body: 'x'.repeat(1001) },
     { action: 'reject' }, { action: 'reject', assignmentId: 'mine' }, { action: 'save-room', design: 'cosy' },
     { action: 'open-round', month: '2026-12', submissionDeadline: '2026-12-01T00:00:00Z', revealAt: '2026-12-02T00:00:00Z' },
@@ -31,6 +32,7 @@ test('member actions validate shapes and reject unknown actions', () => {
   }
   assert.deepEqual(parseClubAction({ action: 'progress', assignmentId: assignment, progress: 'Playing' }), { action: 'progress', assignmentId: assignment, progress: 'Playing' });
   assert.deepEqual(parseClubAction({ action: 'reject', assignmentId: assignment }), { action: 'reject', assignmentId: assignment });
+  assert.deepEqual(parseClubAction({ action: 'enrol-next', assignmentId: assignment, enrol: false, drawId: 'x' }), { action: 'enrol-next', assignmentId: assignment, enrol: false });
   assert.deepEqual(parseClubAction({ action: 'create-draw', mediaType: 'film' }), { action: 'create-draw', mediaType: 'film' });
   assert.deepEqual(parseClubAction({ action: 'create-draw', mediaType: 'music', perMember: 4, clubId: 'x' }), { action: 'create-draw', mediaType: 'music' }, 'the share isn’t the organizer’s to set');
   assert.deepEqual(parseClubAction({ action: 'cancel-draw', mediaType: 'game', drawId: 'x' }), { action: 'cancel-draw', mediaType: 'game' });
