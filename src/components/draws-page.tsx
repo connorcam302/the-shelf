@@ -156,23 +156,22 @@ function YourReview({ draw, item, contributor, focusOnOpen }: { draw: DrawView; 
   </form>;
 }
 
-/** Everyone's reviews from the latest started draw of this type. */
+/** Other members' reviews of the item you were drawn, if anyone else has reviewed it. */
 function ClubReviews({ draw }: { draw: DrawView }) {
   const { members, meId } = useClub();
   const type = draw.mediaType;
-  if (!draw.started || !draw.reviews.length) return null;
-  const nameOf = (id: string) => members.find(member => member.id === id)?.name ?? 'Someone';
+  const gameId = draw.assignment?.gameId;
+  const item = draw.started?.picks.find(pick => pick.id === gameId);
+  const reviews = draw.reviews.filter(review => review.gameId === gameId && review.authorId !== meId);
+  if (!item || !reviews.length) return null;
   return <section className="club-reviews" aria-labelledby={`club-reviews-${type}`}>
-    <h3 id={`club-reviews-${type}`}>What the club thought</h3>
-    <ul>{draw.reviews.map((review: DrawReview) => {
-      const item = draw.started!.picks.find(pick => pick.id === review.gameId);
+    <h3 id={`club-reviews-${type}`}>What others thought of <cite>{item.title}</cite></h3>
+    <ul>{reviews.map((review: DrawReview) => {
       const author = members.find(member => member.id === review.authorId);
-      const mine = review.authorId === meId;
-      const from = item ? item.contributorId === meId ? 'your shelf' : `${nameOf(item.contributorId)}’s shelf` : '';
       return <li key={review.assignmentId}>
         <span className="friend-avatar" aria-hidden="true">{author?.initials ?? '?'}</span>
         <div>
-          <p className="club-review-head"><strong>{mine ? 'You' : author?.name ?? 'Someone'}</strong> on <cite>{item?.title ?? `their ${NOUN[type].one}`}</cite>{from && <span> from {from}</span>}</p>
+          <p className="club-review-head"><strong>{author?.name ?? 'Someone'}</strong></p>
           <Stars rating={review.rating} />
           {review.body && (review.spoiler
             ? <details className="club-review-spoiler"><summary>Contains spoilers. Show the review</summary><p>{review.body}</p></details>
@@ -403,10 +402,11 @@ function NewDraw({ type }: { type: MediaType }) {
     if (await createDraw(type)) setMessage(preview ? 'A new preview draw is open.' : `The ${unit.label.toLowerCase()} draw is open. Copy its link and share it with everyone.`);
   }}>
     <h3>New {unit.label.toLowerCase()} draw</h3>
-    <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone who finished or stopped what they got in the last {unit.label.toLowerCase()} draw and asked to stay in is already in, and can leave before it starts. Anyone still going sits this one out. Everyone in puts one {noun.one} from their shelf for each person in the draw, at least {DRAW_SHARE_MINIMUM} and at most {DRAW_SHARE_MAXIMUM}, then gets {noun.a} from someone else’s shelf.</p>
+    <p className="draw-summary">Open a draw, share its link, and start it once everyone’s in. Everyone in puts one {noun.one} per person in the draw ({DRAW_SHARE_MINIMUM}–{DRAW_SHARE_MAXIMUM}) on the communal shelf, and gets {noun.a} from someone else.</p>
     <div className="draw-actions">
       <button className="button primary" disabled={busy}>Open a draw</button>
     </div>
+    <p className="draw-hint">Anyone who finished or stopped their last {noun.one} and asked to stay in starts in it. Anyone still going sits this one out.</p>
   </form>;
 }
 
