@@ -96,8 +96,18 @@ async function hadTitles(transaction: ActorTransaction, drawId: string): Promise
 }
 
 /**
+ * Titles drawn in the latest started draw of an open draw's type, which sit this draw out for
+ * everyone (033). Read through cooling_titles, since wrapped draws are hidden from the club.
+ */
+async function coolingTitles(transaction: ActorTransaction, drawId: string): Promise<Set<string>> {
+  const { rows } = await transaction.execute<{ title: string }>(
+    sql`SELECT title FROM game_shelf_private.cooling_titles(${drawId}) AS t(title)`);
+  return new Set(rows.map(row => row.title));
+}
+
+/**
  * Re-selects an open draw's communal shelf: a random, fair share of every participant's own
- * shelf. Runs in the same transaction as whatever changed its inputs. replace_draw_picks
+ * shelf, leaving out anything drawn last time. Runs in the same transaction as whatever changed its inputs. replace_draw_picks
  * checks the shares; the draw lock serializes concurrent changes.
  */
 async function reselect(transaction: ActorTransaction, drawId: string): Promise<void> {
@@ -108,8 +118,10 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
   const participants: Member[] = await transaction.select(memberColumns).from(users)
     .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, drawId));
   const ids = participants.map(member => member.id);
+  const cooling = await coolingTitles(transaction, drawId);
   const items = ids.length ? (await transaction.select().from(shelfItems).where(and(
-    eq(shelfItems.mediaType, draw.mediaType), inArray(shelfItems.ownerId, ids)))).map(toGame) : [];
+    eq(shelfItems.mediaType, draw.mediaType), inArray(shelfItems.ownerId, ids))))
+    .filter(item => !cooling.has(item.normalizedTitle)).map(toGame) : [];
   const consumedTitles = await hadTitles(transaction, drawId);
   const { picks } = selectCommunalShelf({ participants, items, perMember: drawShare(participants.length), mediaType: draw.mediaType, consumedTitles });
   await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
@@ -215,7 +227,11 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
     // Anyone who hasn't finished or stopped what they were drawn last time sits this one out (030).
     const { rows: [{ removed }] } = await transaction.execute<{ removed: number }>(
       sql`SELECT game_shelf_private.remove_unfinished_participants(${draw.id}) AS removed`);
-    if (removed) await reselect(transaction, draw.id);
+    // A swap in the last draw can change what's cooling after this shelf was selected.
+    const cooling = await coolingTitles(transaction, draw.id);
+    const stale = (await transaction.select({ title: drawPicks.normalizedTitle }).from(drawPicks).where(eq(drawPicks.drawId, draw.id)))
+      .some(pick => cooling.has(pick.title));
+    if (removed || stale) await reselect(transaction, draw.id);
     const participants: Member[] = await transaction.select(memberColumns).from(users)
       .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, draw.id));
     const picks = await transaction.select().from(drawPicks).where(eq(drawPicks.drawId, draw.id));

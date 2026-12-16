@@ -385,6 +385,15 @@ Starting the next draw by hand before then archives this one, which ends its sch
 - **The app.** `reselect()` and `drawType()` read the same list for an open draw's participants with `had_titles(draw)` and pass it to `selectCommunalShelf()` and `drawAssignments()` as `consumedTitles`. It bypasses row-level security, because wrapped draws (026) are hidden even from organizers, but it only answers a member of the draw's club, only for an open draw, and gives titles alone. The app never sends the list to a browser.
 - **One circle.** Independently of the database, `drawAssignments()` now only accepts draws whose pairings form one circle through every participant, so in a draw of three or more nobody receives from the person they give to. A pool that only allows smaller loops can't be drawn.
 
+## One-draw cooldown (033)
+
+`033_one_draw_cooldown.sql` makes anything drawn sit out the next draw of its type, for everyone. After one draw it's eligible again, except for the people who've had it (032).
+
+- **What cools.** `cooling(draw)` is the current titles of the assignments in `previous_started_draw(draw)`. Titles count, not shelf items, so another member's copy of the same album sits out too. A title swapped away isn't cooling, because it was never really drawn.
+- **The shelf.** `replace_draw_picks` refuses cooling titles and measures each participant's fair share against their eligible items only, so someone whose shelf is mostly cooling gives what they can and the rest spills over as usual. `reselect()` leaves cooling items out before `selectCommunalShelf()`, reading them with `cooling_titles(draw)`. That function is `SECURITY DEFINER` like `had_titles`: open draws only, members of the club only, titles alone.
+- **Late swaps.** A swap in the last draw can change what's cooling after the next shelf was selected, so `drawType()` re-selects the shelf before drawing if any pick has started cooling.
+- **Swaps.** A replacement `reject_assignment` takes from the contributor's shelf can't be cooling for that draw either.
+
 ## Ratings and reviews (024)
 
 `024_reviews.sql` adds `game_shelf.reviews`: one rating and optional review per assignment, which the recipient writes once the assignment's progress is **Finished** or **Stopped**. Unlike playthrough notes, which stay private to their author, reviews are readable by every member of the club (`review_read`), since sharing one is the reviewer's choice. Only the author can insert, update (`half_stars`, `body`, `spoiler` only) or delete their review. Ratings are one to five stars in halves, stored as `half_stars` 2–10. The `review_guard` trigger sets the club, draw and pick from the assignment and re-checks that the draw has started and the assignment is finished or stopped. When `reject_assignment` swaps an assignment to another item, `assignment_clear_review` deletes the review of the item it replaced. The member API's `review` and `remove-review` actions use `saveReview`/`removeReview`, and the snapshot's `reviews` lists everyone's reviews from the latest started draws.
