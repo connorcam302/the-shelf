@@ -51,7 +51,7 @@ export type DrawView = {
   /** The communal shelf: the open draw's, or the latest started draw's. */
   picks: Game[];
   /** The latest started draw, which the member's assignment comes from. It stays while a new draw is open. */
-  started: { picks: Game[]; participantIds: string[]; drawnAt: string | null } | null;
+  started: { picks: Game[]; participantIds: string[]; drawnAt: string | null; nextDrawAt: string | null } | null;
   assignment: { id: string; gameId: string; contributorId: string; progress: string; notes: { id: string; body: string; spoiler: boolean }[]; canSwap: boolean;
     /** Once it's finished: whether they asked to be put in the next draw of its type (null: not answered yet). */
     enrolNext: boolean | null;
@@ -181,7 +181,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       const saved = localReviews[type];
       const review: DrawReview | null = mine && saved ? { ...saved, assignmentId: `preview-${type}`, authorId: PREVIEW_ID, gameId: mine.gameId } : null;
       return { mediaType: type, status: local.status, openId: local.status === 'open' ? `preview-${type}` : null, perMember: drawShare(local.participantIds.length),
-        participantIds: local.participantIds, unfinishedIds: [], picks, started: local.status === 'drawn' ? { picks, participantIds: local.participantIds, drawnAt: null } : null,
+        participantIds: local.participantIds, unfinishedIds: [], picks, started: local.status === 'drawn' ? { picks, participantIds: local.participantIds, drawnAt: null, nextDrawAt: null } : null,
         unwrapped: !!localUnwrapped[type], reviews: review ? [review] : [],
         assignment: mine ? { id: `preview-${type}`, gameId: mine.gameId, contributorId: mine.contributorId, progress: localProgress[type] ?? 'Not started',
           notes: (localNotes[type] ?? []).map((body, index) => ({ id: String(index), body, spoiler: false })), canSwap: true, enrolNext: localEnrolNext[type] ?? null, review } : null };
@@ -195,7 +195,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     const assignment = mine && { ...mine, review: reviews.find(entry => entry.assignmentId === mine.id) ?? null };
     return { mediaType: type, reviews, status: open ? 'open' : started ? 'drawn' : 'none', openId: open?.id ?? null, perMember: open ? drawShare(open.participantIds.length) : started?.perMember ?? drawShare(0),
       participantIds: draw?.participantIds ?? [], unfinishedIds: open?.unfinishedIds ?? [], picks: draw?.picks ?? [],
-      started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt } : null,
+      started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt, nextDrawAt: started.nextDrawAt } : null,
       // Unwrapped on this device, or anywhere (the club can see it then: 026).
       assignment, unwrapped: !!assignment && (!!unwrapped[assignment.id] || !!snapshot?.drawn.some(entry => entry.id === assignment.id && entry.unwrappedAt)) };
   }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localEnrolNext, localUnwrapped, snapshot, unwrapped]);

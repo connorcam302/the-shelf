@@ -5,7 +5,7 @@ import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, dra
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { COMPLETED_PROGRESS, DRAW_SHARE_MINIMUM, REVIEWABLE_PROGRESS, drawShare, type Progress, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
-import type { DrawNotice } from '@/lib/draw-notifications';
+import type { CountdownNotice, DrawNotice } from '@/lib/draw-notifications';
 import { MEDIA_UNITS, mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
 import { withActor, type ActorTransaction } from './database';
 
@@ -244,10 +244,18 @@ export async function markUnwrapped(actorId: string, assignmentId: string): Prom
   });
 }
 
-export async function updateProgress(actorId: string, assignmentId: string, progress: string): Promise<void> {
-  await withActor(actorId, async transaction => {
+/**
+ * Sets the actor's progress on their assignment. If that takes the draw to 65% done (Finished or
+ * Stopped) for the first time, the next draw is scheduled three days on (029) and the countdown
+ * notice is returned for the route to send; otherwise null.
+ */
+export async function updateProgress(actorId: string, assignmentId: string, progress: string): Promise<CountdownNotice | null> {
+  return withActor(actorId, async transaction => {
     const result = await transaction.update(assignments).set({ progress }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
     if (!result.rowCount) throw new ClubDataError('That assignment is unavailable.', 403);
+    const { rows: [{ notice }] } = await transaction.execute<{ notice: CountdownNotice | null }>(
+      sql`SELECT game_shelf_private.check_draw_progress(${assignmentId}) AS notice`);
+    return notice;
   });
 }
 

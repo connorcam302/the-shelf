@@ -49,6 +49,8 @@ export type ClubDraw = {
   createdAt: string;
   /** When the organizer started it. */
   drawnAt: string | null;
+  /** When the next draw of this type starts on its own: set once 65% of this one is done (029). */
+  nextDrawAt: string | null;
   participantIds: string[];
   /**
    * Open draws only: members who were drawn something in the last started draw of this type and

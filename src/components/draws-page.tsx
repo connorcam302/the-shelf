@@ -215,6 +215,21 @@ function NextDrawChoice({ draw }: { draw: DrawView }) {
   </p>;
 }
 
+/** "Saturday 19 December at 14:05", in the reader's own time zone. */
+const formatMoment = (value: string) => new Date(value).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+/** Once 65% of the latest started draw are done, the next one starts on its own three days later (029). */
+function NextDrawCountdown({ draw }: { draw: DrawView }) {
+  const at = draw.started?.nextDrawAt;
+  if (!at) return null;
+  const unit = MEDIA_UNITS[draw.mediaType], noun = NOUN[draw.mediaType];
+  const progress = draw.assignment?.progress;
+  return <p className="draw-hint draw-countdown" role="status">
+    Most of the club has finished, so the next {unit.label.toLowerCase()} draw starts automatically on <time dateTime={at}>{formatMoment(at)}</time>.
+    {progress && !reviewable(progress) ? ` You have until then to finish your ${noun.one}.` : ''}
+  </p>;
+}
+
 /** The member's item from the latest started draw: unwrapped here, then tracked with progress and notes. */
 function YourItem({ draw }: { draw: DrawView }) {
   const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
@@ -417,6 +432,7 @@ export default function DrawsPage() {
     {staleLink && <p className="draw-hint draw-stale">That draw link has expired: the draw has already started or was cancelled.</p>}
 
     <div className="draws-main" key={mediaType}>
+      <NextDrawCountdown draw={draw} />
       <YourItem draw={draw} />
       <ClubReviews draw={draw} />
       {draw.status === 'open'
