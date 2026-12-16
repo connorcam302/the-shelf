@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { sendDrawNotifications } from '@/server/draw-notifications';
+import { sendCountdownNotifications, sendDrawNotifications } from '@/server/draw-notifications';
 import { ORGANIZER_ACTIONS, parseClubAction, type ClubAction } from '@/lib/club-api';
 import { checkRoomDesign } from '@/lib/room-design';
 import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeReview, removeShelfItem, saveReview,
@@ -57,7 +57,12 @@ async function perform(memberId: string, action: ClubAction): Promise<void> {
       }
       break;
     case 'unwrap': await markUnwrapped(memberId, action.assignmentId); break;
-    case 'progress': await updateProgress(memberId, action.assignmentId, action.progress); break;
+    case 'progress': {
+      // Reaching 65% done schedules the next draw (029); tell the club once the response has gone.
+      const countdown = await updateProgress(memberId, action.assignmentId, action.progress);
+      if (countdown) after(() => sendCountdownNotifications(countdown));
+      break;
+    }
     case 'enrol-next': await setEnrolNext(memberId, action.assignmentId, action.enrol); break;
     case 'note': await addPlaythroughNote(memberId, action.assignmentId, action.body); break;
     case 'review': await saveReview(memberId, action.assignmentId, action.review); break;

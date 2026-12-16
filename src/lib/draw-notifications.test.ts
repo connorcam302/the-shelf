@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discordDrawMessage, drawEmail, drawLink, type DrawNotice } from './draw-notifications';
+import { countdownDate, countdownEmail, discordCountdownMessage, discordDrawMessage, drawEmail, drawLink, type CountdownNotice,
+  type DrawNotice } from './draw-notifications';
 
 const notice: DrawNotice = {
   clubName: 'Shelf *Club*', mediaType: 'music',
@@ -37,4 +38,34 @@ test('the email names the media type, not the assignment, and escapes HTML', () 
   assert.match(email.text, /^Hi A&B,/);
   assert.match(email.html, /Hi A&#38;B,/);
   assert.match(email.html, /&#60;Club&#62;/);
+});
+
+const now = new Date('2026-12-16T12:00:00Z');
+const countdown: CountdownNotice = {
+  clubName: 'Shelf Club', mediaType: 'film', nextDrawAt: '2026-12-19T12:00:00Z', finished: 13, total: 20,
+  remaining: [
+    { displayName: 'Alex', email: 'alex@example.test', discordId: '123456789012345678' },
+    { displayName: 'Sam_', email: null, discordId: null },
+  ],
+};
+
+test('the countdown announces the automatic draw and pings only people still going', () => {
+  const message = discordCountdownMessage(countdown, drawLink('https://shelf.example'), now);
+  assert.match(message.content, /13 of 20 people in \*\*Shelf Club\*\* have finished their film/);
+  assert.match(message.content, /next film draw will run automatically in 3 days \(<t:1797681600:F>\)/);
+  assert.match(message.content, /<@123456789012345678> Sam\\_: you have 3 days to finish yours\./);
+  assert.deepEqual(message.allowed_mentions, { parse: [], users: ['123456789012345678'] });
+});
+
+test('the countdown has no reminder line when everyone has finished', () => {
+  const message = discordCountdownMessage({ ...countdown, finished: 20, remaining: [] }, 'https://shelf.example/draws', now);
+  assert.doesNotMatch(message.content, /to finish yours/);
+});
+
+test('the countdown email gives the deadline and the days left', () => {
+  const email = countdownEmail(countdown, countdown.remaining[0], 'https://shelf.example/draws', now);
+  assert.equal(email.subject, '3 days left to finish your film for Shelf Club');
+  assert.match(email.text, /automatically on Saturday 19 December, 12:00 UTC\./);
+  assert.match(email.text, /You have 3 days to finish yours/);
+  assert.equal(countdownDate('2026-12-19T12:00:00Z'), 'Saturday 19 December, 12:00 UTC');
 });

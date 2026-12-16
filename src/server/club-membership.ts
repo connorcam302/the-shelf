@@ -157,6 +157,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
       snapshot.draws = MEDIA_TYPES.flatMap(type => drawRows.filter(draw => draw.mediaType === type)).map((draw): ClubDraw => ({
         id: draw.id, mediaType: draw.mediaType, perMember: draw.perMember, status: draw.status,
         createdAt: draw.createdAt.toISOString(), drawnAt: draw.drawnAt?.toISOString() ?? null,
+        nextDrawAt: draw.status === 'drawn' ? draw.nextDrawAt?.toISOString() ?? null : null,
         participantIds: participantRows.filter(row => row.drawId === draw.id).map(row => row.userId),
         unfinishedIds: [],
         picks: pickRows.filter(row => row.drawId === draw.id).map(toGame),

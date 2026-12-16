@@ -87,6 +87,8 @@ export const draws = gameShelf.table('draws', {
   createdAt: createdAt(),
   /** When the draw was started; the database sets it (012). */
   drawnAt: timestamp('drawn_at', { withTimezone: true }),
+  /** When the next draw of this type runs on its own, set once 65% of this one is done (029). */
+  nextDrawAt: timestamp('next_draw_at', { withTimezone: true }),
 });
 
 export const drawParticipants = gameShelf.table('draw_participants', {
