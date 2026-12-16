@@ -174,6 +174,7 @@ blockquote { margin: 13px 0 0; color: var(--muted); font-size: 12px; line-height
 .submission-form label > span { font-weight: 400; color: var(--muted); }
 input:not([type='checkbox']), textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 11px 10px; background: var(--paper); color: var(--ink); font-size: 12px; }
 input[type='file'] { font-size: 10px; padding: 7px; }
+@media (pointer: coarse) { input:not([type='checkbox'], [type='file']), textarea, select { font-size: 16px; } }
 input::file-selector-button { border: 0; border-radius: 3px; background: var(--sage); color: var(--green); padding: 7px; margin-right: 7px; font-family: inherit; cursor: pointer; }
 textarea { resize: vertical; min-height: 80px; line-height: 1.6; }
 fieldset { border: 0; padding: 0; margin: 0; }
@@ -1237,6 +1238,7 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
 .log-search input::-webkit-search-cancel-button { cursor: pointer; }
 .log-search input:focus-visible, .log-select select:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 .log-search kbd { position: absolute; right: 8px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; font: 10px/14px ui-monospace, monospace; color: var(--muted); pointer-events: none; }
+.log-filters { display: contents; }
 .log-types { display: flex; padding: 2px; border-radius: 99px; background: oklch(91% .015 160); }
 .log-types button { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 0; border-radius: 99px; background: none; font: inherit; font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; }
 .log-types button span { font-size: 10px; opacity: .7; font-variant-numeric: tabular-nums; }
@@ -1286,6 +1288,10 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
   .log-spread { display: none; }
   .log-toolbar { padding: 8px 12px; }
   .log-search { flex-basis: 100%; }
+  /* The filters sit in one row you can swipe along, so the log keeps its height. */
+  .log-filters { display: flex; flex: 1 1 100%; gap: 6px; margin-inline: -12px; padding-inline: 12px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .log-filters::-webkit-scrollbar { display: none; }
+  .log-filters > * { flex-shrink: 0; }
   .log-count { padding-inline: 12px; }
   .log-list { padding: 8px 12px 14px; }
   .log-entry { grid-template-columns: 40px 1fr; gap: 10px; }
@@ -1293,6 +1299,21 @@ canvas[data-explore='true'][data-exploring] { cursor: grabbing !important; }
   .log-side { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; flex-wrap: wrap; }
 }
 .computer-close { position: absolute; left: 50%; top: calc(100% + 38px); transform: translateX(-50%); white-space: nowrap; }
+/* On a phone the screen in the room is a short landscape strip: once there, it grows out of the monitor
+   into a tall screen between the header and Step back, with a bezel so it still reads as the monitor. */
+@media (max-width: 699px) {
+  .computer { transition: opacity .25s var(--ease), width .35s var(--ease), height .35s var(--ease), top .35s var(--ease); }
+  :root[data-computer="arrived"] .computer { top: calc(50dvh + 26px); width: calc(100vw - 24px); height: calc(100dvh - 204px); }
+  :root[data-computer="arrived"] .computer-screen { border-radius: 8px; box-shadow: 0 0 0 5px oklch(20% .01 160), 0 18px 48px oklch(15% .02 160 / .35); }
+  :root[data-computer="arrived"] .computer-close { top: calc(100% + 16px); min-height: 44px; }
+}
+/* Touch: no keyboard to press "/", targets big enough for a thumb, and 16px fields so iOS doesn't zoom in on them. */
+@media (hover: none) { .log-search kbd { display: none; } .log-search input { padding-right: 10px; } }
+@media (pointer: coarse) {
+  .log-search input, .log-select select { height: 36px; font-size: 16px; }
+  .log-types button { height: 32px; padding-inline: 11px; font-size: 13px; }
+  .log-count .text-button { min-height: 32px; }
+}
 @media (prefers-reduced-motion: reduce) { .computer { transition: none; } }
 
 /* Up at the laptop, the place's own buttons step aside. */
