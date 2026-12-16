@@ -6,6 +6,7 @@ import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw
   markUnwrapped, saveRoomDesign, setDrawParticipation, setEnrolNext, updateProgress } from '@/server/club-repository';
 import { finishIntro, getClubSnapshot, getPersonalSnapshot, resetJoinCode } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
+import { storeShelfCover } from '@/server/shelf-covers';
 import { errorResponse, json, readJson, sameOriginJson } from '@/server/member-api';
 
 export const runtime = 'nodejs';
@@ -44,7 +45,12 @@ async function perform(memberId: string, action: ClubAction): Promise<void> {
     case 'create-draw': await createDraw(memberId, action.mediaType); break;
     case 'cancel-draw': await cancelDraw(memberId, action.mediaType); break;
     case 'finish-intro': await finishIntro(memberId); break;
-    case 'add-item': await addShelfItem(memberId, action.item); break;
+    case 'add-item': {
+      // Keep our own copy of a catalogue cover, once the response has gone (031).
+      const item = await addShelfItem(memberId, action.item);
+      after(() => storeShelfCover(memberId, item));
+      break;
+    }
     case 'remove-item': await removeShelfItem(memberId, action.itemId); break;
     case 'join-draw': await setDrawParticipation(memberId, action.mediaType, true); break;
     case 'leave-draw': await setDrawParticipation(memberId, action.mediaType, false); break;

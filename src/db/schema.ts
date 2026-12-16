@@ -72,6 +72,8 @@ export const shelfItems = gameShelf.table('shelf_items', {
   id: id(),
   ownerId: uuid('owner_id').notNull(),
   ...itemColumns(),
+  /** The catalogue URL a stored cover was downloaded from; empty otherwise (031). */
+  coverSource: text('cover_source').notNull().default(''),
 });
 
 /** A draw for one media type. Organizers create and start them whenever they like (012); older ones belong to a round (008). */

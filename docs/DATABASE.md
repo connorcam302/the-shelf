@@ -210,6 +210,16 @@ MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@databa
 
 It records each such image for its shelf item's or communal-shelf pick's club, attributed to the owner, and links it, including in past draws. It lists items whose image file is missing. Re-running it is safe.
 
+### Catalogue covers added before 031
+
+Since 031 the app keeps its own copy of covers chosen from IGDB, TMDB or the Cover Art Archive (see [Stored catalogue covers](#stored-catalogue-covers)). Covers already on shelves still load from those sites until stored. Run this once after deploying, in the `app` container, passing the owner URL to that command only:
+
+```sh
+MIGRATION_DATABASE_URL="postgresql://game_shelf_owner:<POSTGRES_PASSWORD>@database:5432/game_shelf" bun run db:store-covers
+```
+
+Add `--dry-run` to count the covers first. It downloads each distinct cover once, three at a time, stores it, records it for each owner (or communal-shelf contributor) using it, and links their items and picks. Covers that fail to download keep their catalogue URL and are listed; re-running retries only those.
+
 ## Artwork storage
 
 Members' cover art is uploaded to the app server and stored on a local volume. There is no hosted storage service.
@@ -218,7 +228,18 @@ Members' cover art is uploaded to the app server and stored on a local volume. T
 - **Processing:** [`sharp`](https://sharp.pixelplumbing.com/) auto-orients the image and re-encodes three WebP variants, `display` (up to 1200 px), `shelf` (512 px, for 3D textures) and `thumb` (160 px). Aspect ratios are preserved and images are never enlarged. Re-encoding drops EXIF (including GPS), XMP, ICC and comments, and the original upload is not kept. Decoding is capped at 25 megapixels; each upload decodes once, and at most two uploads are processed at a time.
 - **Layout:** `ARTWORK_STORAGE_DIR/<key[0:2]>/<key>/<variant>.webp`. The key is the SHA-256 of the processing version and the original bytes, so identical uploads share files and files never change. Variants are staged and renamed into place together.
 - **Serving:** `GET /api/artwork/<key>/<variant>.webp` requires a verified session and responds with `Cache-Control: private, max-age=31536000, immutable`, an `ETag` and `Cross-Origin-Resource-Policy: same-origin`. Errors are `no-store`. Images are same-origin, so the CSP `img-src 'self'` already allows them.
+- **Stored catalogue covers:** see [below](#stored-catalogue-covers).
 - **Records:** `005_artwork_assets.sql` adds `game_shelf.artwork_assets` and `nominations.artwork_asset_id`. Members may record and read assets for their own clubs only; the runtime role cannot update or delete them. A composite foreign key keeps a nomination's artwork in the same club. Since 008, `shelf_items` and `draw_picks` carry the same link and foreign key.
+
+### Stored catalogue covers
+
+Covers chosen from IGDB, TMDB or the Cover Art Archive are stored like uploads (031), because loading them from those sites was slow: each Cover Art Archive cover redirects twice before the image arrives, and the redirects can't be cached, so an album shelf took about two seconds on a first visit and over half a second on every return.
+
+- **When:** after `add-item` responds, `storeShelfCover` (`src/server/shelf-covers.ts`) downloads the cover in an `after()` callback, so adding never waits on a catalogue. `next start` runs pending callbacks before a graceful shutdown.
+- **Download:** `fetchRemoteCover` (`src/lib/remote-cover.ts`) accepts only the catalogue URL shapes the app offers, follows redirects itself and checks each hop is HTTPS on `images.igdb.com`, `image.tmdb.org`, `coverartarchive.org`, `archive.org` or a subdomain of `archive.org`, gives up after 4 redirects or 20 seconds, reads at most 2 MB, and requires a JPEG, PNG or WebP signature. The image then goes through the same processing as an upload.
+- **Records:** the image is recorded as an artwork asset of the shelf's owner, so the usual visibility rules apply. `linkStoredCover` points the item at it and sets `cover` to the display variant, but only if the item still has that catalogue cover. `shelf_items.cover_source` keeps the catalogue URL, for attribution and so a lost copy can be downloaded again. Uploading a cover clears it.
+- **Failures:** a cover that can't be downloaded stays on its catalogue URL, which still works. `bun run db:store-covers` retries it. The CSP still allows the catalogue hosts, for search results and covers not yet stored.
+- **Communal shelves:** picks copied before the cover was stored keep the catalogue URL until the next re-selection or the backfill.
 
 ### Configuration
 

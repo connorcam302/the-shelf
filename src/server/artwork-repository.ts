@@ -61,6 +61,24 @@ export async function isArtworkPublic(storageKey: string): Promise<boolean> {
 }
 
 /**
+ * Swap a catalogue cover on the actor's own shelf item for the server's stored copy of it, recorded
+ * as the actor's artwork. `stored` must come from the artwork store's save() for bytes the server
+ * downloaded from `source` itself, never from a request. Nothing changes if the item is gone or its
+ * cover is no longer `source`. Returns whether the item changed. Communal shelves keep the cover they copied.
+ */
+export async function linkStoredCover(actorId: string, itemId: string, source: string, stored: StoredArtwork): Promise<boolean> {
+  return withActor(actorId, async transaction => {
+    const [item] = await transaction.select({ id: shelfItems.id }).from(shelfItems)
+      .where(and(eq(shelfItems.id, itemId), eq(shelfItems.ownerId, actorId), eq(shelfItems.cover, source)));
+    if (!item) return false;
+    const asset = await insertAsset(transaction, actorId, stored);
+    const updated = await transaction.update(shelfItems).set({ artworkAssetId: asset.id, cover: asset.urls.display, coverSource: source })
+      .where(and(eq(shelfItems.id, itemId), eq(shelfItems.ownerId, actorId), eq(shelfItems.cover, source))).returning({ id: shelfItems.id });
+    return updated.length > 0;
+  });
+}
+
+/**
  * Point an item on the actor's own shelf at a recorded asset (or clear it with null).
  * `cover` is kept in step with the display URL so existing readers keep working. Communal
  * shelves keep the cover they copied.
@@ -74,7 +92,7 @@ export async function setShelfItemArtwork(actorId: string, itemId: string, asset
       cover = artworkUrls(asset.storageKey).display;
     }
     // Row-level security hides other people's assets unless they share a club; only the owner's item changes.
-    const updated = await transaction.update(shelfItems).set({ artworkAssetId: assetId, cover })
+    const updated = await transaction.update(shelfItems).set({ artworkAssetId: assetId, cover, coverSource: '' })
       .where(and(eq(shelfItems.id, itemId), eq(shelfItems.ownerId, actorId))).returning({ id: shelfItems.id });
     if (!updated.length) throw new ClubDataError('This item is unavailable.', 404);
   });
