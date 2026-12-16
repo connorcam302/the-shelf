@@ -494,7 +494,17 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .room-shell .notification-body { animation: notice-in .2s ease-out; }
 @keyframes notice-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .room-shell .notification-body { animation: none; } }
-.room-shell .room-panel.draws-panel.is-revealing { left: 28px; right: auto; width: 360px; }
+/* Beside a presented case the panel sits on the left; keep this width in step with REVEAL_PANEL_INSET in room-world.tsx. */
+.room-shell .room-panel.draws-panel.is-revealing { left: 28px; right: auto; width: 440px; padding: 22px 24px; }
+@media (min-width: 701px) {
+  .room-shell .room-panel.draws-panel .draw-choices { width: 100%; flex-wrap: nowrap; margin: 4px 0 20px; }
+  .room-shell .room-panel.draws-panel .draw-choices button { flex: 1; justify-content: center; gap: 6px; padding-inline: 8px; }
+}
+/* Once unwrapped, the item card below names it, so the reveal keeps only its controls. */
+.room-shell .room-panel .monthly-reveal[data-reveal-phase="complete"] { margin: 0 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.room-shell .room-panel .monthly-reveal[data-reveal-phase="complete"] > h3 { display: none; }
+.room-shell .room-panel .monthly-reveal[data-reveal-phase="complete"] .monthly-reveal-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.room-shell .room-panel .monthly-reveal[data-reveal-phase="complete"] .monthly-reveal-controls { margin-top: 0; }
 .room-shell .monthly-reveal .draw-room { display: none; }
 /* While the cases are being pulled out, the panel steps aside so the whole shelf shows; only
    Skip stays, floating over the room. The panel comes back once the reveal is done. The status
@@ -890,7 +900,7 @@ p.search-credit { display: block; margin: 8px 0 0; line-height: 1.5; }
 .draw-choices button { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; }
 .draw-choices button[aria-pressed='true'] { background: var(--sage); color: var(--green); font-weight: 600; }
 .draw-choices button:hover:not([aria-pressed='true']) { background: var(--paper); color: var(--ink); }
-.draw-choice-state { font-size: 10px; font-weight: 500; padding: 2px 7px; border-radius: 99px; background: var(--paper); border: 1px solid var(--line); color: var(--ink); }
+.draw-choice-state { white-space: nowrap; font-size: 10px; font-weight: 500; padding: 2px 7px; border-radius: 99px; background: var(--paper); border: 1px solid var(--line); color: var(--ink); }
 .draw-card { padding: 22px 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .draw-card.is-invited { border-color: var(--green); box-shadow: 0 0 0 3px var(--sage); }
 .draw-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

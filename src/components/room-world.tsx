@@ -8,6 +8,8 @@ import type { DrawnCase, ShelfProps } from './shelf-scene';
 
 /** Stepping out through the doorway: the room pushes in and dims to the wall colour. */
 const LEAVE_MS = 320;
+/** Room kept clear on the left for the draws panel beside a presented case: its 440px width plus 28px either side (.is-revealing). */
+const REVEAL_PANEL_INSET = 496;
 /** The longest the veil waits for the next room's cases before lifting onto its loader. */
 const ARRIVAL_TIMEOUT_MS = 1600;
 type Passage = 'here' | 'leaving' | 'arriving';
@@ -114,7 +116,7 @@ export default function RoomWorld() {
   const readingBack = !!scenePresentation?.inspectedId && scenePresentation.face === 'back';
   const inspectionInsets = useMemo<readonly [number, number, number, number]>(() => mobile
     ? [128, 12, scenePresentation ? (readingBack ? 160 : 330) : 148, 12]
-    : [162, 28, 148, scenePresentation ? 416 : 28], [mobile, !!scenePresentation, readingBack]);
+    : [162, 28, 148, scenePresentation ? REVEAL_PANEL_INSET : 28], [mobile, !!scenePresentation, readingBack]);
 
   const live: ShelfProps = { labels, design: roomDesign, inspectionInsets, ...(scenePresentation ?? {
     // Your own room shows every shelf you've added; in someone else's, only the ones with something on them.
