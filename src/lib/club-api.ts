@@ -6,6 +6,8 @@ import { MEDIA_TYPES, type MediaType } from './media';
 
 export const PROGRESS_STATES = ['Not started', 'Playing', 'Finished', 'Stopped'] as const;
 export type Progress = typeof PROGRESS_STATES[number];
+/** Progress that completes a draw: needed to be in the next draw of its type (migration 030). */
+export const COMPLETED_PROGRESS: readonly Progress[] = ['Finished', 'Stopped'];
 /** Progress that lets a member rate and review their item (enforced by migration 024). */
 export const REVIEWABLE_PROGRESS: readonly Progress[] = ['Finished', 'Stopped'];
 /** Ratings run from one to five stars, in half stars. */
@@ -48,6 +50,11 @@ export type ClubDraw = {
   /** When the organizer started it. */
   drawnAt: string | null;
   participantIds: string[];
+  /**
+   * Open draws only: members who were drawn something in the last started draw of this type and
+   * haven't completed it (finished or stopped). They can't join, and are left out when it starts (030).
+   */
+  unfinishedIds: string[];
   /** The communal shelf, in shelf order. contributorId is the member it came from. */
   picks: Game[];
 };
@@ -61,6 +68,8 @@ export type ClubAssignment = {
   notes: { id: string; body: string; spoiler: boolean }[];
   /** This draw can still be swapped: no later draw of its type has started. */
   canSwap: boolean;
+  /** Once it's completed, whether the member asked to be put in the next draw of its type; null until they answer (030). */
+  enrolNext: boolean | null;
 };
 
 /** A member's rating and review of what they were drawn, which the whole club can read (024). */
@@ -148,6 +157,8 @@ export type ClubAction =
   /** The recipient has unwrapped what they were drawn: from now on the club can see it. */
   | { action: 'unwrap'; assignmentId: string }
   | { action: 'progress'; assignmentId: string; progress: Progress }
+  /** Once it's completed: put (or don't put) the recipient in the next draw of its type (030). */
+  | { action: 'enrol-next'; assignmentId: string; enrol: boolean }
   | { action: 'note'; assignmentId: string; body: string }
   | { action: 'review'; assignmentId: string; review: ReviewInput }
   | { action: 'remove-review'; assignmentId: string }
@@ -238,6 +249,11 @@ export function parseClubAction(value: unknown): ClubAction | string {
       const id = assignmentId(value);
       if (!id) return 'That assignment is unavailable.';
       return PROGRESS_STATES.includes(value.progress as Progress) ? { action: 'progress', assignmentId: id, progress: value.progress as Progress } : 'Choose a progress status.';
+    }
+    case 'enrol-next': {
+      const id = assignmentId(value);
+      if (!id) return 'That assignment is unavailable.';
+      return typeof value.enrol === 'boolean' ? { action: 'enrol-next', assignmentId: id, enrol: value.enrol } : 'Choose whether to be in the next draw.';
     }
     case 'note': {
       const id = assignmentId(value);

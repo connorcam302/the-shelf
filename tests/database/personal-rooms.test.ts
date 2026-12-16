@@ -8,7 +8,7 @@ import { drawPicks, draws, reviews, rooms, shelfItems } from '../../src/db/schem
 import { migrate } from '../../scripts/database/migrate.mjs';
 import { closeDatabase, withActor } from '../../src/server/database';
 import { addPlaythroughNote, addShelfItem, cancelDraw, createDraw, drawType, rejectAssignment, removeReview, removeShelfItem, saveReview, saveRoomDesign,
-  setDrawParticipation, updateProgress } from '../../src/server/club-repository';
+  setDrawParticipation, setEnrolNext, updateProgress } from '../../src/server/club-repository';
 import { getClubSnapshot } from '../../src/server/club-membership';
 import { DEFAULT_ROOM_DESIGN } from '../../src/lib/room-design';
 import type { MediaType } from '../../src/lib/media';
@@ -239,26 +239,46 @@ test('personal shelves, fair communal shelves, per-type draws and swaps', async 
       await assert.rejects(cancelDraw(bob, 'music'), /Only this club/);
       await cancelDraw(alice, 'music');
       await assert.rejects(setDrawParticipation(bob, 'music', true), /no open music draw/);
-      // Alice is down to one game, below this minimum, so she isn't carried over; the others are.
+      // Only people who finished or stopped what they got in the last game draw can be in the next
+      // one, and only those who said yes are put in it (030). Carol finishes and says yes, Dana stops
+      // and says no, Bob is still playing. Alice finishes and says yes, but is down to one game, below this minimum.
+      const gameAssignment = async (member: string) => (await owner.query<{ id: string }>(
+        'SELECT id FROM game_shelf.assignments WHERE draw_id = $1 AND recipient_id = $2', [drawIds.game, member])).rows[0].id;
+      await assert.rejects(setEnrolNext(carol, await gameAssignment(carol), true), /Mark it finished or stopped first/);
+      for (const member of [alice, carol]) await updateProgress(member, await gameAssignment(member), 'Finished');
+      await updateProgress(dana, await gameAssignment(dana), 'Stopped');
+      await updateProgress(bob, await gameAssignment(bob), 'Playing');
+      for (const member of [alice, carol]) await setEnrolNext(member, await gameAssignment(member), true);
+      await setEnrolNext(dana, await gameAssignment(dana), false);
+      await assert.rejects(setEnrolNext(bob, await gameAssignment(carol), true), /unavailable/);
       await owner.query('UPDATE game_shelf.clubs SET min_shelf_items = 2 WHERE id = $1', [club]);
       const next = await createDraw(alice, 'game');
       await owner.query('UPDATE game_shelf.clubs SET min_shelf_items = 1 WHERE id = $1', [club]);
-      let snapshot = await getClubSnapshot(bob);
+      const snapshot = await getClubSnapshot(bob);
       const carried = snapshot.draws.find(draw => draw.id === next.id)!;
-      assert.deepEqual([...carried.participantIds].sort(), [bob, carol, dana].sort(), 'the last game draw’s eligible people start in the new one');
-      assert.equal(carried.picks.length, 15, 'and the communal shelf is filled for them, five each');
+      assert.deepEqual(carried.participantIds, [carol], 'only finishers who asked to stay in start in the new one');
+      assert.deepEqual(carried.unfinishedIds, [bob], 'and the club can see who hasn’t finished');
+      assert.equal(carried.picks.length, 5, 'and the communal shelf is filled for them');
       await assert.rejects(withActor(bob, tx => tx.execute(sql`SELECT game_shelf_private.carry_over_participants(${next.id})`)), /Only this club/);
-      await setDrawParticipation(bob, 'game', false);
+      await assert.rejects(setDrawParticipation(bob, 'game', true), /as finished or stopped to join this draw/);
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`INSERT INTO game_shelf.draw_participants (draw_id, club_id, user_id) VALUES (${next.id}, ${club}, ${bob})`)), /Finish or stop what you were drawn/);
+      await assert.rejects(withActor(bob, tx => tx.execute(sql`SELECT game_shelf_private.remove_unfinished_participants(${next.id})`)), /Only this club/);
       assert.deepEqual(snapshot.draws.filter(draw => draw.mediaType === 'game').map(draw => [draw.id, draw.status, draw.perMember]),
         [[next.id, 'open', 5], [drawIds.game, 'drawn', 5]], 'the started draw stays visible');
       assert.ok(snapshot.assignments.find(entry => entry.drawId === drawIds.game)?.canSwap, 'swaps stay open until the next draw starts');
-      for (const member of [carol, dana]) await setDrawParticipation(member, 'game', true);
+      // Stopping counts too, and saying yes while the next draw is open puts you in it straight away.
+      await setEnrolNext(dana, await gameAssignment(dana), true);
+      assert.deepEqual([...(await getClubSnapshot(bob)).draws.find(draw => draw.id === next.id)!.participantIds].sort(), [carol, dana].sort());
+      // Alice joins herself, then goes back to playing: starting the draw leaves her out.
+      await setDrawParticipation(alice, 'game', true);
+      await updateProgress(alice, await gameAssignment(alice), 'Playing');
       await drawType(alice, 'game');
+      const recipients = await owner.query<{ id: string }>('SELECT recipient_id AS id FROM game_shelf.assignments WHERE draw_id = $1', [next.id]);
+      assert.deepEqual(recipients.rows.map(row => row.id).sort(), [carol, dana].sort(), 'only people who finished or stopped are drawn something');
       const statuses = (await owner.query('SELECT id, status FROM game_shelf.draws WHERE club_id = $1', [club])).rows;
       const status = (id: string) => statuses.find(row => row.id === id)?.status;
       assert.deepEqual([status(drawIds.game), status(next.id), status(drawIds.film), status(drawIds.music)], ['archived', 'drawn', 'drawn', 'skipped']);
-      snapshot = await getClubSnapshot(bob);
-      assert.deepEqual(snapshot.draws.map(draw => draw.id).sort(), [next.id, drawIds.film].sort(), 'only the latest started draw of each type is shown');
+      assert.deepEqual((await getClubSnapshot(bob)).draws.map(draw => draw.id).sort(), [next.id, drawIds.film].sort(), 'only the latest started draw of each type is shown');
       await assert.rejects(withActor(alice, tx => tx.update(draws).set({ status: 'open' }).where(eq(draws.id, next.id))), /cannot be reopened/);
     });
 

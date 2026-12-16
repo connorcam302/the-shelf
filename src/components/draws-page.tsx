@@ -7,7 +7,7 @@ import { MonthlyReveal } from './monthly-reveal';
 import Cover from './cover';
 import { RoomPresentation } from './club-scene';
 import { useClub, type DrawReview, type DrawView } from './club-provider';
-import { DRAW_SHARE_MAXIMUM, DRAW_SHARE_MINIMUM, PROGRESS_STATES, RATING_MAX, RATING_MIN, REVIEWABLE_PROGRESS, REVIEW_MAX_LENGTH, drawJoinLink, parseJoinParam, type Progress } from '@/lib/club-api';
+import { DRAW_SHARE_MAXIMUM, DRAW_SHARE_MINIMUM, COMPLETED_PROGRESS, PROGRESS_STATES, RATING_MAX, RATING_MIN, REVIEWABLE_PROGRESS, REVIEW_MAX_LENGTH, drawJoinLink, parseJoinParam, type Progress } from '@/lib/club-api';
 import { MEDIA_TYPES, MEDIA_UNITS, mediaDuration, mediaTypeOf, type MediaType } from '@/lib/media';
 import { baseShare } from '@/lib/communal-shelf';
 import type { Game } from '@/lib/club';
@@ -183,6 +183,38 @@ function ClubReviews({ draw }: { draw: DrawView }) {
   </section>;
 }
 
+/**
+ * Once the member has finished or stopped their item: whether to put them in the next draw of its
+ * type (030). Only people who completed the last one can be in it, and a new draw starts with those who said yes. If the
+ * next draw is already open, yes puts them in now.
+ */
+function NextDrawChoice({ draw }: { draw: DrawView }) {
+  const { setEnrolNext, busy, setMessage, meId } = useClub();
+  const assignment = draw.assignment!;
+  const unit = MEDIA_UNITS[draw.mediaType].label.toLowerCase();
+  const open = draw.status === 'open';
+  // Already in the open draw: nothing to ask.
+  if (open && draw.participantIds.includes(meId)) return null;
+  async function choose(enrol: boolean) {
+    if (!await setEnrolNext(enrol, draw.mediaType)) return;
+    setMessage(!enrol ? `You won’t be put in the next ${unit} draw. You can still join it yourself.`
+      : open ? `You’re in the ${unit} draw.` : `You’ll be put in the next ${unit} draw when it opens.`);
+  }
+  if (assignment.enrolNext === null) return <section className="your-review next-draw-choice" aria-labelledby={`next-draw-${draw.mediaType}`}>
+    <h4 id={`next-draw-${draw.mediaType}`}>Want to be in the next {unit} draw?</h4>
+    <p className="your-review-hint">{open ? `There’s one open now. Say yes and you’re in.` : `Say yes and you’ll be put in as soon as it opens.`} You can leave before it starts.</p>
+    <div className="draw-actions">
+      <button type="button" className="button primary" disabled={busy} onClick={() => void choose(true)}>Yes, put me in</button>
+      <button type="button" className="text-button" disabled={busy} onClick={() => void choose(false)}>Not this time</button>
+    </div>
+  </section>;
+  return <p className="draw-hint next-draw-choice">
+    {assignment.enrolNext ? `You’ll be put in the next ${unit} draw when it opens. ` : `You won’t be put in the next ${unit} draw automatically. `}
+    <button type="button" className="text-button" disabled={busy} onClick={() => void choose(!assignment.enrolNext)}>
+      {assignment.enrolNext ? 'Leave me out' : open ? 'Join it now' : 'Put me in'}</button>
+  </p>;
+}
+
 /** The member's item from the latest started draw: unwrapped here, then tracked with progress and notes. */
 function YourItem({ draw }: { draw: DrawView }) {
   const { preview, members, meId, reveal: unwrap, setProgress, addNote, setSelectedId, changeMediaType, setShowForm, setMessage, busy, webgl, reducedMotion, roomOwnerId, openPanel, unwrapOnArrival, setUnwrapOnArrival } = useClub();
@@ -249,6 +281,7 @@ function YourItem({ draw }: { draw: DrawView }) {
           <input type="radio" name={`progress-${type}`} value={status} checked={assignment.progress === status} onChange={() => void chooseProgress(status)} />
           {assignment.progress === status && <Check size={14} aria-hidden="true" />}{progressLabel(type, status)}</label>)}</div>
       </fieldset>
+      {COMPLETED_PROGRESS.includes(assignment.progress as Progress) && <NextDrawChoice draw={draw} />}
       {(reviewable(assignment.progress) || assignment.review) && <YourReview key={`${assignment.id}-${item.id}`} draw={draw} item={item} contributor={contributor} focusOnOpen={focusReview} />}
       <details className="draw-notes" open={assignment.notes.length > 0 || undefined}><summary>Private notes{assignment.notes.length ? ` (${assignment.notes.length})` : ''}</summary>
         <p>{preview ? 'Preview notes stay on this device.' : 'Only you can see these.'} Jot things down as you go; your review is what the club sees.</p>
@@ -298,7 +331,10 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const type = draw.mediaType, noun = NOUN[type], unit = MEDIA_UNITS[type];
   const joined = draw.participantIds.includes(meId);
+  /** Hasn't finished what they were drawn last time, so can't join (030). */
+  const unfinished = draw.unfinishedIds.includes(meId);
   const participants = members.filter(member => draw.participantIds.includes(member.id));
+  const leftOut = participants.filter(member => draw.unfinishedIds.includes(member.id));
   const ownCount = shelves.filter(item => item.contributorId === meId && mediaTypeOf(item) === type).length;
   const canStart = (preview ? joined : isOrganizer) && participants.length >= 2;
   const shortMembers = participants.filter(member => baseShare(shelves.filter(item => item.contributorId === member.id && mediaTypeOf(item) === type).length, draw.perMember) < draw.perMember);
@@ -323,7 +359,7 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
     </div>
 
     <div className="draw-actions">
-      <button className={`button ${joined ? 'secondary' : 'primary'}`} disabled={busy || (!joined && ownCount < minShelfItems)} onClick={() => void toggleJoin()}>
+      <button className={`button ${joined ? 'secondary' : 'primary'}`} disabled={busy || (!joined && (ownCount < minShelfItems || unfinished))} onClick={() => void toggleJoin()}>
         {joined ? 'Leave the draw' : 'Join the draw'}</button>
       {(preview || isOrganizer) && (confirmStart
         ? <span className="draw-confirm">Start now? Joining closes and everyone gets their {noun.one}.
@@ -331,9 +367,11 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
           <button type="button" className="text-button" onClick={() => setConfirmStart(false)}>Not yet</button></span>
         : <button className="button primary" disabled={!canStart || busy} onClick={() => setConfirmStart(true)}>Start the draw…</button>)}
     </div>
-    {!joined && ownCount < minShelfItems && <p className="draw-hint">Put {minShelfItems - ownCount} more {minShelfItems - ownCount === 1 ? noun.one : noun.many} on your shelf in <Link href={myRoomHref}>your room</Link> to join.</p>}
+    {!joined && unfinished && <p className="draw-hint">Only people who finished or stopped what they got in the last {unit.label.toLowerCase()} draw can be in this one. Mark your {noun.one} as {progressLabel(type, 'Finished').toLowerCase()} or stopped above to join.</p>}
+    {!joined && !unfinished && ownCount < minShelfItems && <p className="draw-hint">Put {minShelfItems - ownCount} more {minShelfItems - ownCount === 1 ? noun.one : noun.many} on your shelf in <Link href={myRoomHref}>your room</Link> to join.</p>}
     {participants.length < 2 && <p className="draw-hint">It can start once two people are in.</p>}
-    {joined && !isOrganizer && <p className="draw-hint">The organizer starts it when everyone’s in. You’ll see your {noun.one} next time you visit. You’ll stay in for the next {unit.label.toLowerCase()} draw too, unless you leave.</p>}
+    {joined && !isOrganizer && <p className="draw-hint">The organizer starts it when everyone’s in. You’ll see your {noun.one} next time you visit. Once you’ve finished or stopped your {noun.one}, you can choose to stay in for the next one.</p>}
+    {leftOut.length > 0 && <p className="draw-hint">Still going with the last {unit.label.toLowerCase()} draw: {leftOut.map(member => member.id === meId ? 'you' : member.name).join(', ')}. Anyone who hasn’t finished or stopped theirs by the time it starts sits this one out.</p>}
     {shortMembers.length > 0 && <p className="draw-hint">{shortMembers.map(member => member.id === meId ? 'You have' : `${member.name} has`).join(', ')} fewer than {draw.perMember}, so the rest is shared out among the others.</p>}
 
     {!preview && draw.openId && <CopyLink drawId={draw.openId} />}
@@ -350,7 +388,7 @@ function NewDraw({ type }: { type: MediaType }) {
     if (await createDraw(type)) setMessage(preview ? 'A new preview draw is open.' : `The ${unit.label.toLowerCase()} draw is open. Copy its link and share it with everyone.`);
   }}>
     <h3>New {unit.label.toLowerCase()} draw</h3>
-    <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone from the last {unit.label.toLowerCase()} draw is already in, and can leave before it starts. Everyone in puts one {noun.one} from their shelf for each person in the draw, at least {DRAW_SHARE_MINIMUM} and at most {DRAW_SHARE_MAXIMUM}, then gets {noun.a} from someone else’s shelf.</p>
+    <p className="draw-summary">Open a draw, share its link, and start it whenever everyone’s in. Everyone who finished or stopped what they got in the last {unit.label.toLowerCase()} draw and asked to stay in is already in, and can leave before it starts. Anyone still going sits this one out. Everyone in puts one {noun.one} from their shelf for each person in the draw, at least {DRAW_SHARE_MINIMUM} and at most {DRAW_SHARE_MAXIMUM}, then gets {noun.a} from someone else’s shelf.</p>
     <div className="draw-actions">
       <button className="button primary" disabled={busy}>Open a draw</button>
     </div>

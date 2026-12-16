@@ -4,7 +4,7 @@ import { and, asc, desc, DrizzleQueryError, eq, inArray, isNotNull, ne, or, sql 
 import { assignments, clubJoinCodes, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes, reviews, rooms,
   shelfItems, users, wrappedDraws } from '@/db/schema';
 import type { Game, Member } from '@/lib/club';
-import type { ClubAssignment, ClubDraw, ClubDrawn, ClubReview, ClubSnapshot, ClubWrapped, PublicRoom } from '@/lib/club-api';
+import { COMPLETED_PROGRESS, type ClubAssignment, type ClubDraw, type ClubDrawn, type ClubReview, type ClubSnapshot, type ClubWrapped, type PublicRoom } from '@/lib/club-api';
 import { MEDIA_TYPES, MIN_SHELF_ITEMS } from '@/lib/media';
 import { assertRuntimeRole, getDatabase, withActor, type ActorTransaction } from './database';
 import { ClubDataError, toGame } from './club-repository';
@@ -158,11 +158,22 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         id: draw.id, mediaType: draw.mediaType, perMember: draw.perMember, status: draw.status,
         createdAt: draw.createdAt.toISOString(), drawnAt: draw.drawnAt?.toISOString() ?? null,
         participantIds: participantRows.filter(row => row.drawId === draw.id).map(row => row.userId),
+        unfinishedIds: [],
         picks: pickRows.filter(row => row.drawId === draw.id).map(toGame),
       }));
       const startedIds = drawRows.filter(draw => draw.status !== 'open').map(draw => draw.id);
+      // Who completed (finished or stopped) the latest started draws. Tracking progress unwraps an assignment, so RLS shows them all (026).
+      const finishedRows = startedIds.length ? await transaction.select({ drawId: assignments.drawId, recipientId: assignments.recipientId })
+        .from(assignments).where(and(inArray(assignments.drawId, startedIds), inArray(assignments.progress, [...COMPLETED_PROGRESS]))) : [];
+      for (const open of snapshot.draws.filter(draw => draw.status === 'open')) {
+        const started = snapshot.draws.find(draw => draw.mediaType === open.mediaType && draw.status !== 'open');
+        if (!started) continue;
+        // Everyone in a started draw was drawn something.
+        open.unfinishedIds = started.participantIds.filter(id => !finishedRows.some(row => row.drawId === started.id && row.recipientId === id));
+      }
       const mine = startedIds.length ? await transaction.select({
         id: assignments.id, drawId: assignments.drawId, pickId: assignments.pickId, contributorId: assignments.contributorId, progress: assignments.progress,
+        enrolNext: assignments.enrolNext,
       }).from(assignments).where(and(inArray(assignments.drawId, startedIds), eq(assignments.recipientId, actorId))) : [];
       const notes = mine.length ? await transaction.select({ assignmentId: playthroughNotes.assignmentId, pickId: playthroughNotes.pickId,
         id: playthroughNotes.id, body: playthroughNotes.body, spoiler: playthroughNotes.spoiler })
@@ -171,7 +182,7 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
       snapshot.assignments = mine.map((row): ClubAssignment => {
         const draw = drawRows.find(entry => entry.id === row.drawId)!;
         return { id: row.id, drawId: row.drawId, mediaType: draw.mediaType, gameId: row.pickId, contributorId: row.contributorId,
-          progress: row.progress, canSwap: draw.status === 'drawn',
+          progress: row.progress, canSwap: draw.status === 'drawn', enrolNext: row.enrolNext,
           // Notes about an item swapped away stay with that item, out of the current assignment.
           notes: notes.filter(note => note.assignmentId === row.id && note.pickId === row.pickId).map(({ id, body, spoiler }) => ({ id, body, spoiler })) };
       });

@@ -312,7 +312,7 @@ Rooms, shelves and uploaded artwork belong to people, not clubs, so one person k
 - **Existing data.** Draws already run keep their assignments, with `drawn_at` taken from their round's reveal time (never later than the migration). Only the newest open draw of each type stays open.
 - **Admin desk.** `admin_create_round` still opens three draws at once; it now refuses while any draw is open instead of waiting for a deadline.
 
-`013_carry_over_participants.sql` starts each new draw with everyone from the club's previous draw of the same type who is still a member and whose shelf meets the minimum (`carry_over_participants`, organizer-only, called by `createDraw()`). They can leave before it starts.
+`013_carry_over_participants.sql` starts each new draw with everyone from the club's previous draw of the same type who is still a member and whose shelf meets the minimum (`carry_over_participants`, organizer-only, called by `createDraw()`). They can leave before it starts. Since 030, only people who finished or stopped what they got in that draw and asked to stay in are carried over (see below).
 
 `014_share_from_participants.sql` removes the organizer's share setting. Each person puts in one item per person in the draw, at least five and at most 40 (`drawShare()` in `src/lib/club-api.ts`). `replace_draw_picks` works it out from the participant count on every re-selection and stores it in `draws.per_member`; the runtime can no longer update that column.
 
@@ -335,6 +335,16 @@ When an organizer runs a draw (from **Draws** or the admin desk), everyone in it
 Admins set Discord user IDs from **/admin → People & access**: open a member and fill in **Discord user ID**. (In Discord, turn on *Settings → Advanced → Developer Mode*, then right-click the person and choose **Copy User ID**.)
 
 `023_draw_notifications.sql` stores the IDs in `game_shelf_private.discord_accounts`, which the runtime can't read or write directly. `admin_set_discord(session_token, member, id)` sets or clears one (admins only), and `admin_snapshot` now includes each member's `discordId`. `draw_notice(draw)` returns the club name, media type and each participant's name, verified email and Discord ID. Only the club's organizer can call it, and only for a draw that has run. `drawType()` calls it in the draw's own transaction. The routes then send the messages with Next.js `after()` once the response has gone (`src/server/draw-notifications.ts`). A failed send is logged without addresses or IDs and never affects the saved draw.
+
+## Completing to stay in (030)
+
+`030_finish_to_stay_in.sql` makes completing what you were drawn the price of the next draw. Someone who was drawn something in the latest started draw of a type can't be in the next draw of that type until they've marked it **Finished** or **Stopped** (`COMPLETED_PROGRESS` in `src/lib/club-api.ts`). People who weren't in that draw can join as before, so sitting one out lasts a single draw.
+
+- **Joining.** `guard_draw_participant` refuses the insert (`unfinished_previous(draw, member)`, which looks at `previous_started_draw(draw)`). `setDrawParticipation()` asks the same function first, for a clear message.
+- **Staying in.** When a member marks their item finished or stopped, the draws panel asks whether to put them in the next draw of that type. The answer is stored on the assignment as `assignments.enrol_next` (null until answered); the runtime may update that column on the recipient's own assignment. The member API's `enrol-next` action uses `setEnrolNext()`. Saying yes while the next draw is already open puts them in it straight away.
+- **Carry-over.** `carry_over_participants` now starts a new draw with only the people from the latest started draw of its type who finished or stopped it and said yes, are still members, and whose shelf meets the minimum.
+- **Starting.** `drawType()` calls `remove_unfinished_participants(draw)` (organizer only, open draws only) before it assigns anything, then re-selects the communal shelf. This catches people who joined before 030 or changed their progress back after joining.
+- **Snapshot.** Each open draw's `unfinishedIds` lists who from the previous draw hasn't finished or stopped. Tracking progress unwraps an assignment (026), so row-level security already shows the club every completed one. Each of the member's own assignments carries `enrolNext`.
 
 ## Ratings and reviews (024)
 

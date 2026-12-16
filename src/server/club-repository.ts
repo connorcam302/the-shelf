@@ -3,10 +3,10 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
   recentPairings, reviews, rooms, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
-import { DRAW_SHARE_MINIMUM, REVIEWABLE_PROGRESS, drawShare, type Progress, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
+import { COMPLETED_PROGRESS, DRAW_SHARE_MINIMUM, REVIEWABLE_PROGRESS, drawShare, type Progress, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
 import { selectCommunalShelf } from '@/lib/communal-shelf';
 import type { DrawNotice } from '@/lib/draw-notifications';
-import { mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
+import { MEDIA_UNITS, mediaTypeOf, shelfTooShortMessage, type MediaType } from '@/lib/media';
 import { withActor, type ActorTransaction } from './database';
 
 export class ClubDataError extends Error {
@@ -52,8 +52,9 @@ export async function listClubs(actorId: string): Promise<{ id: string; name: st
 
 /**
  * Organizer only (RLS): opens a draw for a media type that members can join until it's started.
- * A club has one open draw per media type. Everyone from the last draw of this type whose shelf
- * still counts is carried over (013). Each person's share follows from the participants (014).
+ * A club has one open draw per media type. Everyone who finished or stopped their item in the last draw of this type and
+ * asked to be put in the next one, and whose shelf still counts, is carried over (030). Each
+ * person's share follows from the participants (014).
  */
 export async function createDraw(actorId: string, mediaType: MediaType): Promise<{ id: string }> {
   return withActor(actorId, async transaction => {
@@ -148,6 +149,13 @@ export async function removeShelfItem(actorId: string, itemId: string): Promise<
   });
 }
 
+/** Members who haven't completed (finished or stopped) what they were drawn in the draw before `drawId` can't be in it (030). The database checks it too. */
+async function assertFinishedLast(transaction: ActorTransaction, drawId: string, actorId: string, mediaType: MediaType): Promise<void> {
+  const { rows: [{ unfinished }] } = await transaction.execute<{ unfinished: boolean }>(
+    sql`SELECT game_shelf_private.unfinished_previous(${drawId}, ${actorId}) AS unfinished`);
+  if (unfinished) throw new ClubDataError(`Mark the ${MEDIA_UNITS[mediaType].singular} you were drawn last time as finished or stopped to join this draw.`, 409);
+}
+
 /** Joins or leaves the open draw for a media type, then re-selects its communal shelf. */
 export async function setDrawParticipation(actorId: string, mediaType: MediaType, joined: boolean): Promise<void> {
   await withActor(actorId, async transaction => {
@@ -158,6 +166,7 @@ export async function setDrawParticipation(actorId: string, mediaType: MediaType
         .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
       const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, clubId));
       if (size < minimum) throw new ClubDataError(shelfTooShortMessage(mediaType, size, minimum), 409);
+      await assertFinishedLast(transaction, draw.id, actorId, mediaType);
       await transaction.insert(drawParticipants).values({ drawId: draw.id, clubId, userId: actorId }).onConflictDoNothing();
     } else {
       const result = await transaction.delete(drawParticipants).where(and(eq(drawParticipants.drawId, draw.id), eq(drawParticipants.userId, actorId)));
@@ -193,6 +202,10 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
       .where(and(eq(draws.id, current.id), sql`game_shelf_private.is_organizer(${draws.clubId})`)).for('update');
     if (!draw) throw new ClubDataError('Only this club’s organizer can start the draw.', 403);
     if (draw.status !== 'open') throw new ClubDataError('This draw has already been saved.', 409);
+    // Anyone who hasn't finished or stopped what they were drawn last time sits this one out (030).
+    const { rows: [{ removed }] } = await transaction.execute<{ removed: number }>(
+      sql`SELECT game_shelf_private.remove_unfinished_participants(${draw.id}) AS removed`);
+    if (removed) await reselect(transaction, draw.id);
     const participants: Member[] = await transaction.select(memberColumns).from(users)
       .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, draw.id));
     const picks = await transaction.select().from(drawPicks).where(eq(drawPicks.drawId, draw.id));
@@ -235,6 +248,37 @@ export async function updateProgress(actorId: string, assignmentId: string, prog
   await withActor(actorId, async transaction => {
     const result = await transaction.update(assignments).set({ progress }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
     if (!result.rowCount) throw new ClubDataError('That assignment is unavailable.', 403);
+  });
+}
+
+/**
+ * The recipient's answer, once they've finished their item, to "put me in the next draw of this
+ * type?". Saying yes while the next draw is already open puts them in it now (if their shelf is
+ * full enough); otherwise createDraw carries them over when it opens (030).
+ */
+export async function setEnrolNext(actorId: string, assignmentId: string, enrol: boolean): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const [assignment] = await transaction.select({ progress: assignments.progress, clubId: assignments.clubId, mediaType: draws.mediaType, status: draws.status })
+      .from(assignments).innerJoin(draws, eq(draws.id, assignments.drawId))
+      .where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
+    if (!assignment) throw new ClubDataError('That assignment is unavailable.', 403);
+    if (!COMPLETED_PROGRESS.includes(assignment.progress as Progress)) throw new ClubDataError('Mark it finished or stopped first.', 409);
+    const result = await transaction.update(assignments).set({ enrolNext: enrol }).where(and(eq(assignments.id, assignmentId), eq(assignments.recipientId, actorId)));
+    if (!result.rowCount) throw new ClubDataError('That assignment is unavailable.', 403);
+    // Only the latest started draw's next draw is the open one.
+    if (!enrol || assignment.status !== 'drawn') return;
+    const [open] = await transaction.select({ id: draws.id }).from(draws)
+      .where(and(eq(draws.clubId, assignment.clubId), eq(draws.mediaType, assignment.mediaType), eq(draws.status, 'open'))).limit(1);
+    if (!open) return;
+    const [inAlready] = await transaction.select({ userId: drawParticipants.userId }).from(drawParticipants)
+      .where(and(eq(drawParticipants.drawId, open.id), eq(drawParticipants.userId, actorId)));
+    if (inAlready) return;
+    const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
+      .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, assignment.mediaType)));
+    const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, assignment.clubId));
+    if (size < minimum) throw new ClubDataError(shelfTooShortMessage(assignment.mediaType, size, minimum), 409);
+    await transaction.insert(drawParticipants).values({ drawId: open.id, clubId: assignment.clubId, userId: actorId }).onConflictDoNothing();
+    await reselect(transaction, open.id);
   });
 }
 
