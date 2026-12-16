@@ -1,6 +1,6 @@
 import 'server-only';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { artworkAssets, assignments, clubs, consumedItems, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
+import { artworkAssets, assignments, clubs, drawParticipants, drawPicks, draws, memberships, playthroughNotes,
   recentPairings, reviews, rooms, shelfItems, users } from '@/db/schema';
 import { drawAssignments, normalizeTitle, type DrawResult, type Game, type Member } from '@/lib/club';
 import { COMPLETED_PROGRESS, DRAW_SHARE_MINIMUM, REVIEWABLE_PROGRESS, drawShare, type Progress, type ReviewInput, type ShelfItemInput } from '@/lib/club-api';
@@ -83,8 +83,31 @@ export async function cancelDraw(actorId: string, mediaType: MediaType): Promise
 }
 
 /**
+ * Titles each participant of an open draw has already had, so they're never drawn them again:
+ * ones they rejected as already had, and everything they were drawn in earlier draws of its
+ * type (032). Read through had_titles, since wrapped draws are hidden from the club.
+ */
+async function hadTitles(transaction: ActorTransaction, drawId: string): Promise<Record<string, string[]>> {
+  const { rows } = await transaction.execute<{ member_id: string; normalized_title: string }>(
+    sql`SELECT member_id, normalized_title FROM game_shelf_private.had_titles(${drawId})`);
+  const titles: Record<string, string[]> = {};
+  for (const row of rows) (titles[row.member_id] ??= []).push(row.normalized_title);
+  return titles;
+}
+
+/**
+ * Titles drawn in the latest started draw of an open draw's type, which sit this draw out for
+ * everyone (033). Read through cooling_titles, since wrapped draws are hidden from the club.
+ */
+async function coolingTitles(transaction: ActorTransaction, drawId: string): Promise<Set<string>> {
+  const { rows } = await transaction.execute<{ title: string }>(
+    sql`SELECT title FROM game_shelf_private.cooling_titles(${drawId}) AS t(title)`);
+  return new Set(rows.map(row => row.title));
+}
+
+/**
  * Re-selects an open draw's communal shelf: a random, fair share of every participant's own
- * shelf. Runs in the same transaction as whatever changed its inputs. replace_draw_picks
+ * shelf, leaving out anything drawn last time. Runs in the same transaction as whatever changed its inputs. replace_draw_picks
  * checks the shares; the draw lock serializes concurrent changes.
  */
 async function reselect(transaction: ActorTransaction, drawId: string): Promise<void> {
@@ -95,12 +118,11 @@ async function reselect(transaction: ActorTransaction, drawId: string): Promise<
   const participants: Member[] = await transaction.select(memberColumns).from(users)
     .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, drawId));
   const ids = participants.map(member => member.id);
+  const cooling = await coolingTitles(transaction, drawId);
   const items = ids.length ? (await transaction.select().from(shelfItems).where(and(
-    eq(shelfItems.mediaType, draw.mediaType), inArray(shelfItems.ownerId, ids)))).map(toGame) : [];
-  const consumed = ids.length ? await transaction.select({ memberId: consumedItems.memberId, title: consumedItems.normalizedTitle })
-    .from(consumedItems).where(and(eq(consumedItems.clubId, draw.clubId), eq(consumedItems.mediaType, draw.mediaType), inArray(consumedItems.memberId, ids))) : [];
-  const consumedTitles: Record<string, string[]> = {};
-  for (const row of consumed) (consumedTitles[row.memberId] ??= []).push(row.title);
+    eq(shelfItems.mediaType, draw.mediaType), inArray(shelfItems.ownerId, ids))))
+    .filter(item => !cooling.has(item.normalizedTitle)).map(toGame) : [];
+  const consumedTitles = await hadTitles(transaction, drawId);
   const { picks } = selectCommunalShelf({ participants, items, perMember: drawShare(participants.length), mediaType: draw.mediaType, consumedTitles });
   await transaction.execute(sql`SELECT game_shelf_private.replace_draw_picks(${drawId}, ${`{${picks.map(pick => pick.id).join(',')}}`}::uuid[])`);
 }
@@ -205,7 +227,11 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
     // Anyone who hasn't finished or stopped what they were drawn last time sits this one out (030).
     const { rows: [{ removed }] } = await transaction.execute<{ removed: number }>(
       sql`SELECT game_shelf_private.remove_unfinished_participants(${draw.id}) AS removed`);
-    if (removed) await reselect(transaction, draw.id);
+    // A swap in the last draw can change what's cooling after this shelf was selected.
+    const cooling = await coolingTitles(transaction, draw.id);
+    const stale = (await transaction.select({ title: drawPicks.normalizedTitle }).from(drawPicks).where(eq(drawPicks.drawId, draw.id)))
+      .some(pick => cooling.has(pick.title));
+    if (removed || stale) await reselect(transaction, draw.id);
     const participants: Member[] = await transaction.select(memberColumns).from(users)
       .innerJoin(drawParticipants, eq(drawParticipants.userId, users.id)).where(eq(drawParticipants.drawId, draw.id));
     const picks = await transaction.select().from(drawPicks).where(eq(drawPicks.drawId, draw.id));
@@ -213,10 +239,7 @@ export async function drawType(actorId: string, mediaType: MediaType, drawId?: s
     const history = await transaction.select({
       recipientId: recentPairings.recipientId, contributorId: recentPairings.contributorId, roundsAgo: recentPairings.roundsAgo,
     }).from(recentPairings).where(eq(recentPairings.drawId, draw.id));
-    const consumed = await transaction.select({ memberId: consumedItems.memberId, title: consumedItems.normalizedTitle })
-      .from(consumedItems).where(and(eq(consumedItems.clubId, clubId), eq(consumedItems.mediaType, mediaType)));
-    const consumedTitles: Record<string, string[]> = {};
-    for (const row of consumed) (consumedTitles[row.memberId] ??= []).push(row.title);
+    const consumedTitles = await hadTitles(transaction, draw.id);
     const result = drawAssignments(participants, picks.map(toGame), { mediaType, recentPairings: history, historyRounds: club.historyRounds, consumedTitles });
     for (const assignment of result.assignments) {
       const pick = picks.find(row => row.id === assignment.gameId);

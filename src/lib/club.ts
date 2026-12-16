@@ -273,6 +273,10 @@ export function generateAssignments(members: Member[], games: Game[], options: D
 /**
  * Finds a complete draw that satisfies every hard rule and, among those, repeats as few
  * recent recipient→contributor pairings as possible. Throws without a partial result.
+ *
+ * The pairings always form a single circle: following who each person receives from visits
+ * everyone once and comes back to the start, so no smaller group (two people swapping, say)
+ * closes off on its own unless the draw only has two people.
  */
 export function drawAssignments(members: Member[], games: Game[], options: DrawOptions = {}): DrawResult {
   const random = options.random ?? Math.random;
@@ -330,6 +334,16 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
     const usedContributors = new Set<string>();
     const usedTitles = new Set<string>();
     const chosen: { recipientId: string; candidate: Candidate }[] = [];
+    // Who each recipient so far receives from. The draw is one circle through everyone, so a pairing
+    // may only close a loop (the contributor already receives, directly or along a chain, from the
+    // recipient) when it is the last one. With two people the circle is just them swapping.
+    const receivesFrom = new Map<string, string>();
+    function closesLoop(recipientId: string, contributorId: string): boolean {
+      for (let current: string | undefined = contributorId; current !== undefined; current = receivesFrom.get(current)) {
+        if (current === recipientId) return true;
+      }
+      return false;
+    }
     function search(remaining: Member[], budget: number): boolean {
       if (!remaining.length) return true;
       steps += 1;
@@ -338,7 +352,8 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
         member,
         choices: candidates.get(member.id)!.filter((candidate) =>
           !usedContributors.has(candidate.game.contributorId) && !usedTitles.has(candidate.title) &&
-          (!candidate.repeat || budget > 0),
+          (!candidate.repeat || budget > 0) &&
+          (remaining.length === 1 || !closesLoop(member.id, candidate.game.contributorId)),
         ),
       }));
       // Prune with relaxations of the three-way recipient/contributor/title matching. Ignoring titles,
@@ -369,9 +384,11 @@ export function drawAssignments(members: Member[], games: Game[], options: DrawO
       for (const candidate of next.choices) {
         usedContributors.add(candidate.game.contributorId);
         usedTitles.add(candidate.title);
+        receivesFrom.set(next.member.id, candidate.game.contributorId);
         chosen.push({ recipientId: next.member.id, candidate });
         if (search(rest, budget - (candidate.repeat ? 1 : 0))) return true;
         chosen.pop();
+        receivesFrom.delete(next.member.id);
         usedTitles.delete(candidate.title);
         usedContributors.delete(candidate.game.contributorId);
       }

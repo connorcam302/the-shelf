@@ -66,6 +66,26 @@ test('two members swap contributors', () => {
   ]);
 });
 
+test('draws form one circle, so nobody in a bigger group swaps with someone', () => {
+  for (const size of [3, 4, 5, 6, 8]) {
+    const members = Array.from({ length: size }, (_, i) => member(`m${i}`));
+    const games = members.flatMap((m) => [game(`${m.id}-1`, m.id), game(`${m.id}-2`, m.id)]);
+    for (let seed = 0; seed < 60; seed += 1) {
+      const draw = generateAssignments(members, games, { random: seededRandom(seed) });
+      const receivesFrom = new Map(draw.map((a) => [a.recipientId, a.contributorId]));
+      assert.ok(isOneCircle(receivesFrom), `size ${size}, seed ${seed}`);
+      for (const a of draw) assert.notEqual(receivesFrom.get(a.contributorId), a.recipientId, `swap at size ${size}, seed ${seed}`);
+    }
+  }
+});
+
+test('a draw with a pairing that can only close a smaller loop is impossible', () => {
+  // a and b can only receive from each other, which would leave c and d to swap: no single circle exists.
+  const members = [member('a', ['A']), member('b', ['A']), member('c', ['PC']), member('d', ['PC'])];
+  const games = [game('a1', 'a', 'One', ['A']), game('b1', 'b', 'Two', ['A']), game('c1', 'c', 'Three'), game('d1', 'd', 'Four')];
+  assert.throws(() => generateAssignments(members, games), /fair draw is not possible/);
+});
+
 test('selects games compatible with recipients, including normalized platform names', () => {
   const members = [member('a', ['switch']), member('b', ['PC'])];
   const games = [game('a1', 'a', 'One', ['PC']), game('b1', 'b', 'Two', [' Switch ']), game('b2', 'b', 'Three', ['Xbox'])];
@@ -207,6 +227,18 @@ function randomScenario(random: () => number, size: number, maxGames: number): S
   return { members, games, recentPairings, historyRounds };
 }
 
+/** Whether following who each person receives from visits everyone once before coming back to the start. */
+function isOneCircle(receivesFrom: ReadonlyMap<string, string>): boolean {
+  const [start] = receivesFrom.keys();
+  if (start === undefined) return false;
+  let current = start;
+  for (let step = 1; step <= receivesFrom.size; step += 1) {
+    current = receivesFrom.get(current)!;
+    if (current === start) return step === receivesFrom.size;
+  }
+  return false;
+}
+
 /** Exhaustive oracle: fewest recent pairings repeated by any complete valid draw, or null if none exists. */
 function fewestRepeats({ members, games, recentPairings, historyRounds }: Scenario): number | null {
   const recent = new Set(recentPairings.filter((p) => p.roundsAgo <= historyRounds).map((p) => `${p.recipientId}>${p.contributorId}`));
@@ -215,16 +247,20 @@ function fewestRepeats({ members, games, recentPairings, historyRounds }: Scenar
   let best: number | null = null;
   const contributors = new Set<string>();
   const titles = new Set<string>();
+  const receivesFrom = new Map<string, string>();
   (function visit(index: number, repeats: number) {
     if (best !== null && repeats >= best) return;
-    if (index === members.length) { best = repeats; return; }
+    if (index === members.length) {
+      if (isOneCircle(receivesFrom)) best = repeats;
+      return;
+    }
     const recipient = members[index];
     for (const g of games) {
       const title = normalizeTitle(g.title);
       if (!compatible(recipient, g) || contributors.has(g.contributorId) || titles.has(title)) continue;
-      contributors.add(g.contributorId); titles.add(title);
+      contributors.add(g.contributorId); titles.add(title); receivesFrom.set(recipient.id, g.contributorId);
       visit(index + 1, repeats + (recent.has(`${recipient.id}>${g.contributorId}`) ? 1 : 0));
-      contributors.delete(g.contributorId); titles.delete(title);
+      contributors.delete(g.contributorId); titles.delete(title); receivesFrom.delete(recipient.id);
     }
   })(0, 0);
   return best;
@@ -245,6 +281,7 @@ function assertHardRules({ members, games, recentPairings, historyRounds }: Scen
     titles.add(normalizeTitle(selected.title));
   }
   assert.equal(titles.size, assignments.length, label);
+  assert.ok(isOneCircle(new Map(assignments.map((a) => [a.recipientId, a.contributorId]))), `one circle: ${label}`);
   // Reported repeats are exactly the drawn pairings that appear in the window, at their most recent occurrence.
   const expected = assignments.flatMap((a) => {
     const hits = recentPairings.filter((p) => p.recipientId === a.recipientId && p.contributorId === a.contributorId && p.roundsAgo <= historyRounds);
