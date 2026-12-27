@@ -53,8 +53,9 @@ export type ClubDraw = {
   nextDrawAt: string | null;
   participantIds: string[];
   /**
-   * Open draws only: members who were drawn something in the last started draw of this type and
-   * haven't completed it (finished or stopped). They can't join, and are left out when it starts (030).
+   * Members who were drawn something in the started draw of this type before this one and haven't
+   * completed it (finished or stopped). They can't join, and are left out when it starts (030).
+   * For a draw that has started, they can't join it late either (034).
    */
   unfinishedIds: string[];
   /** The communal shelf, in shelf order. contributorId is the member it came from. */
@@ -152,6 +153,8 @@ export type ClubAction =
   | { action: 'remove-item'; itemId: string }
   | { action: 'join-draw'; mediaType: MediaType }
   | { action: 'leave-draw'; mediaType: MediaType }
+  /** Joins the latest started draw, and is drawn something from it straight away (034). */
+  | { action: 'join-started-draw'; mediaType: MediaType }
   | { action: 'create-draw'; mediaType: MediaType }
   | { action: 'cancel-draw'; mediaType: MediaType }
   /** Starts the open draw: everyone in it is assigned something. */
@@ -221,7 +224,7 @@ export function parseShelfItem(value: unknown): ShelfItemInput | string {
 /** @deprecated Use parseShelfItem. */
 export const parseNomination = parseShelfItem;
 
-const mediaAction = <A extends 'join-draw' | 'leave-draw' | 'draw' | 'cancel-draw' | 'create-draw'>(action: A, value: Record<string, unknown>) =>
+const mediaAction = <A extends 'join-draw' | 'leave-draw' | 'join-started-draw' | 'draw' | 'cancel-draw' | 'create-draw'>(action: A, value: Record<string, unknown>) =>
   isMediaType(value.mediaType) ? { action, mediaType: value.mediaType } : 'Choose games, films or music.';
 const assignmentId = (value: Record<string, unknown>) => typeof value.assignmentId === 'string' && UUID.test(value.assignmentId) ? value.assignmentId : null;
 
@@ -239,7 +242,7 @@ export function parseClubAction(value: unknown): ClubAction | string {
   switch (value.action) {
     case 'reset-join-code': case 'finish-intro':
       return { action: value.action };
-    case 'join-draw': case 'leave-draw': case 'draw': case 'cancel-draw': case 'create-draw':
+    case 'join-draw': case 'leave-draw': case 'join-started-draw': case 'draw': case 'cancel-draw': case 'create-draw':
       return mediaAction(value.action, value);
     case 'add-item': {
       const item = parseShelfItem(value.item);

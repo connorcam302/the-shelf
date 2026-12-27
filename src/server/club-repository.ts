@@ -178,16 +178,21 @@ async function assertFinishedLast(transaction: ActorTransaction, drawId: string,
   if (unfinished) throw new ClubDataError(`Mark the ${MEDIA_UNITS[mediaType].singular} you were drawn last time as finished or stopped to join this draw.`, 409);
 }
 
+/** Joining a draw needs a shelf that meets the club's minimum (009). The database checks it too. */
+async function assertShelfFull(transaction: ActorTransaction, clubId: string, actorId: string, mediaType: MediaType): Promise<void> {
+  const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
+    .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
+  const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, clubId));
+  if (size < minimum) throw new ClubDataError(shelfTooShortMessage(mediaType, size, minimum), 409);
+}
+
 /** Joins or leaves the open draw for a media type, then re-selects its communal shelf. */
 export async function setDrawParticipation(actorId: string, mediaType: MediaType, joined: boolean): Promise<void> {
   await withActor(actorId, async transaction => {
     const { clubId } = await actorClub(transaction, actorId);
     const { draw } = await currentDraw(transaction, clubId, mediaType);
     if (joined) {
-      const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
-        .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, mediaType)));
-      const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, clubId));
-      if (size < minimum) throw new ClubDataError(shelfTooShortMessage(mediaType, size, minimum), 409);
+      await assertShelfFull(transaction, clubId, actorId, mediaType);
       await assertFinishedLast(transaction, draw.id, actorId, mediaType);
       await transaction.insert(drawParticipants).values({ drawId: draw.id, clubId, userId: actorId }).onConflictDoNothing();
     } else {
@@ -195,6 +200,24 @@ export async function setDrawParticipation(actorId: string, mediaType: MediaType
       if (!result.rowCount) throw new ClubDataError('Participation could not be changed. The draw may be closed.', 409);
     }
     await reselect(transaction, draw.id);
+  });
+}
+
+/**
+ * Joins the started draw of a media type part-way through. The database chooses the actor's item
+ * and leaves everyone else's alone (034). Not possible while the next draw is open: join that.
+ */
+export async function joinStartedDraw(actorId: string, mediaType: MediaType): Promise<void> {
+  await withActor(actorId, async transaction => {
+    const { clubId } = await actorClub(transaction, actorId);
+    const [draw] = await transaction.select({ id: draws.id }).from(draws)
+      .where(and(eq(draws.clubId, clubId), eq(draws.mediaType, mediaType), eq(draws.status, 'drawn'))).limit(1);
+    if (!draw) throw new ClubDataError(`There’s no started ${NOUNS[mediaType]} draw to join.`, 409);
+    await assertShelfFull(transaction, clubId, actorId, mediaType);
+    const { rows: [{ unfinished }] } = await transaction.execute<{ unfinished: boolean }>(
+      sql`SELECT game_shelf_private.unfinished_previous(${draw.id}, ${actorId}) AS unfinished`);
+    if (unfinished) throw new ClubDataError(`You didn’t finish or stop the ${MEDIA_UNITS[mediaType].singular} you got in the draw before this one, so you’re sitting this one out.`, 409);
+    await transaction.execute(sql`SELECT game_shelf_private.join_started_draw(${draw.id})`);
   });
 }
 
@@ -304,10 +327,7 @@ export async function setEnrolNext(actorId: string, assignmentId: string, enrol:
     const [inAlready] = await transaction.select({ userId: drawParticipants.userId }).from(drawParticipants)
       .where(and(eq(drawParticipants.drawId, open.id), eq(drawParticipants.userId, actorId)));
     if (inAlready) return;
-    const [{ size }] = await transaction.select({ size: sql<number>`count(*)::int` }).from(shelfItems)
-      .where(and(eq(shelfItems.ownerId, actorId), eq(shelfItems.mediaType, assignment.mediaType)));
-    const [{ minimum }] = await transaction.select({ minimum: clubs.minShelfItems }).from(clubs).where(eq(clubs.id, assignment.clubId));
-    if (size < minimum) throw new ClubDataError(shelfTooShortMessage(assignment.mediaType, size, minimum), 409);
+    await assertShelfFull(transaction, assignment.clubId, actorId, assignment.mediaType);
     await transaction.insert(drawParticipants).values({ drawId: open.id, clubId: assignment.clubId, userId: actorId }).onConflictDoNothing();
     await reselect(transaction, open.id);
   });
