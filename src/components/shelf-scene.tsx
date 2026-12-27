@@ -9,6 +9,7 @@ import MediaDressing from "./media-dressing";
 import RoomFurnishings, { hasComputer, laptopScreen } from "./room-furnishings";
 import { DECOR_CATALOGUE, DEFAULT_ROOM_DESIGN, decorColour, hasPicture, type DecorPiece, type PictureKind, type RoomDesign } from "@/lib/room-design";
 import { caseDepth, shelfLayout } from "@/lib/shelf-layout";
+import { spineFontCovers } from "@/lib/spine-font";
 import { MEDIA_TYPES, MEDIA_UNITS, cameraJourney, mediaTypeOf, mediaFacts, mediaDuration, type MediaType } from "@/lib/media";
 import ShelfDressing from "./shelf-dressing";
 import WallClock from "./wall-clock";
@@ -31,6 +32,8 @@ type OnAssetReady = (id: string, kind: SceneAssetKind, source: string) => void;
 const WALL_ART_ID = "__wall_art__";
 const SPINE_FONT = "/fonts/dm-sans-latin-600-normal.woff";
 const SPINE_FONT_SIZE = 0.12;
+/** How long the loader waits with nothing new arriving before it shows the room without the stragglers. */
+const ASSET_STALL_MS = 10_000;
 /** Render order for a case lifted off the shelf, so it draws after the room. */
 const CASE_ON_TOP = 10;
 /** How far a case slides straight out of (and back into) its slot before it flies. */
@@ -207,6 +210,32 @@ function useCover(url: string, onReady: () => void) {
   return texture;
 }
 
+/**
+ * A title the spine font can't set (Ōkami, 東京, an emoji), drawn with the browser's own fonts.
+ * The 3D text library would fetch a fallback font from a CDN, which the CSP blocks (see spine-font).
+ */
+function PrintedTitle({ text, width, height, fontSize, fontReady, onReady }: { text: string; width: number; height: number; fontSize: number; fontReady: boolean; onReady?: () => void }) {
+  const invalidate = useThree(state => state.invalidate);
+  const texture = useMemo(() => {
+    const scale = 512 / Math.max(width, height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(height * scale);
+    const context = canvas.getContext('2d')!;
+    context.font = `600 ${fontSize * scale}px "DM Sans", sans-serif`;
+    context.textAlign = 'center'; context.textBaseline = 'middle';
+    context.fillStyle = '#f5efe4';
+    context.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width);
+    const result = new THREE.CanvasTexture(canvas);
+    result.colorSpace = THREE.SRGBColorSpace;
+    result.anisotropy = 4;
+    return result;
+    // Redrawn once DM Sans arrives, for the characters it does have.
+  }, [text, width, height, fontSize, fontReady]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  useEffect(() => { onReady?.(); invalidate(); }, [texture, onReady, invalidate]);
+  return <mesh raycast={() => {}}><planeGeometry args={[width, height]} /><meshBasicMaterial key={texture.uuid} map={texture} transparent depthWrite={false} toneMapped={false} /></mesh>;
+}
+
 function WallPrint({ artwork, onAssetReady, id = WALL_ART_ID, position = [-4.20, 1.97, -0.472], size = [0.71, 1.065], framed = false, tilt = -0.055, rotationY = 0, frameColour = '#65584a' }: { artwork: WallArtwork; onAssetReady: OnAssetReady; id?: string; position?: [number, number, number]; size?: [number, number]; framed?: boolean; tilt?: number; rotationY?: number; frameColour?: string }) {
   const ready = useCallback(() => onAssetReady(id, 'cover', artwork.cover), [id, artwork.cover, onAssetReady]);
   const texture = useCover(artwork.cover, ready);
@@ -367,6 +396,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
     while (characters.length > 1 && !fits(`${characters.join('')}…`)) characters.pop();
     return `${characters.join('')}…`;
   }, [game.title, fontReady, ratio, spineFontSize]);
+  const inSpineFont = useMemo(() => spineFontCovers(game.title), [game.title]);
   const { invalidate, camera, size, gl } = useThree();
   const focusPosition = useMemo(() => new THREE.Vector3(), []);
   const focusOffset = useMemo(() => new THREE.Vector3(), []);
@@ -522,7 +552,8 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
       <mesh ref={frontCover} position={[0.014, 0, depth / 2 + 0.004]} geometry={resources.insert}>
         <meshBasicMaterial key={texture?.uuid ?? "cover-placeholder"} map={texture} color={texture ? "#f6f1e9" : game.color} toneMapped={false} />
       </mesh>
-      {!texture && <Suspense fallback={null}><Text font={SPINE_FONT} position={[0, 0, depth / 2 + 0.01]} fontSize={0.12} maxWidth={0.8} textAlign="center" color="#f5efe4">{game.title}</Text></Suspense>}
+      {!texture && !inSpineFont && <group position={[0, 0, depth / 2 + 0.01]}><PrintedTitle text={spineTitle} width={0.8} height={0.2} fontSize={0.12} fontReady={fontReady} /></group>}
+      {!texture && inSpineFont && <Suspense fallback={null}><Text font={SPINE_FONT} position={[0, 0, depth / 2 + 0.01]} fontSize={0.12} maxWidth={0.8} textAlign="center" color="#f5efe4">{game.title}</Text></Suspense>}
       <mesh position={[-0.493, 0, 0]} geometry={resources.hinge} material={resources.hingePlastic} dispose={null} />
       <group ref={walls} visible={false}>
         <mesh position={[0, 0, depth / 2 - CASE_WALL / 2]} geometry={resources.plate} material={resources.plastic} dispose={null} />
@@ -534,7 +565,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
         <meshBasicMaterial map={spineTexture} toneMapped={false} />
       </mesh>
       <group position={[type === 'music' ? -0.535 : -0.525, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
-        <Suspense fallback={null}>
+        {!inSpineFont ? <group rotation={[0, 0, Math.PI / 2]}><PrintedTitle text={spineTitle} width={1.2 * ratio} height={depth - 0.03} fontSize={spineFontSize} fontReady={fontReady} onReady={spineReady} /></group> : <Suspense fallback={null}>
           <Text font={SPINE_FONT} fontSize={spineFontSize} sdfGlyphSize={128} onSync={spineReady}
             characters={`${game.title}…`} rotation={[0, 0, Math.PI / 2]}
             anchorX="center" anchorY="middle" whiteSpace="nowrap"
@@ -542,7 +573,7 @@ function GameCase({ game, position, lean, gapLean, selected, onSelect, index, sc
             {spineTitle}
             <meshBasicMaterial color="#f5efe4" toneMapped={false} side={THREE.FrontSide} />
           </Text>
-        </Suspense>
+        </Suspense>}
       </group>
       </group>
       <group ref={flap} position={[0, 0, -depth]}>
@@ -1353,10 +1384,18 @@ function ShelfScene(props: ShelfProps) {
     + Number(assets[game.id]?.cover === game.cover) + Number(assets[game.id]?.spine === game.title),
     0) + additionalArtwork.filter(item => assets[item.id]?.cover === item.cover).length;
   const assetCount = shown.length * 2 + additionalArtwork.length;
-  const assetsReady = loaded === assetCount;
   // Compared by content, not identity: a re-render that hands over an equal list (moving
   // furniture, resizing a panel) must not bring the loading screen back.
   const gamesKey = props.games.map(game => `${game.id}\u0000${game.cover ?? ''}\u0000${game.title}`).join('\u0001');
+  // One item that never reports (a cover that hangs, a title that can't be set) must not hide the
+  // whole room: once nothing has arrived for a while, show it, and let any stragglers fill in.
+  const [stalledGames, setStalledGames] = useState<string | null>(null);
+  const assetsReady = loaded === assetCount || stalledGames === gamesKey;
+  useEffect(() => {
+    if (assetsReady) return;
+    const timer = window.setTimeout(() => setStalledGames(gamesKey), ASSET_STALL_MS);
+    return () => window.clearTimeout(timer);
+  }, [assetsReady, loaded, gamesKey]);
   const loading = !assetsReady || renderedGames !== gamesKey;
   const onSceneReady = useCallback(() => { setRenderedGames(gamesKey); props.onReady?.(); }, [gamesKey, props.onReady]);
   const progress = (loaded + Number(renderedGames === gamesKey)) / (assetCount + 1) * 100;
