@@ -10,6 +10,7 @@ test('member actions discard client-supplied identities', () => {
   assert.deepEqual(Object.keys(parsed.item).sort(), ['color', 'cover', 'hours', 'mediaType', 'note', 'platforms', 'title']);
   assert.equal(parsed.item.title, 'Outer Wilds');
   assert.deepEqual(parseClubAction({ action: 'join-draw', mediaType: 'film', memberId: 'someone-else' }), { action: 'join-draw', mediaType: 'film' });
+  assert.deepEqual(parseClubAction({ action: 'join-started-draw', mediaType: 'music', drawId: 'x', memberId: 'someone-else' }), { action: 'join-started-draw', mediaType: 'music' });
   assert.deepEqual(parseClubAction({ action: 'draw', mediaType: 'music', roundId: 'other-round', drawId: 'x' }), { action: 'draw', mediaType: 'music' });
 });
 
@@ -18,7 +19,7 @@ const assignment = '6f1c3c8e-4b8f-4f39-9a51-0b1b8e0a6d2a';
 test('member actions validate shapes and reject unknown actions', () => {
   for (const value of [null, [], 'join', {}, { action: 'promote' }, { action: 'join' }, { action: 'nominate', nomination: game },
     { action: 'remove-item', itemId: 'you' }, { action: 'revoke-invitation', invitationId: '1' }, { action: 'invite' },
-    { action: 'join-draw' }, { action: 'join-draw', mediaType: 'book' }, { action: 'draw' },
+    { action: 'join-draw' }, { action: 'join-draw', mediaType: 'book' }, { action: 'join-started-draw' }, { action: 'draw' },
     { action: 'set-draw-size', mediaType: 'game', perMember: 0 }, { action: 'set-draw-size', mediaType: 'game', perMember: 11 },
     { action: 'set-draw-size', mediaType: 'game', perMember: 2.5 },
     { action: 'progress', assignmentId: assignment, progress: 'Done' }, { action: 'progress', progress: 'Playing' },

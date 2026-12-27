@@ -172,6 +172,14 @@ export async function getClubSnapshot(actorId: string): Promise<ClubSnapshot> {
         // Everyone in a started draw was drawn something.
         open.unfinishedIds = started.participantIds.filter(id => !finishedRows.some(row => row.drawId === started.id && row.recipientId === id));
       }
+      // Who can't join a started draw late: they didn't complete the one before it (034).
+      const current = drawRows.filter(draw => draw.status === 'drawn').map(draw => draw.id);
+      const shutOut = current.length ? await transaction.select({ drawId: draws.id, userId: memberships.userId }).from(draws)
+        .innerJoin(memberships, eq(memberships.clubId, draws.clubId))
+        .where(and(inArray(draws.id, current), sql`game_shelf_private.unfinished_previous(${draws.id}, ${memberships.userId})`)) : [];
+      for (const started of snapshot.draws.filter(draw => draw.status === 'drawn')) {
+        started.unfinishedIds = shutOut.filter(row => row.drawId === started.id).map(row => row.userId);
+      }
       const mine = startedIds.length ? await transaction.select({
         id: assignments.id, drawId: assignments.drawId, pickId: assignments.pickId, contributorId: assignments.contributorId, progress: assignments.progress,
         enrolNext: assignments.enrolNext,

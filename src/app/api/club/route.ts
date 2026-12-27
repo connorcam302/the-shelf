@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { sendCountdownNotifications, sendDrawNotifications } from '@/server/draw-notifications';
 import { ORGANIZER_ACTIONS, parseClubAction, type ClubAction } from '@/lib/club-api';
 import { checkRoomDesign } from '@/lib/room-design';
-import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, rejectAssignment, removeReview, removeShelfItem, saveReview,
+import { addPlaythroughNote, addShelfItem, cancelDraw, ClubDataError, createDraw, drawType, joinStartedDraw, rejectAssignment, removeReview, removeShelfItem, saveReview,
   markUnwrapped, saveRoomDesign, setDrawParticipation, setEnrolNext, updateProgress } from '@/server/club-repository';
 import { finishIntro, getClubSnapshot, getPersonalSnapshot, resetJoinCode } from '@/server/club-membership';
 import { getClubAccess } from '@/server/club-access';
@@ -54,6 +54,7 @@ async function perform(memberId: string, action: ClubAction): Promise<void> {
     case 'remove-item': await removeShelfItem(memberId, action.itemId); break;
     case 'join-draw': await setDrawParticipation(memberId, action.mediaType, true); break;
     case 'leave-draw': await setDrawParticipation(memberId, action.mediaType, false); break;
+    case 'join-started-draw': await joinStartedDraw(memberId, action.mediaType); break;
     case 'draw':
       try { const { notice } = await drawType(memberId, action.mediaType); after(() => sendDrawNotifications(notice)); }
       catch (error) {

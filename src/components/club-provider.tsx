@@ -51,7 +51,9 @@ export type DrawView = {
   /** The communal shelf: the open draw's, or the latest started draw's. */
   picks: Game[];
   /** The latest started draw, which the member's assignment comes from. It stays while a new draw is open. */
-  started: { picks: Game[]; participantIds: string[]; drawnAt: string | null; nextDrawAt: string | null } | null;
+  started: { id: string; picks: Game[]; participantIds: string[]; drawnAt: string | null; nextDrawAt: string | null } | null;
+  /** The member isn't in the latest started draw but could still join it: whether they can, or are sitting it out (034). */
+  lateJoin: 'open' | 'sitting-out' | null;
   assignment: { id: string; gameId: string; contributorId: string; progress: string; notes: { id: string; body: string; spoiler: boolean }[]; canSwap: boolean;
     /** Once it's finished: whether they asked to be put in the next draw of its type (null: not answered yet). */
     enrolNext: boolean | null;
@@ -181,7 +183,9 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       const saved = localReviews[type];
       const review: DrawReview | null = mine && saved ? { ...saved, assignmentId: `preview-${type}`, authorId: PREVIEW_ID, gameId: mine.gameId } : null;
       return { mediaType: type, status: local.status, openId: local.status === 'open' ? `preview-${type}` : null, perMember: drawShare(local.participantIds.length),
-        participantIds: local.participantIds, unfinishedIds: [], picks, started: local.status === 'drawn' ? { picks, participantIds: local.participantIds, drawnAt: null, nextDrawAt: null } : null,
+        participantIds: local.participantIds, unfinishedIds: [], picks, started: local.status === 'drawn' ? { id: `preview-${type}`, picks, participantIds: local.participantIds, drawnAt: null, nextDrawAt: null } : null,
+        // A preview draw can't start without you in it.
+        lateJoin: null,
         unwrapped: !!localUnwrapped[type], reviews: review ? [review] : [],
         assignment: mine ? { id: `preview-${type}`, gameId: mine.gameId, contributorId: mine.contributorId, progress: localProgress[type] ?? 'Not started',
           notes: (localNotes[type] ?? []).map((body, index) => ({ id: String(index), body, spoiler: false })), canSwap: true, enrolNext: localEnrolNext[type] ?? null, review } : null };
@@ -195,10 +199,11 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
     const assignment = mine && { ...mine, review: reviews.find(entry => entry.assignmentId === mine.id) ?? null };
     return { mediaType: type, reviews, status: open ? 'open' : started ? 'drawn' : 'none', openId: open?.id ?? null, perMember: open ? drawShare(open.participantIds.length) : started?.perMember ?? drawShare(0),
       participantIds: draw?.participantIds ?? [], unfinishedIds: open?.unfinishedIds ?? [], picks: draw?.picks ?? [],
-      started: started ? { picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt, nextDrawAt: started.nextDrawAt } : null,
+      started: started ? { id: started.id, picks: started.picks, participantIds: started.participantIds, drawnAt: started.drawnAt, nextDrawAt: started.nextDrawAt } : null,
+      lateJoin: started?.status !== 'drawn' || open || mine ? null : started.unfinishedIds.includes(meId) ? 'sitting-out' : 'open',
       // Unwrapped on this device, or anywhere (the club can see it then: 026).
       assignment, unwrapped: !!assignment && (!!unwrapped[assignment.id] || !!snapshot?.drawn.some(entry => entry.id === assignment.id && entry.unwrappedAt)) };
-  }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localEnrolNext, localUnwrapped, snapshot, unwrapped]);
+  }), [localMode, localDraws, localCollection, localProgress, localNotes, localReviews, localEnrolNext, localUnwrapped, snapshot, unwrapped, meId]);
 
   /** What every member was drawn in every started draw, newest first. The preview has only its current draws. */
   const drawnHistory = useMemo<ClubDrawn[]>(() => {
@@ -415,6 +420,12 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
       return true;
     }
     return !!await send({ action: next ? 'join-draw' : 'leave-draw', mediaType: type });
+  }
+
+  /** Joins the latest started draw part-way through; the server draws the member something straight away (034). */
+  async function joinStartedDraw(type: MediaType = mediaType): Promise<boolean> {
+    if (localMode) return false;
+    return !!await send({ action: 'join-started-draw', mediaType: type });
   }
 
   async function addRecommendation(input: ShelfItemInput): Promise<Game | null> {
@@ -648,7 +659,7 @@ function useClubState(user: AuthUser | null, mode: ClubMode, initialSnapshot: Cl
   return { mode, preview, solo, busy, snapshot, refresh, meId, isOrganizer, drawState, nominationLimit, labels,
     inspectedId, setInspectedId, boxFace, setBoxFace, travelling, setTravelling, scenePresentation, setScenePresentation, collection, addRecommendation,
     mediaType, changeMediaType, draft, setDraft, clearDraft, removedNomination, removeNomination, undoRemoval, user, members, games, selectedId, setSelectedId,
-    joined, setJoined, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, setEnrolNext, notes, addNote, saveReview, removeReview,
+    joined, setJoined, joinStartedDraw, myAssignment, runDraw, resetDraw, revealed, reveal, progress, setProgress, setEnrolNext, notes, addNote, saveReview, removeReview,
     resetJoinCode, createDraw, cancelDraw, showForm, setShowForm, panel, setPanel, openPanel, takePendingPanel, drawnHistory, clubWrapped, roomDrawn, stillWrapped, drawnFocus, setDrawnFocus, openDrawn, computerOpen, setComputerOpen, unwrapOnArrival, setUnwrapOnArrival, notice, setMessage, ready, webgl, reducedMotion, activeMembers, isLocked,
     // Personal rooms and per-type draws.
     shelves, draws, roomOwnerId, roomOwner, ownRoom, myRoomHref, addVisit, rooms, roomDesign, myRoom, addShelfToRoom, editingDesign, setEditingDesign, saveRoom, rejectAssignment, sceneInsets, setSceneInsets, atShelf, setAtShelf, minShelfItems,

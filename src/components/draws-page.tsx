@@ -393,6 +393,41 @@ function OpenDraw({ draw, invited }: { draw: DrawView; invited: boolean }) {
   </section>;
 }
 
+/** A draw that started without the member: they can still join it, and get something straight away (034). */
+function JoinLate({ draw, invited }: { draw: DrawView; invited: boolean }) {
+  const { joinStartedDraw, members, busy, shelves, meId, minShelfItems, myRoomHref, setMessage } = useClub();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const type = draw.mediaType, noun = NOUN[type], unit = MEDIA_UNITS[type].label.toLowerCase();
+  const started = draw.started!;
+  const participants = members.filter(member => started.participantIds.includes(member.id));
+  const missing = minShelfItems - shelves.filter(item => item.contributorId === meId && mediaTypeOf(item) === type).length;
+  const sittingOut = draw.lateJoin === 'sitting-out';
+  useEffect(() => { if (invited) heading.current?.focus({ preventScroll: false }); }, [invited]);
+
+  return <section className={`draw-card ${invited ? 'is-invited' : ''}`} aria-labelledby={`late-draw-${type}`}>
+    <div className="draw-card-top">
+      <h3 id={`late-draw-${type}`} ref={heading} tabIndex={-1}>{sittingOut ? `You’re sitting out this ${unit} draw` : `Join the ${unit} draw late`}</h3>
+      <span className="draw-badge">Started</span>
+    </div>
+    <p className="draw-summary">{sittingOut
+      ? `You didn’t finish or stop what you got in the draw before it. You can join the next one when it opens.`
+      : `It started${started.drawnAt ? ` on ${formatDay(started.drawnAt)}` : ''} without you, but there’s still room. You’ll get ${noun.a} from someone in it straight away, and nobody else’s changes.`}</p>
+    <div className="draw-people">
+      <ul aria-label={`In the ${unit} draw`}>{participants.map(member => <li key={member.id} title={member.name}><span className="friend-avatar" aria-hidden="true">{member.initials}</span><span className="sr-only">{member.name}</span></li>)}</ul>
+      <span>{count(participants.length, 'person', 'people')} in</span>
+    </div>
+    {!sittingOut && <>
+      <div className="draw-actions">
+        <button type="button" className="button primary" disabled={busy || missing > 0} onClick={async () => {
+          if (await joinStartedDraw(type)) setMessage(`You’re in the ${unit} draw. Your ${noun.one} is ready to unwrap.`);
+        }}>Join the draw</button>
+      </div>
+      {missing > 0 && <p className="draw-hint">Put {missing} more {missing === 1 ? noun.one : noun.many} on your shelf in <Link href={myRoomHref}>your room</Link> to join.</p>}
+      <p className="draw-hint">{started.nextDrawAt ? `The next draw starts on ${formatMoment(started.nextDrawAt)}. ` : ''}You’ll need to finish or stop your {noun.one} before the next draw starts to be in that one.</p>
+    </>}
+  </section>;
+}
+
 /** Organizer only: opens a new draw to share. */
 function NewDraw({ type }: { type: MediaType }) {
   const { createDraw, busy, setMessage, preview } = useClub();
@@ -413,35 +448,38 @@ function NewDraw({ type }: { type: MediaType }) {
 export default function DrawsPage() {
   const { preview, draws, mediaType, changeMediaType, meId, isOrganizer, snapshot, myRoomHref } = useClub();
   const joinTarget = useJoinTarget();
-  const invitedType = joinTarget ? MEDIA_TYPES.find(type => draws[type].openId === joinTarget) ?? null : null;
+  const invitedType = joinTarget ? MEDIA_TYPES.find(type => draws[type].openId === joinTarget || (draws[type].lateJoin && draws[type].started?.id === joinTarget)) ?? null : null;
   // A shared link opens on its draw.
   useEffect(() => { if (invitedType) changeMediaType(invitedType); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [invitedType]);
   const draw = draws[mediaType];
   const unit = MEDIA_UNITS[mediaType], noun = NOUN[mediaType];
-  const staleLink = !!joinTarget && !invitedType && !!snapshot;
+  // Someone already in the draw a link points at has nothing to join, but the link isn't out of date.
+  const linkedStarted = !!joinTarget && MEDIA_TYPES.some(type => draws[type].started?.id === joinTarget && draws[type].assignment);
+  const staleLink = !!joinTarget && !invitedType && !linkedStarted && !!snapshot;
 
   return <section className="draws-layout">
     <nav className="draw-choices" aria-label="Choose a draw">{MEDIA_TYPES.map(type => {
       const Icon = NOUN[type].icon, entry = draws[type];
       const state = entry.assignment && !entry.unwrapped ? 'New'
         : entry.assignment && reviewable(entry.assignment.progress) && !entry.assignment.review ? 'Rate it'
-        : entry.status === 'open' ? (entry.participantIds.includes(meId) ? 'You’re in' : 'Open') : '';
+        : entry.status === 'open' ? (entry.participantIds.includes(meId) ? 'You’re in' : 'Open') : entry.lateJoin === 'open' ? 'Join late' : '';
       return <button key={type} aria-pressed={mediaType === type} onClick={() => changeMediaType(type)}><Icon size={16} aria-hidden="true" /><span>{MEDIA_UNITS[type].label}</span>{state && <span className="draw-choice-state">{state}</span>}</button>;
     })}</nav>
 
-    {staleLink && <p className="draw-hint draw-stale">That draw link has expired: the draw has already started or was cancelled.</p>}
+    {staleLink && <p className="draw-hint draw-stale">That draw link has expired: the draw was cancelled, or a later one has opened.</p>}
 
     <div className="draws-main" key={mediaType}>
       <NextDrawCountdown draw={draw} />
       <YourItem draw={draw} />
       <ClubReviews draw={draw} />
+      {draw.lateJoin && <JoinLate draw={draw} invited={invitedType === mediaType} />}
       {draw.status === 'open'
         ? <OpenDraw draw={draw} invited={invitedType === mediaType} />
         : isOrganizer
           ? <NewDraw type={mediaType} />
-          : !draw.assignment && <div className="draw-empty"><h3>No {unit.label.toLowerCase()} draw right now</h3>
+          : !draw.assignment && !draw.lateJoin && <div className="draw-empty"><h3>No {unit.label.toLowerCase()} draw right now</h3>
             <p>When the organizer opens one, they’ll share a link. Meanwhile, keep your {noun.one} shelf full in <Link href={myRoomHref}>your room</Link>.</p></div>}
-      {draw.status === 'drawn' && !draw.assignment && draw.started && !preview && <p className="draw-hint">You weren’t in the last {unit.label.toLowerCase()} draw{draw.started.drawnAt ? `, started ${formatDay(draw.started.drawnAt)}` : ''}.</p>}
+      {draw.status === 'drawn' && !draw.assignment && !draw.lateJoin && draw.started && !preview && <p className="draw-hint">You weren’t in the last {unit.label.toLowerCase()} draw{draw.started.drawnAt ? `, started ${formatDay(draw.started.drawnAt)}` : ''}.</p>}
     </div>
   </section>;
 }
